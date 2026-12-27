@@ -137,7 +137,7 @@ A file in the Shaders folder whose module id another file already has: the first
 _Avoid_: duplicate (two copies of one file aren't always shadowed: different names give different ids), conflict
 
 **Group**:
-Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
+Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, where its **In** box has a point per source wired in from outside, by the source's name, from which any number of wires can be dragged, Ctrl+Shift+G to ungroup. A wire dropped on the closed box gives the Group a new input: that source waits, on the box and in In, until it is wired to a box inside. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
 **Swap**:
@@ -305,8 +305,12 @@ A source module that plays a video, audio or still file, or a folder of numbered
 _Avoid_: clip (a span on a Show), player, movie
 
 **Countdown**:
-A source module that counts down to a local time as text over a transparent canvas, showing no unit it doesn't need (`5:06`, then `6`), then an end message (Happy New Year by default) from zero on (scoobiekw/MagicLumenSynth#571). Its text is drawn in an installed font only when it changes; on each of the last ten seconds a pulse grows it, flashes it, and moves its `pulse` Measurement, so a Trigger from that fires ten times.
+A source module that counts down to a local time as text over a transparent canvas, showing no unit it doesn't need (`5:06`, then `6`), then an end message (Happy New Year by default, on one line or several) from zero on (scoobiekw/MagicLumenSynth#571). Its text is drawn in an installed font only when it changes; on each of the last ten seconds a pulse grows it, flashes it, and moves its `pulse` Measurement, so a Trigger from that fires ten times. The message comes in with its **Entrance** (a pulse that grows it in, a coin-like spin, both or none), which **Test entrance** plays off air, leaving the Measurements to the real clock. A picture wired to its Picture input fills the letters of the message, the numbers or both; that isn't its main input, so it is still a source.
 _Avoid_: timer, clock (the master clock), text module
+
+**TextPlus**:
+A source module that draws several lines of text over a transparent canvas, with simple markup typed in its text: `**bold**`, `*italic*`, `__underline__`, `[red]colored[/]` (a color by name or `[#ff8800]`), and `# ` or `## ` before a line to make it bigger (`lumensynth/text_plus.py`). What isn't a pair is drawn as typed, and a backslash draws a mark itself. Its text is a multiline parameter, so it is typed in a text box and set over OSC like any other.
+_Avoid_: text module, rich text box, title generator
 
 **Audio In**:
 A source module that listens to one audio device of its own, an input or what an output device plays (scoobiekw/MagicLumenSynth#384). It captures in stereo, and what it publishes and draws is the left channel's. It publishes `<name>/level`, `low`, `mid` and `high` as Measurements, its three bands set by four edges, and draws them as pictures: Bands (red low, green mid, blue high, alpha level), Spectrum and Wave, in the layouts ISF and Shadertoy shaders read their audio in; an FFGL plugin's FFT buffer wired from it gets its whole spectrum. "settings" listens to the device chosen in the Audio settings, the host-wide audio input whose `audio/*` Measurements MilkDrop presets read when no Audio In is chosen.
@@ -650,7 +654,7 @@ A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and
 _Avoid_: preset (one module's settings), look, scene
 
 **Filter** (a Matrix router's):
-Which inputs each of its outputs offers on that output's own panel (the TouchOSC layout's Source panel): a Source left unchecked for an output isn't drawn there, the rest packed from the first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch; it routes nothing and refuses no Crosspoint. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
+Which inputs each of its outputs offers. The Matrix does the filtering itself (scoobiekw/MagicLumenSynth#941): it tells every panel what each output offers, in order, and an output refuses a Source left unchecked for it, whatever routes it there (a controller, OSC, MIDI, a Salvo, a Preset, a modulator). A Source already on an output when it is unchecked stays until another is routed, and a Safe Salvo loads whole. The Source panel draws the list packed from its first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
 _Avoid_: Visible point (the whole grid's, in the app), mask
 
 **Filter set**:

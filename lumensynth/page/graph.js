@@ -5,7 +5,8 @@
 // input to main output) or anywhere else to add it unwired (click it: added unwired, placed for
 // you). Drag from an output onto an input to wire them (onto a Router's wired input or its box, a
 // wire or a dropped library Group takes its lowest free input, keeping the others; Shift+drop
-// replaces the wired one; #717); drag a wired input off into space to unwire it; select a box or
+// replaces the wired one; #717); a wire dropped on a Group's box or its wired input gives the Group
+// that source (below); drag a wired input off into space to unwire it; select a box or
 // a wire and press Delete (or Remove) to remove it; drag a box by its head to move it, anywhere (above or left of the others too). Drag the background to draw a box:
 // the boxes it touches are selected (Shift+drag adds them, Ctrl+drag takes them out; #260), a click
 // there selects none; Shift-click a box to add it or take it out (Ctrl+A: every box). Which drag
@@ -29,10 +30,15 @@
 // Ctrl+G (Edit > Group) collapses the selected boxes into a Group (groups.py): one box with a
 // Group port per wire crossing the selection's edge, a thumbnail of its first output and a badge;
 // Ctrl+Shift+G ungroups. Double-click a Group's box (or select it and press Tab) to open it: only
-// its members show, with In and Out boxes standing for its Group ports, and a breadcrumb (Patch ›
+// its members show, with an In box (a point per source outside, by its name, to drag wires from) and
+// an Out box standing for its Group ports, and a breadcrumb (Patch ›
 // Group 1); Esc or the breadcrumb goes back. A Group's box moves, renames, copies, duplicates and
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
+// A Group's inputs (groups.py): a wire dropped on a closed Group's box, or on an input of it that is
+// wired (Shift: replace it), holds its source on the Group. Until it is wired to a member it has an
+// input row and a wire of its own on the box, and a point in In, to wire it from inside; dragging
+// that wire off, or Delete, lets it go. Unwiring an In point's last wire inside keeps the point.
 // window.graphReport() and window.graphExercise() are for the self-test (window.py).
 // What a mousedown in the node graph starts (#260, #455): "pan", a selection box that "select"s,
 // "add"s or "remove"s, or null (the box, port or wire under it has it), as Mouse navigation (nav:
@@ -497,7 +503,7 @@ const graphPane = (() => {
       const module = e.dataTransfer.getData(MODULE_DRAG);
       if (!module || !graph) return;
       e.preventDefault();
-      addModule(module, point(e), e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null);
+      addModule(module, point(e), wireAt(e.target));
     });
     view.addEventListener("drop", e => {    // a Group from the Group library pane
       const name = e.dataTransfer.getData(GROUP_DRAG);
@@ -569,7 +575,7 @@ const graphPane = (() => {
   // or onto the wire clicked (main input to main output; a Group's first input and output port),
   // its box centred on the click and selected, Parameters showing it (#436).
   function addMenu(e) {
-    const p = point(e), wire = e.target.classList.contains("hit") ? e.target.dataset.to.split("/") : null;
+    const p = point(e), wire = wireAt(e.target);
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => addModule(module, p, wire);
     const at = [Math.round(p.x), Math.round(p.y)];
@@ -597,6 +603,8 @@ const graphPane = (() => {
     return edit([wire ? {op: "insert_instance", instance, on: wire, ...inside} : {op: "add_instance", instance, ...inside}])
       .then(r => { if (r.ok && r.added && r.added.length === 1 && [...selected].join("\n") === was) chooseAdded(r.added[0]); return r; });
   }
+  // the patch's wire ([instance, input]) element t is the target of, or null: a held row's is none
+  const wireAt = t => t.classList.contains("hit") && !t.classList.contains("held") ? t.dataset.to.split("/") : null;
   function height(b) { return HEAD + THUMB_H + PORTS + Math.max(b.inputs.length + b.fields.length, b.outputs.length, 1) * ROW; }
   const key = (id, port, dir) => `${id}/${port}/${dir}`;
   function at(k) { const p = ports[k]; return p ? {x: places[p.id].x + p.dx, y: places[p.id].y + p.dy} : null; }
@@ -615,7 +623,7 @@ const graphPane = (() => {
       if (w.feedback) path.setAttribute("stroke-dasharray", "6 4");
       path.dataset.kind = w.kind; path.dataset.to = to;
       if (wire === to) path.classList.add("selected");
-      const hit = node("path", {d, class: "hit"});
+      const hit = node("path", {d, class: w.held ? "hit held" : "hit"});     // held: no wire to drop things onto
       hit.dataset.to = to;
       hit.onmousedown = e => { if (e.defaultPrevented) return; e.stopPropagation(); select({wire: to}); };
       wiresG.append(path, hit);
@@ -640,13 +648,15 @@ const graphPane = (() => {
     hit.append(t);
     const label = node("text", {x: dir === "in" ? x + 8 : x - 8, y: y + 3.5, class: "port-name",
                                 "text-anchor": dir === "in" ? "start" : "end"});
-    label.textContent = (p.name || p.id).replace(/_/g, " ");
+    const said = (p.name || p.id).replace(/_/g, " ");
+    label.textContent = b.id === IN && said.length > 24 ? `${said.slice(0, 23)}…` : said;      // the tip has it whole
     hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
-      if (e.button !== 0 || e.defaultPrevented || b.id === IN || b.id === OUT) return;
+      if (e.button !== 0 || e.defaultPrevented || b.id === OUT) return;
       const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
       const near = nearestPort(own.map(spot), point(e), hitRadius()), from = near ? near.key : k;
       if (dir === "in" && !shown.wires.some(w => key(w.to[0], w.to[1], "in") === from)) return;  // no wire to pick up: the box's press
       e.stopPropagation(); e.preventDefault();
+      if (b.id === IN && !real(IN, from.split("/")[1], "out")) return say("Nothing outside the Group is wired into this input yet: wire it at the top level (Esc)");
       dragWire(from, dir, e);
     };
     const router = dir === "in" && !b.members && (STATE.instances || []).find(i => i.id === b.id && i.inputs);
@@ -716,9 +726,38 @@ const graphPane = (() => {
     });
     boxesG.append(g);
   }
+  // What a wire's outside end is called in an opened Group's In box: a Matrix output's own label, else
+  // its box's name, with the output's where the box has several (its Picture needs none).
+  function sourceName([id, port]) {
+    const b = graph.instances.find(b => b.id === id), inst = (state && state.instances || []).find(i => i.id === id);
+    const label = inst && inst.matrix && inst.matrix.outputs.find(o => o.id === port && o.named);
+    if (label) return label.label;
+    const out = b && b.outputs.length > 1 && port !== "picture" && b.outputs.find(p => p.id === port);
+    return !b ? `${id} ${port}` : out ? `${b.name}: ${out.name || out.id}` : b.name;
+  }
+  // A Group's held sources (groups.py) that no wire carries into it, as rows of its box's inputs.
+  const heldRows = g => (g.held || [])
+    .filter(h => !graph.wires.some(w => g.members.includes(w.to[0]) && w.from.join("/") === h.from.join("/")))
+    .map(h => ({id: h.from.join("."), kind: h.kind, name: sourceName(h.from), from: h.from, inner: "waiting: open the Group to wire it"}));
+  // An opened Group's In box: one point per source wired in from outside or held on it (from), however
+  // many members it feeds (into: "member/port"), and any number of wires can be dragged from it. A Group
+  // port nothing is wired into yet has a point under its own name; one fed from inside the Group has none.
+  function pointsIn(g) {
+    const points = new Map();
+    for (const p of g.inputs) {
+      const to = p.port.join("/"), w = graph.wires.find(w => w.to.join("/") === to);
+      if (w && g.members.includes(w.from[0])) continue;
+      const id = w ? w.from.join(".") : p.id;
+      if (!points.has(id)) points.set(id, {id, kind: p.kind, name: w ? sourceName(w.from) : p.name, from: w ? w.from : null, into: [], inners: []});
+      points.get(id).into.push(to);
+      points.get(id).inners.push(p.inner);
+    }
+    for (const h of heldRows(g)) if (!points.has(h.id)) points.set(h.id, {...h, into: [], inners: []});
+    return [...points.values()].map(p => ({...p, inner: p.inners.length ? `into ${p.inners.join(", ")}` : "waiting"}));
+  }
   // What the pane draws: at the top level each Group is one box, its members hidden, and the wires
   // crossing its edge drawn to its Group ports (node_graph.top_level); an opened Group shows only
-  // its members, with an In box (its input ports: the wires from outside) on their left and an Out
+  // its members, with an In box (pointsIn: the sources outside) on their left and an Out
   // box (its outputs) on their right. Each wire drawn keeps the patch's own (real), which edits name.
   const groupById = id => (graph && graph.groups || []).find(g => g.id === id) || null;
   function scene() {
@@ -732,14 +771,15 @@ const graphPane = (() => {
       boxes = graph.instances.filter(b => inside[b.id] === g.id);
       const xs = boxes.map(b => b.place[0]), ys = boxes.map(b => b.place[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), gap = CFG.graph_box.gap_x;
-      boxes.push({id: IN, name: "In", module: g.name, inputs: [], outputs: g.inputs, fields: [], place: [x0 - W - gap, y0]},
+      const points = pointsIn(g);
+      boxes.push({id: IN, name: "In", module: g.name, inputs: [], outputs: points, fields: [], place: [x0 - W - gap, y0]},
                  {id: OUT, name: "Out", module: g.name, inputs: g.outputs, outputs: [], fields: [], place: [x1 + W + gap, y0]});
-      for (const p of g.inputs) portOf[`${p.port.join("/")}/in`] = [IN, p.id];
+      for (const p of points) for (const to of p.into) portOf[`${to}/in`] = [IN, p.id];
       for (const p of g.outputs) portOf[`${p.port.join("/")}/out`] = [OUT, p.id];
     } else {
       boxes = graph.instances.filter(b => !inside[b.id]);
       for (const x of groups) {
-        boxes.push({id: x.id, name: x.name, module: "Group", inputs: x.inputs, outputs: x.outputs, fields: [],
+        boxes.push({id: x.id, name: x.name, module: "Group", inputs: [...x.inputs, ...heldRows(x)], outputs: x.outputs, fields: [],
                     place: x.place, members: x.members, thumb: x.thumb,
                     short_label: x.short_label, short_label_own: x.short_label_own});
         for (const p of x.inputs) portOf[`${p.port.join("/")}/in`] = [x.id, p.id];
@@ -765,10 +805,19 @@ const graphPane = (() => {
       }
       if (from && to) wires.push({...w, from, to, real: w});
     }
+    for (const b of boxes) for (const p of b.members ? b.inputs : []) {      // the held rows' own wires
+      if (!p.from) continue;
+      const from = inside[p.from[0]] ? portOf[`${p.from.join("/")}/out`] : p.from, to = [b.id, p.id];
+      if (from) wires.push({from, to, kind: p.kind, real: {from: p.from, to}, held: {group: b.id, from: p.from}});
+    }
     return {boxes, wires};
   }
   function real(id, port, dir) {            // a drawn port's own end in the patch: a Group port's member port
-    if (id === IN || id === OUT) return null;      // they stand for the outside: wire it at the top level
+    if (id === IN && dir === "out") {               // a point of In: the source outside it stands for
+      const box = shown.boxes.find(b => b.id === IN), p = box && box.outputs.find(p => p.id === port);
+      return p ? p.from : null;
+    }
+    if (id === IN || id === OUT) return null;      // Out stands for the outside: wire it at the top level
     const g = groupById(id);
     if (!g) return [id, port];
     const p = (dir === "in" ? g.inputs : g.outputs).find(p => p.id === port);
@@ -906,7 +955,7 @@ const graphPane = (() => {
   // where a dragged library Group lands: {} the canvas, {on}, {into}, {swap}, or null; onto a
   // Router's wired input or its box, its lowest free input unless `replace` (Shift; #717)
   function groupDrop(t, replace) {
-    if (t.classList.contains("hit")) return {on: t.dataset.to.split("/")};
+    if (wireAt(t)) return {on: wireAt(t)};
     const box = t.closest && t.closest(".node.group-box");
     if (box && !t.classList.contains("port-hit")) return {swap: box.dataset.id};   // onto a Group: Swap
     if (!(t.classList.contains("port-hit") && t.dataset.dir === "in")) {
@@ -952,7 +1001,7 @@ const graphPane = (() => {
     }
     if (pending) { selected = new Set(pending.filter(id => places[id])); pending = null; }   // a paste's
     selected = new Set([...selected].filter(id => places[id]));
-    if (wire && !graph.wires.some(w => w.to.join("/") === wire)) wire = null;
+    if (wire && ![...graph.wires, ...shown.wires.map(w => w.real)].some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
     if (added && places[added]) { const id = added; added = null; choose(id); }
     else if (added && graph.instances.some(b => b.id === added)) added = null;    // not in this view
@@ -977,9 +1026,22 @@ const graphPane = (() => {
   function removeSelected() {               // the selected boxes, or the wire: one edit
     if (selected.size) edit([...selected].flatMap(id => (groupById(id) ? groupById(id).members : [id]))
                                 .map(id => ({op: "remove_instance", id})));
-    else if (wire) edit([{op: "remove_wire", to: wire.split("/")}]);
+    else if (wire) {
+      const w = shown.wires.find(w => w.real.to.join("/") === wire), to = wire.split("/");
+      edit(w && w.held ? [letGo(w.held)] : [{op: "remove_wire", to}, ...keptIn(to)]);
+    }
     else return;
     select(null);
+  }
+  const letGo = held => ({op: "remove_group_input", id: held.group, from: held.from});
+  // Inside an opened Group, taking away an In point's last wire (the one into `to`, with no new wire
+  // `into` a member) keeps the point: the edit that holds its source.
+  function keptIn(to, into) {
+    const g = opened && groupById(opened);
+    const w = g && graph.wires.find(w => w.to.join("/") === to.join("/"));
+    if (!w || into || g.members.includes(w.from[0]) || !g.members.includes(w.to[0])) return [];
+    const other = graph.wires.some(x => x !== w && x.from.join("/") === w.from.join("/") && g.members.includes(x.to[0]));
+    return other ? [] : [{op: "group_input", id: g.id, from: w.from}];
   }
   function bypassSelected() {               // B: the selected boxes' Bypass, all on, or all off if all are on
     const byId = Object.fromEntries((state.instances || []).map(i => [i.id, i]));
@@ -1058,11 +1120,11 @@ const graphPane = (() => {
   const dotOf = k => boxesG.querySelector(`.port[data-key="${CSS.escape(k)}"]`);
   function dragWire(k, dir, e) {            // from an output: wire it; from a wired input: rewire or unwire
     const [id, port] = k.split("/");
-    let source = dir === "out" ? real(id, port, "out") : null, drawn = [id, port], target = null;
+    let source = dir === "out" ? real(id, port, "out") : null, drawn = [id, port], target = null, held = null;
     if (dir === "in") {
       const w = shown.wires.find(w => w.to[0] === id && w.to[1] === port);
       if (!w) return;
-      source = w.real.from; drawn = w.from; target = w.real.to;
+      source = w.real.from; drawn = w.from; target = w.real.to; held = w.held;
     }
     if (!source) return;
     const s = ports[key(drawn[0], drawn[1], "out")];
@@ -1072,7 +1134,9 @@ const graphPane = (() => {
     busy = true;
     // what a drop would wire (#434): any drawn input but the In and Out boxes', the nearest within
     // SNAP screen px of the pointer; it is highlighted, and the wire drawn to it
-    const inputs = Object.keys(ports).filter(q => q.endsWith("/in") && real(...q.split("/", 2), "in")).map(spot);
+    const rowOf = (box, p) => (shown.boxes.find(b => b.id === box) || {inputs: []}).inputs.find(q => q.id === p);
+    const heldAt = q => q.endsWith("/in") && !!(rowOf(...q.split("/", 2)) || {}).from;       // a held row
+    const inputs = Object.keys(ports).filter(q => q.endsWith("/in") && real(...q.split("/", 2), "in") || heldAt(q)).map(spot);
     let snap = null;
     const pick = m => {
       const p = point(m), q = nearestPort(inputs, p, SNAP / cam.k);
@@ -1097,14 +1161,30 @@ const graphPane = (() => {
       const over = m.target && m.target.dataset && m.target.dataset.dir === "in" ? m.target.dataset.key : null;
       const over_ = (snap ? snap.key : over || "").split("/");
       // a Group port: its member's; else a box moved onto, not the wire's own source's: a Router takes it (#717)
-      const body = moved && m.target && !m.target.classList.contains("port-hit") ? boxUnder(m.target) : null;
-      const onto = over_.length > 2 ? real(over_[0], over_[1], "in") : body && body[0] !== source[0] ? body : null;
+      const offBox = moved && m.target && m.target.closest && !m.target.classList.contains("port-hit");
+      const body = offBox ? boxUnder(m.target) : null;
+      // onto a Group's box, a wired input of it or a held row: its source is held on it, and what is wired
+      // stays, as a Router's does (#717); Shift replaces the input dropped on
+      const n = over_.length > 2 ? null : offBox && m.target.closest(".node.group-box");
+      const g = moved ? groupById(over_.length > 2 ? over_[0] : n && n.dataset.id) : null;
+      const row = g && over_.length > 2 ? rowOf(g.id, over_[1]) : null;
+      const back = dir === "in" && over_[0] === id && over_[1] === port;   // let go where it was picked up
+      const taken = row && (row.from || graph.wires.some(w => w.to.join("/") === row.port.join("/")));
+      const hold = !!g && !back && !g.members.includes(source[0]) && (!row || (taken && (!!row.from || !m.shiftKey)));
+      const onto = hold ? null : over_.length > 2 ? real(over_[0], over_[1], "in") : body && body[0] !== source[0] ? body : null;
       const into = onto && dropTarget(onto[0], onto[1], m.shiftKey, target);     // onto a Router: a new input (#717)
-      const same = into && target && into[0] === target[0] && into[1] === target[1];
+      const same = back || (into && target && into[0] === target[0] && into[1] === target[1]);
       if (!moved && dir === "in") return select({wire: target.join("/")});     // a click: its wire, as on the wire
+      const off = hold && row && row.from && m.shiftKey ? row.from : null;      // Shift onto a held row: replaced
+      if (hold && held && held.group === g.id && !off) return;                  // a held row back on its own box
       const edits = [];
-      if (dir === "in" && !same) edits.push({op: "remove_wire", to: target});
+      if (dir === "in" && !same) edits.push(held ? letGo(held) : {op: "remove_wire", to: target});
+      if (hold) {
+        if (off) edits.push(letGo({group: g.id, from: off}));
+        edits.push({op: "group_input", id: g.id, from: source});
+      }
       if (into && !same) edits.push({op: "add_wire", from: source, to: into});
+      if (dir === "in" && !same && !held && !hold) edits.push(...keptIn(target, into));
       if (edits.length) edit(edits);
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
@@ -1114,7 +1194,9 @@ const graphPane = (() => {
     state = s;
     if (!s.graph) return;
     graph = s.graph;
-    const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened]);
+    const g = opened && groupById(opened);              // the names too: a Matrix output's label isn't in the graph
+    const named = g ? pointsIn(g).map(p => p.name) : (graph.groups || []).flatMap(x => heldRows(x).map(p => p.name));
+    const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened, named]);
     if (now !== sig && !busy) {
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }

@@ -21,6 +21,7 @@ Instances are boxes, wires join their ports. describe(host) gives the pane every
      "groups": [{"id", "name", "short_label", "short_label_own", "members",                   the patch's Groups (groups.py)
                  "inputs": [{"id", "dir", "port": [member, port], "kind", "name"}],   its Group ports,
                  "outputs": [...],                          each a member's port, in its kind
+                 "held": [{"from": [instance, output], "kind"}],  the sources dropped on it (groups.py)
                  "controls": [{"id", "name", "param": [member, parameter], "address", "on_controller"}],
                  "position": [x, y] or None, "place": [x, y],   its collapsed box's: its position,
                                                             or its members' top-left
@@ -30,7 +31,8 @@ The page draws each kind in its own colour, on ports and wires alike, and outlin
 module's category's colour (CATEGORY_COLOURS); selection, the last Preview and an error draw over
 it. A category is one of the add menu's headings (CATEGORIES); a Group is groups.py's.
 A Group draws as one box at the top level, its members hidden and the wires crossing its edge
-drawn to its Group ports; opened, only its members show, with In and Out boxes for its ports.
+drawn to its Group ports; opened, only its members show, with In and Out boxes for its ports. A
+held source that no wire carries into the Group has an input row and a wire of its own (top_level).
 
 Every change the pane makes is a live edit (edits.py, through Host.apply_edits and POST
 /api/edit), so editing while the show runs never glitches: add_instance for a module dropped
@@ -98,14 +100,16 @@ SERVICE_CATEGORIES = {"light": "Sources",                            # Interfere
 
 def category(m):
     """Which of CATEGORIES a module (manifest.Manifest) is listed under: a shader's or plugin's under
-    Shaders (shader_folders.kind), else by its services where one says (SERVICE_CATEGORIES), else by its ports: Sources make pictures (no picture input), Outputs end
-    a chain (no outputs), Mix and route take several pictures (the Mixer); the rest Process one."""
+    Shaders (shader_folders.kind), else by its services where one says (SERVICE_CATEGORIES), else by
+    its ports: Sources make pictures (no picture input, or only one that isn't their main input, as a
+    Countdown's), Outputs end a chain (no outputs), Mix and route take several pictures (the Mixer);
+    the rest Process one."""
     if shader_folders.kind(m):
         return "Shaders"
     for s in m.services:
         if s in SERVICE_CATEGORIES:
             return SERVICE_CATEGORIES[s]
-    pictures = [p for p in m.inputs if p.kind == "picture"]
+    pictures = [p for p in m.inputs if p.kind == "picture" and p.main]
     if not m.outputs:
         return "Outputs"
     if not pictures:
@@ -196,13 +200,18 @@ def _groups(records, boxes, shorts):
         members = [m for m in g.get("members", []) if m in by_id]
         for m in members:
             by_id[m]["group"] = g["id"]
+        held = []
+        for iid, output in groups_module.held(g):           # an output the module hasn't: skipped
+            port = next((p for p in by_id.get(iid, {}).get("outputs", []) if p["id"] == output), None)
+            if port is not None:
+                held.append({"from": [iid, output], "kind": port["kind"]})
         position = g.get("position")
         drawn = [by_id[m]["place"] for m in members]
         place = list(position) if isinstance(position, list) else (
             [min(p[0] for p in drawn), min(p[1] for p in drawn)] if drawn else [0, 0])
         out.append({"id": g["id"], "name": g.get("name", g["id"]), "members": members,
                     "short_label": shorts.get(g["id"], g["id"]), "short_label_own": short_labels.own(g) is not None,
-                    "inputs": sides["in"], "outputs": sides["out"],
+                    "inputs": sides["in"], "outputs": sides["out"], "held": held,
                     "controls": [{"id": c["id"], "name": c.get("name", c["id"]), "param": list(c["param"]),
                                   "address": f"{PREFIX}/{g['id']}/{c['id']}", "on_controller": groups_module.on_controller(c)} for c in g.get("controls", [])],
                     "position": list(position) if isinstance(position, list) else None, "place": place,
@@ -226,9 +235,9 @@ def _marks(host):
 
 def main_ports(manifest):
     """(main input, main output) port ids of a new instance of a module, None where it has none:
-    its first input (a growing row's first) and its first output."""
+    its first input (a growing row's first; manifest.Manifest.main_input) and its first output."""
     m = manifest.grown(())
-    return (m.inputs[0].id if m.inputs else None, m.outputs[0].id if m.outputs else None)
+    return (m.main_input, m.outputs[0].id if m.outputs else None)
 
 
 def modules(registry):
@@ -541,18 +550,28 @@ def _beside_placed(by_id, wires, groups):
     return out
 
 
+def waiting(shown, group):
+    """describe()'s Group `group`'s held sources that no wire carries into it."""
+    members = set(group["members"])
+    wired = {tuple(w["from"]) for w in shown["wires"] if w["to"][0] in members}
+    return [h for h in group.get("held", []) if tuple(h["from"]) not in wired]
+
+
 def top_level(shown):
     """describe()'s boxes and wires as the top level of the graph shows them: each Group one box
     (its Group ports its inputs and outputs, no fields), its members hidden, and a wire crossing
-    its edge joining its Group port; wires inside a Group left out."""
+    its edge joining its Group port; wires inside a Group left out. A held source that no wire
+    carries into its Group (waiting) is an input of that box too, "instance.output", with a wire."""
     port_of = {}                                    # (member, port, side) -> (group, Group port)
     for g in shown["groups"]:
         for p in g["inputs"] + g["outputs"]:
             port_of[(p["port"][0], p["port"][1], p["dir"])] = (g["id"], p["id"])
     inside = {m: g["id"] for g in shown["groups"] for m in g["members"]}
     boxes = [b for b in shown["instances"] if b["id"] not in inside]
-    boxes += [{"id": g["id"], "inputs": g["inputs"], "outputs": g["outputs"], "fields": [], "category": None,
-               "position": g["position"]} for g in shown["groups"]]
+    rows = {g["id"]: waiting(shown, g) for g in shown["groups"]}
+    boxes += [{"id": g["id"], "outputs": g["outputs"], "fields": [], "category": None, "position": g["position"],
+               "inputs": g["inputs"] + [{"id": ".".join(h["from"]), "kind": h["kind"]} for h in rows[g["id"]]]}
+              for g in shown["groups"]]
     wires = []
     for w in shown["wires"]:
         src, dst = tuple(w["from"]), tuple(w["to"])
@@ -564,7 +583,27 @@ def top_level(shown):
             dst = port_of.get((*dst, "in"))
         if src and dst:
             wires.append({**w, "from": list(src), "to": list(dst)})
+    for gid, waits in rows.items():
+        for h in waits:
+            iid, output = h["from"]
+            src = port_of.get((iid, output, "out")) if iid in inside else (iid, output)
+            if src:
+                wires.append({"from": list(src), "to": [gid, f"{iid}.{output}"], "kind": h["kind"],
+                              "feedback": _reaches(wires, gid, src[0])})
     return boxes, wires
+
+
+def _reaches(wires, start, goal):
+    """Whether the wires (not the feedback ones) lead from box `start` to box `goal`."""
+    seen, todo = set(), [start]
+    while todo:
+        i = todo.pop()
+        if i == goal:
+            return True
+        if i not in seen:
+            seen.add(i)
+            todo += [w["to"][0] for w in wires if w["from"][0] == i and not w.get("feedback")]
+    return False
 
 
 def tidy(host):
@@ -620,6 +659,10 @@ def _paste(host, clip, at, offset, inputs, label, group=None):
         ids.extend(new)
         # an input from an instance of this patch without that output (another patch's, same id) is left out
         outputs = {iid: {p.id for p in inst.manifest.outputs} for iid, inst in host.graph.instances.items()}
+        for e in batch:
+            if e["op"] == groups_module.GROUP and groups_module.HELD in e:      # a Group's held ones too
+                e[groups_module.HELD] = [s for s in e[groups_module.HELD]
+                                         if s[0] not in outputs or s[1] in outputs[s[0]]]
         batch = [e for e in batch if not (e["op"] == "add_wire" and e["from"][0] in outputs
                                           and e["from"][1] not in outputs[e["from"][0]])]
         return pins(host) + batch

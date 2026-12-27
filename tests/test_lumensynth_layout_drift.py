@@ -346,3 +346,99 @@ def test_the_page_says_what_an_unbound_widget_played_and_lists_the_tray_to_add_f
         until_true(b, f"!!{BUILDER}.state.unbound['{added}']", why="the page is never told it is unbound")
         b.evaluate(f"{BUILDER}.select('{added}')")
         assert f"unbound, was {address}" in b.evaluate("document.getElementById('ewhat').textContent")
+
+
+ROW = {"format": 3, "instances": [
+    *({"id": f"src{n}", "module": "geometry" if n == 2 else "pattern"} for n in (1, 2, 3)), {"id": "rings2", "module": "pattern"},
+    {"id": "matrix1", "module": "matrix"}, {"id": "out", "module": "spout_out"}],
+    "wires": [*({"from": [f"src{n}", "picture"], "to": ["matrix1", f"input{n}"]} for n in (1, 2, 3)),
+              {"from": ["matrix1", "output1"], "to": ["out", "picture"]}],
+    "groups": [{"id": "g", "name": "Sends", "members": ["matrix1", "rings2"], "ports": [], "controls": [
+        {"id": "deck", "name": "Deck", "param": ["matrix1", "output1"]}, {"id": "spin", "name": "Spin", "param": ["rings2", "spin"]}]}]}
+
+
+@pytest.fixture
+def sends_row(ctx, tmp_path):  # noqa: F811
+    """A Group's tab with a Matrix output's row on it, and its page."""
+    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path)) as h:
+        h.load_patch(copy.deepcopy(ROW))
+        h.set_time(0.1)
+        h.run_frame()
+        builder = layout_builder.Builder(h)
+        builder.layout = ServedLayout(lambda: touchosc_export.xml_for_patch(h.patch(), dict(h.graph.instances))[0],
+                                      lambda: json.dumps(h.patch(), sort_keys=True), arrange=builder.arrange)
+        builder.layout.refresh()
+        yield Rig(h, builder)
+
+
+def filtered(rig, *out):
+    """Leave inputs `out` out of output 1, and only those; the builder's state after."""
+    rig.host.apply_control_message("/lumensynth/matrix1/filter/clear", [])
+    for n in out:
+        assert rig.host.apply_control_message("/lumensynth/matrix1/filter/output1", [n, 0])
+    rig.builder.layout.refresh(force=True)
+    return rig.builder.state()
+
+
+def row_of(state):
+    """The one widget that plays the Matrix's output, on the page it shares with rings2."""
+    page = next(p for p in state["doc"]["pages"] if of(p, "rings2"))
+    mine = [w for w, _ in controller_layout.placed(page) if w["kind"] != "tab_row" and "matrix1" in json.dumps(w)]
+    assert len(mine) == 1, [w["id"] for w in mine]
+    return page, mine[0]
+
+
+def offers(rig, wid):
+    """{the input each button of the row `wid` sends: its frame}."""
+    return {int(layout_tree._prop(n, "tag").split()[1]): layout_tree._rect(n) for n in rig.nodes(wid) if layout_tree._TYPES[n[1]] == "BUTTON"}
+
+
+def test_a_page_edited_while_a_filter_is_on_follows_the_filter_after(sends_row):
+    """A Matrix output's row is one control, however it is drawn (a button for each Source its Filter
+    offers): a page edited while a Filter is on isn't left with the Sources it offered then (#941)."""
+    rig = sends_row
+    page, plain = row_of(rig.builder.state())
+    page, row = row_of(filtered(rig, 2))
+    assert (row["id"], row["kind"], row["bind"]) == (plain["id"], "choice", plain["bind"])
+    assert all(abs(a - b) <= 1 for a, b in zip(row["frame"], plain["frame"]))
+    x, y, w, h = row["frame"]
+    rig.edit(do="move", page=page["id"], id=row["id"], frame=[x + 8, y + 8, w // 2, h])
+    for out in ((2,), (3,), (1, 3), (), (1, 2, 3), (2,)):
+        state = filtered(rig, *out)
+        page, row = row_of(state)
+        assert page["ownership"] == controller_layout.EDITED and row["frame"] == [x + 8, y + 8, w // 2, h]
+        assert not state["unbound"] and not state["doc"]["unplaced"] and not state["notes"], out
+        if not out:                                 # no Filter: a row of every Source again
+            assert [layout_tree._TYPES[n[1]] for n in rig.nodes(row["id"])][0] == "RADIO"
+            continue
+        shown = offers(rig, row["id"])
+        assert sorted(shown) == [n for n in (1, 2, 3) if n not in out]
+        assert all(b[0] >= 0 and b[2] > 0 and b[2] <= w // 2 for b in shown.values())
+
+
+def test_a_filtered_row_turned_by_the_user_stays_so(sends_row):
+    rig = sends_row
+    page, row = row_of(filtered(rig, 2))
+    state = rig.edit(do="turn", page=page["id"], id=row["id"])
+    assert not state.get("error"), state.get("error")
+    for out in ((2,), (1,)):
+        page, row = row_of(filtered(rig, *out))
+        shown = [offers(rig, row["id"])[n] for n in (1, 2, 3) if n not in out]
+        assert shown[0][0] == shown[1][0] and shown[0][1] + shown[0][3] <= shown[1][1]       # one under the other
+
+
+def test_a_row_that_may_feed_back_is_one_control_too_and_stays_held(sends_row):
+    """The buttons of the inputs that would feed back are held (#631), on an edited page as on a
+    generated one, and the row is of every input again once nothing loops."""
+    rig = sends_row
+    page, plain = row_of(rig.builder.state())
+    rig.edit(**moved(page, plain))
+    loop = {"from": ["matrix1", "output1"], "to": ["src2", "picture"]}
+    rig.app({"op": "add_wire", **loop})
+    page, row = row_of(rig.builder.state())
+    held = {int(layout_tree._prop(n, "tag").split()[1]): float(layout_tree._prop(n, "tag").split()[2])
+            for n in rig.nodes(row["id"]) if layout_tree._TYPES[n[1]] == "BUTTON"}
+    assert row["id"] == plain["id"] and sorted(held) == [1, 2, 3] and held[2] > 0 == held[1] == held[3]
+    state = rig.app({"op": "remove_wire", **loop})
+    page, row = row_of(state)
+    assert layout_tree._TYPES[rig.nodes(row["id"])[0][1]] == "RADIO" and not state["doc"]["unplaced"]

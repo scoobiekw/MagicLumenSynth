@@ -53,7 +53,7 @@ Some words you will meet:
    previous frame (`_ordered` in `graph.py`).
 4. **It skips work where it can** (`_run` in `graph.py`):
    - a bypassed instance, or an Effect at rest (Mix at 0, or every value neutral where its manifest
-     names them: `rests`), has no pass, and its input goes straight on;
+     names them: `rests`), has no pass, and its main input goes straight on (nothing, without one);
    - a module that cuts (`cuts`: a Mixer landed on one side) has no pass while its picture is one
      of its inputs, and that input goes straight on;
    - an instance whose parameters and inputs haven't changed **holds**: it keeps its last picture.
@@ -533,7 +533,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `id` | Lowercase letters, digits and `_`, starting with a letter (`_ID` in `manifest.py`). Patches and OSC use it, so it is for good. |
 | `version` | `"MAJOR.MINOR.PATCH"` (`_VERSION` in `manifest.py`). See [Versions](#versions-and-old-patches). |
 | `name` | What the performer sees. Without it, the id. |
-| `inputs`, `outputs` | Lists of ports. The first of each is the **main** one. |
+| `inputs`, `outputs` | Lists of ports. The first of each is the **main** one (but see an input's `main`, [below](#ports)). |
 | `parameters` | A list of parameters. |
 | `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`load_manifest` in `manifest.py`). |
 | `mix` | `true` on an Effect: the host adds Mix. The main input and output must both be pictures (`_check_mix` in `manifest.py`). |
@@ -550,6 +550,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `id` | As a module's id. Input and parameter ids share one set of names, with no repeats (`load_manifest` in `manifest.py`). An input and an output may share an id. |
 | `kind` | `picture`, `phase`, `coordinates` or `polarization` (`KINDS` in `prelude.py`). On an input it is what you expect. Any kind can still be wired in. |
 | `name` | The label. Without it, the id. |
+| `main` | On a first input: `false` if it isn't the module's main input (a Countdown's Picture). The module then has none: bypassed it gives nothing instead of passing that input on, and it is still listed as a source (`main_input` in `manifest.py`). |
 | `pair` | On a phase output: `true` if it carries two phases, or `{"parameter": "<choice id>", "in": [...]}` if that depends on a choice. |
 | `grows` | `true` on a picture port: a row of ports, `<id>1`, `<id>2` and so on, that always has one spare. |
 | `most` | The most ports a growing row can have. |
@@ -619,6 +620,12 @@ Keys for a choice:
 |---|---|
 | `renamed_choices` | `{"old": "now"}`: a choice renamed in place still answers to its old name. |
 | `retired_choices` | Choices that still work in old patches but are no longer offered. |
+
+Keys for a text:
+
+| Key | Value |
+|---|---|
+| `multiline` | `true`: it holds several lines. The Parameters pane gives it a text box (Shift+Enter starts a new line, Enter applies), and every line ending that comes in (`\r\n`, `\r`) is kept as `\n`. It holds 2000 characters, where a one-line field, which the parameter is without this, holds 255. |
 
 How to choose:
 

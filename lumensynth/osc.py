@@ -86,7 +86,9 @@ the same path the rest of the host uses:
     /lumensynth/<matrix>/output<n> <input> [confirm]   route an input into a Matrix's output (0:
                                            nothing); a Feedback crosspoint needs "confirm" after it
     /lumensynth/<matrix>/<output>/loops    feedback only: the inputs that would feed back in that output
-    /lumensynth/<matrix>/<output>/filtered <n> ...   feedback only: the inputs its Filter leaves out
+    /lumensynth/<matrix>/<output>/offered <n> ...   feedback only: the inputs that output offers, in order
+    /lumensynth/<matrix>/<output>/filtered <n> ...   feedback only: the inputs its Filter leaves out, which
+                                           the output refuses (one it shows already stays)
     /lumensynth/<matrix>/salvo/save <name>   save a Matrix's Salvo: what is held for Take, else all
     /lumensynth/<matrix>/salvo/load <name>   load it: held for Take in Take mode, else at once
     /lumensynth/<matrix>/salvo/remove <name>  remove it
@@ -444,6 +446,9 @@ class OscServer:
                     oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
                 if sender:
                     self.feedback.seen(sender)
+                back = [a for (a, _), ok in zip(run, oks[i:]) if not ok]
+                if back and sender:                 # not taken (a Source its Matrix's Filter leaves out: #941): the
+                    self.feedback.restore(sender, back)     # control shows what is, not what it asked for
             else:
                 oks += self.host.apply_control_messages(run, MONITOR_SOURCE, sender)
             i = j

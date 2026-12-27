@@ -238,7 +238,7 @@ def test_the_patch_layout_holds_a_source_where_it_would_feed_back(host):
     buttons = source_buttons(nodes)
     assert buttons
     for n, b in buttons.items():
-        addresses, number, holds = props(b)["tag"].split()
+        addresses, number, holds = props(b)["tag"].split()[:3]
         assert addresses.split("|") == [OUT.format(k) for k in (1, 2, 3)] and int(number) == n
         assert holds.split("|") == [str(touchosc_export.HOLD_SECONDS) if n in loops.get(f"output{k}", []) else "0"
                                     for k in (1, 2, 3)]
@@ -248,7 +248,7 @@ def test_the_patch_layout_holds_a_source_where_it_would_feed_back(host):
 
 def test_what_the_layouts_crosspoint_buttons_send_lands(host):
     for n, node in source_buttons(layout(host)).items():
-        addresses, _, holds = props(node)["tag"].split()
+        addresses, _, holds = props(node)["tag"].split()[:3]
         for address, hold in zip(addresses.split("|"), holds.split("|")):
             message = touchosc_export.confirmed(address, n) if float(hold) else (address, [n])
             assert host.apply_control_message(*message), (address, n)

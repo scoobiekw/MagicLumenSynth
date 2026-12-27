@@ -69,7 +69,7 @@ def instances(patch, registry):
                 registry.add(shader_sources.from_embedded(raw, ()))
             except ManifestError:
                 pass                    # its instances are then listed as missing
-    ins, outs = _wired(patch.get("wires", []))
+    ins, outs = _wired(patch)
     found, missing = [], []
     for raw in patch.get("instances", []):
         iid = raw.get("id")

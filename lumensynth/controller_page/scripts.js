@@ -899,29 +899,16 @@ function nestButton(back) {
     const EMPTY = Color(rgb[0], rgb[1], rgb[2]);
     const HOLD = +param(text, /local HOLD = (\S+)/, 0.6);
     let addresses = [], inputs = [], holds = [], input = null;
-    const loops = {}, filters = {};
-    let looping = {}, filtering = {}, place = null, own = null, row = {}, givenNames = {};
+    const loops = {}, offers = {};
+    let looping = {}, offering = {}, place = null, own = null, row = {}, givenNames = {};
     let active = 1, base = null, ring = null, mark = null, pressed = null, sent = false;
     let labels = null, names = null, exported = true, routed = null, pictures = {};
     function current() {
       const given = tonum(inputs[active - 1] ?? inputs[0]);
-      const off = filters[active];
-      if (off === undefined) return given;
-      if (place === null) {
-        if (own === null) return given;
-        if (off[own]) return 0;
-        return own;
-      }
-      if (Object.keys(off).length === 0) return place;
-      if (names === null) return given;
-      let count = 0;
-      for (let n = 1; n <= names.length; n++) {
-        if (!row[n] && !off[n] && names[n - 1] !== String(n)) {
-          count++;
-          if (count === place) return n;
-        }
-      }
-      return 0;
+      const offered = offers[active];
+      if (offered === undefined || (place === null && own === null)) return given;
+      if (place === null) return offered.includes(own) ? own : 0;
+      return offered.filter(n => !row[n])[place - 1] ?? 0;
     }
     function parse() {
       const at = self.tag.indexOf("\n");
@@ -933,8 +920,8 @@ function nestButton(back) {
       const c = /^([^,]+),([^,]+),([^,]+)$/.exec(w[3] || "");
       if (c) base = Color(tonum(c[1]), tonum(c[2]), tonum(c[3]));
       if (addresses[0] !== undefined) labels = lower(addresses[0].replace(/\/[^/]*$/, "") + "/inputs/labels");
-      looping = {}; filtering = {};
-      addresses.forEach((a, i) => { looping[lower(a + "/loops")] = i + 1; filtering[lower(a + "/filtered")] = i + 1; });
+      looping = {}; offering = {};
+      addresses.forEach((a, i) => { looping[lower(a + "/loops")] = i + 1; offering[lower(a + "/offered")] = i + 1; });
       place = null; row = {};
       const r = /^row:(\d+)$/.exec(w[4] || "");
       own = r ? +r[1] : null;
@@ -1017,7 +1004,7 @@ function nestButton(back) {
         if (back) self.parent.notify("back");
       } else fill(t);
     };
-    const numbers = args => { const out = {}; for (const a of args) { const n = tonum(a.value); if (n !== null) out[round(n)] = true; } return out; };
+    const numbers = args => args.map(a => tonum(a.value)).filter(n => n !== null).map(round);
     env.onReceiveOSC = message => {
       if (input === null) parse();
       const path = lower(message[0]);
@@ -1026,15 +1013,15 @@ function nestButton(back) {
         input = current(); show();
         return true;
       }
-      const f = filtering[path];
+      const f = offering[path];
       if (f !== undefined) {
-        filters[f] = numbers(message[1]);
+        offers[f] = numbers(message[1]);
         if (f === active) { input = current(); show(); }
         return true;
       }
       const t = looping[path];
       if (t !== undefined) {
-        loops[t] = numbers(message[1]);
+        loops[t] = Object.fromEntries(numbers(message[1]).map(n => [n, true]));
         if (t === active) show();
         return true;
       }

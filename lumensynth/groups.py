@@ -7,6 +7,7 @@ patch's "groups" field (format 5; a build that predates Groups keeps it untouche
      "ports": [{"id": "picture", "dir": "in", "port": ["key2", "picture"]},
                {"id": "picture", "dir": "out", "port": ["color3", "picture"]}],
      "controls": [{"id": "hue_shift", "name": "Hue", "param": ["color3", "hue_shift"]}],
+     "inputs": [["lfo1", "picture"]],
      "collapsed": true, "position": [640, 220]}
 - members: the instances inside, in patch order. An instance is in one Group at most, and Groups
   don't nest (yet).
@@ -33,6 +34,15 @@ patch's "groups" field (format 5; a build that predates Groups keeps it untouche
   pick lifts the Bypass, and while bypassed none is picked. Where the module's picture goes to a
   Mixer of the Group, the two are one card and it is the Mixer that is bypassed, as in Add a
   bypassed Effect would double the picture (the performance instrument's Mirrors).
+- inputs: sources outside the Group dropped on it, [instance, output] each, so they are at
+  hand inside (its In box) before anything is wired from them. Left out when there are none. One
+  stays when it is wired into a member, and waits again once that wire goes; only
+  remove_group_input, removing its instance or ungrouping ends it. It is no wire: its source is
+  not read, rendered or on air for it. (describe calls these "held": there "inputs" are the Group
+  ports.) A Matrix output held counts as wired, so its row stays (Host). A held source that is in
+  another Group gets a Group port there, as a wired one has. A Group file leaves inputs out; Copy,
+  Paste and Duplicate do too, unless the source is copied with the Group, and Paste with inputs
+  keeps those whose source the patch has. Swap keeps the Group's own.
 - id: from the same pool as instance ids (edits.free_id: group<n>), so no Group shadows an
   instance's address. name: what the page shows ("Group 1"). position: where its collapsed box
   is drawn (the members' top-left when grouped; absent, the page puts it there).
@@ -46,6 +56,9 @@ The edit ops (edits.py; each compiles nothing):
         instance is in
     {"op": "remove_from_group", "id": "group1", "control": "hue_shift"}
     {"op": "rename_control", "id": "group1", "control": "hue_shift", "name": "Hue"}
+    {"op": "group_input", "id": "group1", "from": ["lfo1", "picture"]}   a source outside, dropped
+        on the Group (the group op takes "inputs" too, for Paste and Swap)
+    {"op": "remove_group_input", "id": "group1", "from": ["lfo1", "picture"]}
 and rename and place, which take a Group's id as they take an instance's. Every edit batch ends
 with prune: a member that went (removed from the page or over OSC) leaves its Group with its
 ports and Controls, and a Group left with no members goes.
@@ -67,10 +80,12 @@ TOUCHOSC = "touchosc"               # that flag's name before #688: read, never 
 TOUCHOSC_PAGE = "touchosc_page"     # a Control's: the Group whose page the TouchOSC export puts it on
 REVEAL = "reveal"                  # a blend mode's Control: its row has Reveal where others have Mask
 IN, OUT = "in", "out"
+HELD = "inputs"                     # a record's: the sources dropped on the Group
 GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL = (
     "group", "ungroup", "show_on_group", "remove_from_group", "rename_control")
 SWITCHES = "switches"              # a choice's Control: picking one lifts its module's Bypass
-OPS = (GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL)
+ADD_INPUT, REMOVE_INPUT = "group_input", "remove_group_input"
+OPS = (GROUP, UNGROUP, SHOW, HIDE, RENAME_CONTROL, ADD_INPUT, REMOVE_INPUT)
 SALVOS = "salvos"                   # a Matrix's field (matrix.SALVOS)
 
 
@@ -90,6 +105,34 @@ def find(patch, gid):
 def owner(patch, iid):
     """The Group instance `iid` is in, or None."""
     return next((g for g in of(patch) if iid in g.get("members", [])), None)
+
+
+def held(group):
+    """The sources held on a Group's record, as (instance, output); what isn't a pair is left out."""
+    found = group.get(HELD) if isinstance(group, dict) else None
+    return [tuple(s) for s in found if _pair(s)] if isinstance(found, list) else []
+
+
+def all_held(patch):
+    """The sources held on any of the patch's Groups, as a set of (instance, output)."""
+    return {s for g in of(patch) for s in held(g)}
+
+
+def _set_held(group, sources):
+    """The record's inputs as `sources`, each once; left out when there are none."""
+    group.pop(HELD, None)
+    if sources:
+        group[HELD] = [list(s) for s in dict.fromkeys(sources)]
+
+
+def _hold(patch, group, source, find_instance):
+    """Record `source` ([instance, output]) on the Group. Raises ManifestError."""
+    if not _pair(source):
+        raise ManifestError(f"a Group's input is a source, [instance, output], not {source!r}")
+    iid = find_instance(patch, source[0])
+    if iid in group["members"]:
+        raise ManifestError(f"{iid} is inside {group.get('name')}: its inputs come from outside")
+    _set_held(group, [*held(group), (iid, source[1])])
 
 
 def ids(patch):
@@ -242,6 +285,8 @@ def make(patch, edit, free_id, find_instance):
         if not (isinstance(c, dict) and _pair(c.get("param")) and c["param"][0] in members):
             raise ManifestError(f"a Control is {{id, name, param: [member, parameter]}}, not {c!r}")
         _show(group, c["param"], c.get("name"), c.get("id"), on_controller(c), c.get(TOUCHOSC_PAGE), reveals(c), switches(c))
+    for source in _list(edit.get(HELD) or [], HELD):
+        _hold(patch, group, source, find_instance)
     if short_labels.own(edit):                  # its own short label (#581), from a library or a paste
         group[short_labels.FIELD] = short_labels.own(edit)
     patch.setdefault(FIELD, []).append(group)
@@ -350,6 +395,13 @@ def apply(patch, edit, free_id, find_instance):
         if not isinstance(name, str):
             raise ManifestError(f"a name is text, not {name!r}")
         c["name"] = name.strip() or readable(c["param"][1])
+    elif op == ADD_INPUT:
+        _hold(patch, _known(patch, edit.get("id")), edit.get("from"), find_instance)
+    elif op == REMOVE_INPUT:
+        g, source = _known(patch, edit.get("id")), edit.get("from")
+        if not _pair(source):
+            raise ManifestError(f"a Group's input is a source, [instance, output], not {source!r}")
+        _set_held(g, [s for s in held(g) if (s[0].lower(), s[1]) != (source[0].lower(), source[1])])
 
 
 def _strings(v):
@@ -384,6 +436,7 @@ def prune(patch):
             continue
         taken.update(members)
         g["members"] = members
+        _set_held(g, [s for s in held(g) if s[0] in here and s[0] not in members])
         ports, controls = g.get("ports"), g.get("controls")
         g["ports"] = [p for p in (ports if isinstance(ports, list) else []) if isinstance(p, dict)
                       and _pair(p.get("port")) and p["port"][0] in members and p.get("dir") in (IN, OUT)
@@ -400,6 +453,10 @@ def prune(patch):
         for direction, port in crossing(patch, members):
             _add_port(g, direction, port)
         kept.append(g)
+    for source in [s for g in kept for s in held(g)]:       # one in another Group: a port there, to
+        for g in kept:                                      # wire it from at the top level
+            if source[0] in g["members"]:
+                _add_port(g, OUT, source)
     if kept:
         patch[FIELD] = kept
     else:
@@ -418,6 +475,7 @@ def rename(groups, old, new):
         for c in g.get("controls", []):
             if c["param"][0] == old:
                 c["param"][0] = new
+        _set_held(g, [(new if iid == old else iid, output) for iid, output in held(g)])
     return groups
 
 
@@ -425,6 +483,8 @@ def label(before, edits):
     """The undo label of a batch of Group edits (graph_history.label), or None for another."""
     edits = [e for e in edits if isinstance(e, dict)]
     ops = {e.get("op") for e in edits}
+    if ops & {ADD_INPUT, REMOVE_INPUT}:
+        return _input_label(before, edits)
     if len(ops) != 1 or not ops <= set(OPS):
         return None
     op, e = ops.pop(), edits[0]
@@ -444,3 +504,34 @@ def label(before, edits):
     c = control(g, e.get("control")) if g else None
     what = c["name"] if c else str(e.get("control"))
     return f"Remove {what} from {name}" if op == HIDE else f"Rename {what} on {name}"
+
+
+def _input_label(before, edits):
+    """label's, for a batch that holds or drops a Group's input, with the wires moved along."""
+    named = {str(i.get("id", "")).lower(): str(i.get("name") or i["id"]) for i in before.get("instances", [])}
+
+    def name(iid):
+        return named.get(str(iid).lower(), str(iid))
+
+    def group_name(gid):
+        g = find(before, gid)
+        return g.get("name") if g else str(gid)
+
+    add = next((e for e in edits if e.get("op") == ADD_INPUT), None)
+    wired = next((e for e in edits if e.get("op") == "add_wire"), None)
+    unwired = next((e for e in edits if e.get("op") == "remove_wire"), None)
+    if add is None:
+        e = next(e for e in edits if e.get("op") == REMOVE_INPUT)
+        if wired is not None:
+            return f"Wire {name(wired['from'][0])} to {name(wired['to'][0])}"
+        return f"Remove {name((e.get('from') or [''])[0])} from {group_name(e.get('id'))}"
+    source, gname = name((add.get("from") or [""])[0]), group_name(add.get("id"))
+    if unwired is not None:
+        g = find(before, add.get("id"))
+        target = str((unwired.get("to") or [""])[0]).lower()
+        if g and target in (m.lower() for m in g.get("members", [])):
+            return f"Remove wire into {name(target)}"
+        return f"Move {source} to {gname}"
+    if any(e.get("op") == REMOVE_INPUT for e in edits):
+        return f"Move {source} to {gname}"
+    return f"Add {source} to {gname}"

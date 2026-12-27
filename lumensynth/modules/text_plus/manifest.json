@@ -1,0 +1,32 @@
+{
+  "id": "text_plus",
+  "version": "0.1.0",
+  "name": "TextPlus",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "text", "type": "text", "multiline": true, "default": "# TextPlus\n**bold** *italic* __line__", "group": "Text",
+     "tip": "Shift+Enter: a new line. **bold**, *italic*, __underline__, [red]colored[/] (a name or [#ff8800]); # or ## and a space before a line make it bigger"},
+    {"id": "font", "type": "text", "default": "Arial", "group": "Look",
+     "tip": "An installed font by name, such as Arial; Default is the app's own. One that isn't installed draws in Default"},
+    {"id": "size", "perform": true, "type": "float", "unit": "canvas", "range": [0.02, 0.5], "curve": "log", "default": 0.12, "glide": 0, "group": "Look",
+     "tip": "A plain line's height, as a share of the canvas's height (smaller when the text would not fit the canvas)"},
+    {"id": "line_spacing", "type": "float", "unit": "x", "range": [0.8, 2], "curve": "linear", "default": 1.1, "glide": 0, "group": "Look",
+     "tip": "From one line to the next, in line heights"},
+    {"id": "align", "type": "choice", "choices": ["left", "center", "right"], "default": "center", "group": "Look",
+     "tip": "How the lines line up, and which side of the text sits at its position"},
+    {"id": "color", "type": "color", "default": "#ffffff", "group": "Look",
+     "tip": "Of the text no color tag colors"},
+    {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Look"},
+    {"id": "offset_x", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position",
+     "tip": "Left edge (-1) to right edge (1)"},
+    {"id": "offset_y", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position",
+     "tip": "Bottom edge (-1) to top edge (1): the middle of the text"}
+  ],
+  "passes": [
+    {"fragment": "text_plus.frag"}
+  ],
+  "services": ["text_plus"]
+}

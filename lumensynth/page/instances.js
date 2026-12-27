@@ -199,7 +199,14 @@ function control(inst, p) {
     row.append(c, document.createElement("span"));
     update = q => { if (document.activeElement !== c) c.value = q.value; };
   } else {
-    const t = Object.assign(document.createElement("input"), {type: "text"});
+    // A multiline text (manifest "multiline") is a text box, 2 to 6 rows with its lines, then it scrolls
+    const t = p.multiline ? document.createElement("textarea")
+                          : Object.assign(document.createElement("input"), {type: "text"});
+    const fit = () => {
+      const rows = Math.min(6, Math.max(2, t.value.split("\n").length));
+      if (p.multiline && t.rows !== rows) t.rows = rows;
+    };
+    let applied = null;        // what the text box last sent or was shown
     // A source module's sources found, a Full Screen's displays connected, or a Viewer's Outputs to
     // follow (#401): a datalist suggests them while typing (it shows only those matching what the
     // field holds), and the pick beside it always lists them all; picking one sets the field as
@@ -229,12 +236,23 @@ function control(inst, p) {
       row.append(list);
     }
     t.onchange = async () => {
+      if (p.multiline && t.value === applied) return;      // sent by Enter already: leaving doesn't again
+      applied = t.value;
       if (p.id === inst.names_display && liveValue(inst, "on") && !(await coverOk(t.value))) {
         t.value = liveValue(inst, p.id);          // not chosen: back to the display it had
         return;
       }
       send(addr, t.value);
     };
+    if (p.multiline) {          // Shift+Enter is a new line; Enter alone applies, as leaving the box does
+      t.title = "Shift+Enter starts a new line; Enter applies";
+      t.oninput = fit;
+      t.onkeydown = e => {
+        if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;     // composing: the IME's Enter
+        e.preventDefault();
+        t.onchange();
+      };
+    }
     // A Media's file: Browse and Folder open the app window's dialogs (a browser has none: type it)
     const browse = p.id === inst.names_file ? [false, true].map(folder => {
       const b = Object.assign(document.createElement("button"), {className: "small", textContent: folder ? "Folder…" : "Browse…",
@@ -253,9 +271,10 @@ function control(inst, p) {
     const when = p.id === inst.names_time ? Object.assign(document.createElement("input"),
       {type: "datetime-local", step: 1, className: "pick", title: "Pick the date and time to count down to"}) : null;
     if (when) when.onchange = () => { if (when.value) { t.value = when.value.replace("T", " "); t.onchange(); } };
-    row.append(t, ...(pick ? [pick] : []), ...(when ? [when] : []), ...browse, document.createElement("span"));
+    // (a text box spans the row's last two columns: no empty cell after it)
+    row.append(t, ...(pick ? [pick] : []), ...(when ? [when] : []), ...browse, ...(p.multiline ? [] : [document.createElement("span")]));
     update = q => {
-      if (document.activeElement !== t) t.value = q.value;
+      if (document.activeElement !== t) { t.value = q.value; applied = t.value; fit(); }
       if (when && document.activeElement !== when) {
         const now = STATE && STATE.instances.find(i => i.id === inst.id);
         const at = now && now.countdown && now.countdown.target;

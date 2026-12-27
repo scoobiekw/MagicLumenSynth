@@ -169,6 +169,7 @@ import moderngl
 import numpy as np
 
 from . import history
+from . import matrix
 from . import on_air
 from . import routers
 from .clock import ClockReading
@@ -343,6 +344,16 @@ class Instance:
     sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
     half: object = None                             # at half size (HALF_SIZE): its Half, else None
     target_size: tuple = None                       # the size its pass targets were made for (its pass's)
+
+    def __post_init__(self):
+        self.play(self.values)
+
+    def play(self, values):
+        """Play `values` (params.Values) from now on: its own, or as a live edit those of the instance
+        it carries on for. A Matrix's outputs then take only what they offer (matrix.offers)."""
+        self.values = values
+        values.refuses = (lambda pid, v: matrix.is_output(pid) and not matrix.offers(self, pid, v)) \
+            if matrix.is_matrix(self) else None
 
     @property
     def send(self):
@@ -626,6 +637,7 @@ class Graph:
         self.scan_patterns = {}     # Mapping id -> the scan.Pattern a camera-mapping scan shows on it (the Host's)
         self.history_budget = history.DEFAULT_BUDGET     # bytes the histories may take (the Host's)
         self.frame = 0          # frames run (history.Ring.begin tells one from the next)
+        self.heirs = set()      # in a live edit's warm-up: the id() of each service that takes an old one over after it
         self._warming = False   # in the warm-up: modules read no history (none is made yet)
         self._writer = None     # the pass that writes histories (history.Writer), made when first used
         self._frame_values = None   # instance id -> its values (Graph.values), while values_held is open
@@ -671,8 +683,7 @@ class Graph:
                 inst.error = f"{inst.label} didn't compile: {e}"
                 self._release_pass(inst)
         if inst.error is not None or inst.refused is not None:
-            inst.program = self._program(_passthrough(m.inputs[0].id if m.inputs else None,
-                                                      1 if m.per_port_pass else len(rendered)))
+            inst.program = self._program(_passthrough(m.main_input, 1 if m.per_port_pass else len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
         new = [m.outputs[i] for i in rendered if m.outputs[i].id not in inst.outputs]
         for port, tex in zip(new, self._textures([port.kind for port in new])):   # taken together: an MRT
@@ -795,16 +806,18 @@ class Graph:
             if inst.manifest.mix and inst.manifest.history and _still(inst):
                 inst.rested = True              # at Mix 0: its memory starts empty when it next draws
 
-    def warm_up(self, time, wait=True):
+    def warm_up(self, time, wait=True, old=None):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
         cost, then clear every wire: the first live frame reads what a fresh patch would.
         Outputs open their senders but send nothing. wait: until the GPU has done it all (a
-        patch load); a live edit's graph built a frame before it lands (Host) doesn't wait."""
+        patch load); a live edit's graph built a frame before it lands (Host) doesn't wait.
+        old: the graph a live edit's will take over (heirs)."""
+        self.heirs = {id(service) for service, _ in self._carried(old)} if old is not None else set()
         self.on_air, self._warming = False, True
         try:
             self.run(time, everything=True)
         finally:
-            self.on_air, self._warming = True, False
+            self.on_air, self._warming, self.heirs = True, False, set()
         self.ran, self._fresh, self.held = set(), set(), set()
         for inst in self.order:
             inst.drew = None                    # its picture is cleared: it draws on the first live frame
@@ -1505,7 +1518,7 @@ class Graph:
             if not self.bypassed(src):
                 return self._describe(wired)[0] == "picture"
             m = src.manifest
-            main = m.inputs[0].id if m.inputs and wired[1] == m.outputs[0].id else None
+            main = m.main_input if wired[1] == m.outputs[0].id else None
             if main is None or (src.id, main) in self.feedback:
                 return False
             wired = src.wires.get(main)
@@ -1548,7 +1561,7 @@ class Graph:
             seen.add(source)
             if self.passes_through(inst):
                 m = inst.manifest
-                source = inst.wires.get(m.inputs[0].id) if m.inputs and source[1] == m.outputs[0].id else None
+                source = inst.wires.get(m.main_input) if source[1] == m.outputs[0].id else None
             elif routers.of(inst) is not None and inst.error is None:
                 cut = self._cut(inst, source[1])
                 if cut is False:
@@ -1673,9 +1686,9 @@ class Graph:
     def _describe_now(self, source, seen=()):
         src = self.instances[source[0]]
         m = src.manifest
-        through = (src.error is not None or src.refused is not None) and source[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.wires
+        through = (src.error is not None or src.refused is not None) and source[1] == m.outputs[0].id and m.main_input in src.wires
         if through and source not in seen:
-            return self._describe(src.wires[m.inputs[0].id], (*seen, source))
+            return self._describe(src.wires[m.main_input], (*seen, source))
         port = next(p for p in m.outputs if p.id == source[1])
         return port.kind, bool(port.carries_pair(self.values(src)))
 
@@ -1711,6 +1724,15 @@ class Graph:
         self.port_runs = {moved(k): v for k, v in self.port_runs.items()}
         self.copies = {moved(k): v for k, v in self.copies.items()}
 
+    def _carried(self, old):
+        """[(service, the one of `old` it takes over)]: those of each instance both graphs have."""
+        found = []
+        for iid, inst in self.instances.items():
+            was = old.instances.get(iid)
+            if was is not None and (was.manifest.id, was.manifest.version) == (inst.manifest.id, inst.manifest.version):
+                found += [(service, before) for service, before in zip(inst.services, was.services) if type(service) is type(before)]
+        return found
+
     def take_over(self, old):
         """Carry on from `old`, the graph this one (an edit of it, warmed up) replaces: the
         compile and run counts go on from its, and a feedback loop both have keeps its memory
@@ -1727,13 +1749,8 @@ class Graph:
         for iid, n in old.runs.items():
             if iid in self.instances:
                 self.runs[iid] = self.runs.get(iid, 0) + n
-        for iid, inst in self.instances.items():           # services that keep frames keep them
-            was = old.instances.get(iid)
-            if was is None or (was.manifest.id, was.manifest.version) != (inst.manifest.id, inst.manifest.version):
-                continue
-            for service, before in zip(inst.services, was.services):
-                if type(service) is type(before):
-                    service.take_over(before)
+        for service, before in self._carried(old):         # services that keep frames keep them
+            service.take_over(before)
         for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
             was = old._loop_shown(source) if source[0] in old.instances else None

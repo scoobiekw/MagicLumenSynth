@@ -26,6 +26,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     a Compositor's layer at opacity 0; on a growing row the float is one of its
                     per-port parameters): what feeds only that input then needn't run
                     (on_air.py), and the input holds the last frame it was given.
+                    A first input with "main": false isn't the module's main input, the one a
+                    Bypass or a failed pass sends on: it is something the module uses rather than
+                    works on (the Picture that fills a Countdown's letters). The module then has
+                    no main input, is listed as if it had no picture input, and takes no wire
+                    dropped on it (node_graph.py).
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
                     sRGB) or text (a name for the host, such as an Output's sender; not in the
@@ -104,6 +109,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     come and go with their items (grown()); an item's id is stable, so renaming
                     it changes nothing. Not in the shader: the host's service reads them.
                     "tip": a sentence the page shows on the parameter's label (optional).
+                    "multiline": true on a text parameter: it holds several lines, the page gives
+                    it a text box, and every line ending that comes in is kept as \\n (newlines).
                     "perform": true marks the parameter for performance by default: the few an
                     instance offers to play live (the TouchOSC export's faders under a Matrix
                     output, scoobiekw/MagicLumenSynth#548). An instance can change it
@@ -237,6 +244,7 @@ GLOBAL_QUANTIZE = "global"      # a Quantize choice's step that follows the glob
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar",
                    GLOBAL_QUANTIZE: "when the global Quantize says"}
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
+MAX_MULTILINE = 2000            # and in a multiline one, a block of text on screen
 DEFAULT_GLIDE = 0.05         # seconds
 ITEM_LISTS = ("surfaces",)  # the lists an instance holds that a parameter repeats over ("per_item")
 CURVES = ("linear", "log")
@@ -293,6 +301,7 @@ class Port:
     most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
     unread: tuple = None        # inputs: (float parameter id, low, high): not in the picture while that is low .. high
+    main: bool = True           # False: a first input that isn't the module's main input (manifest "main")
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -364,6 +373,7 @@ class Parameter:
     renamed_choices: tuple = () # a choice's ((old choice, its choice now), ...) ("renamed_choices")
     retired_choices: tuple = () # a choice's choices kept working but no longer offered ("retired_choices")
     perform: bool = False       # marked for performance by default ("perform", performance_marks.py)
+    multiline: bool = False     # text: it holds several lines, their ends kept as \n ("multiline")
 
 
 MIX = Parameter("mix", "float", 1.0, range=(0.0, 1.0), group="Mix", glide=DEFAULT_GLIDE,
@@ -442,6 +452,12 @@ class Manifest:
     def half_size(self):
         """Whether it has the host's Half size (HALF_SIZE)."""
         return any(p is HALF_SIZE for p in self.parameters)
+
+    @cached_property
+    def main_input(self):
+        """The id of its main input, which a Bypass, an Effect at rest or a failed pass sends on:
+        its first, unless that says "main": false; None where it has none."""
+        return self.inputs[0].id if self.inputs and self.inputs[0].main else None
 
     @cached_property
     def input_ids(self):
@@ -618,7 +634,10 @@ def _ports(raw, where):
                 raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number "
                                     "or [lowest, highest]}")
             unread = (unread["parameter"], float(ends[0]), float(ends[1]))
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread))
+        main = p.get("main", True)
+        if main not in (True, False):
+            raise ManifestError(f"{where}: port {p['id']}'s main is true or false, not {main!r}")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread, main=main))
     return tuple(ports)
 
 
@@ -649,6 +668,12 @@ def _reserved(pid, numbered=False):
     return numbered and any(w.startswith(pid) and w[len(pid):].isdigit() for w in GLSL_RESERVED)
 
 
+def newlines(text):
+    """`text` with each line ending, Windows' (\\r\\n) or an old Mac's (\\r), as \\n: how a multiline
+    text parameter keeps it."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _parameter(raw, where):
     pid, ptype = raw.get("id", ""), raw.get("type")
     if not _ID.match(str(pid)):
@@ -671,6 +696,9 @@ def _parameter(raw, where):
     follows = raw.get("follows")
     if follows is not None and (follows not in FOLLOWS or ptype != "float"):
         raise ManifestError(f"{where}: parameter {pid} can't follow {follows!r} (floats follow one of {FOLLOWS})")
+    multiline = raw.get("multiline", False)
+    if not isinstance(multiline, bool) or "multiline" in raw and ptype != "text":
+        raise ManifestError(f"{where}: only a text parameter is multiline, true or false ({pid})")
     rng, curve, choices = raw.get("range"), raw.get("curve", "linear"), tuple(raw.get("choices", ()))
     if ptype == "float":
         if not (isinstance(rng, list) and len(rng) == 2 and rng[0] < rng[1]):
@@ -691,8 +719,11 @@ def _parameter(raw, where):
     elif ptype == "trigger":
         default = 0
     elif ptype == "text":
-        if not isinstance(default, str) or not 0 < len(default.strip()) <= MAX_TEXT:
-            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {MAX_TEXT} characters")
+        if multiline and isinstance(default, str):
+            default = newlines(default)
+        most = MAX_MULTILINE if multiline else MAX_TEXT
+        if not isinstance(default, str) or not 0 < len(default.strip()) <= most:
+            raise ManifestError(f"{where}: text parameter {pid} needs a default of 1 .. {most} characters")
     elif not (isinstance(default, str) and _COLOR.match(default)):
         raise ManifestError(f"{where}: color parameter {pid} needs a '#rrggbb' default")
     renamed_choices = raw.get("renamed_choices", {})        # old names: none a choice it has, in any case
@@ -765,7 +796,7 @@ def _parameter(raw, where):
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
                      absorbs=absorbs, weighs=tuple(weighs), around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())),
-                     retired_choices=tuple(retired_choices), perform=perform)
+                     retired_choices=tuple(retired_choices), perform=perform, multiline=multiline)
 
 
 def _beats(choice):
@@ -888,7 +919,7 @@ def _check_mix(raw, inputs, outputs, params, where):
     mix = raw.get("mix", False)
     if mix not in (True, False):
         raise ManifestError(f"{where}: mix is true or false")
-    if mix and not (inputs and outputs and inputs[0].kind == "picture" and not inputs[0].grows
+    if mix and not (inputs and outputs and inputs[0].kind == "picture" and not inputs[0].grows and inputs[0].main
                     and outputs[0].kind == "picture" and not outputs[0].grows):
         raise ManifestError(f"{where}: only an Effect (a picture main input and main output) is mixed")
     if mix and any(p.id == MIX.id for p in params):

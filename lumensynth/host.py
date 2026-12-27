@@ -262,8 +262,11 @@ confirmed, "confirm" after its value: /lumensynth/<matrix>/output4 26 confirm. A
     /lumensynth/<matrix>/label/<output> <text> name an output (matrix.py's labels): the label edit,
                                                a step of Undo; 1 to matrix.MAX_LABEL characters
     /lumensynth/<matrix>/filter/<output> <n> <1|0>  check (1) or uncheck (0) input n in the output's
-                                               Filter (matrix.py, #640): which Sources its panel offers
+                                               Filter (matrix.py, #640): an unchecked one isn't offered,
+                                               and is refused there, though one it shows already stays
     /lumensynth/<matrix>/filter/clear          check every input for every output again
+    /lumensynth/<matrix>/<output>/offered <n> ...  feedback only: the inputs the output offers, in
+                                               order: all with no Filter, else its checked, wired ones
     /lumensynth/<matrix>/<output>/filtered <n> ...  feedback only: the inputs its Filter unchecks
     /lumensynth/<matrix>/filterset/save <name> keep the whole Filter as a Filter set, in the patch
     /lumensynth/<matrix>/filterset/load <name> make the Filter that set's
@@ -484,6 +487,7 @@ def _confirm(arg):
     return isinstance(arg, str) and arg.lower() == matrix_module.CONFIRM
 
 NOT_A_VALUE = "not a value it takes"
+LEFT_OUT = "the Matrix's Filter leaves it out of that output"
 UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
                "\"" + matrix_module.CONFIRM + "\" after the value")
 NOW_SUFFIXES = ("now", "norm/now")              # a value with no glide (#328)
@@ -549,7 +553,8 @@ SALVO_LOADED = PREFIX + "/{instance}/salvo/loaded"        # feedback only: the S
 LABEL_ADDRESS = PREFIX + "/{instance}/label/{output}"     # a Matrix output's label (matrix.py)
 FILTER_ADDRESS = PREFIX + "/{instance}/filter/{output}"   # a Matrix output's Filter: <input> <1|0> (#640)
 FILTER_CLEAR = "clear"                                    # .../filter/clear: every input checked again
-FILTERED = "/filtered"                                    # feedback only, after a crosspoint's: its unchecked inputs
+OFFERED = "/offered"                                      # feedback only, after a crosspoint's: the inputs it offers (#941)
+FILTERED = "/filtered"                                    # and those its Filter unchecks, for layouts made before /offered
 FILTER_SET_ADDRESS = PREFIX + "/{instance}/filterset/{action}"   # a Matrix's Filter sets
 FILTER_SET_LOADED = PREFIX + "/{instance}/filterset/loaded"     # feedback only: the one loaded last
 PTZ_ADDRESS = PREFIX + "/{instance}/ptz/{action}"           # a PTZ's profile and Learn (ptz.py)
@@ -690,15 +695,18 @@ def _placeholder(m):
     return isinstance(m.plugin, ffgl.Missing) or m.missing is not None
 
 
-def _wired(wires):
-    """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch's
-    wires: what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown)."""
+def _wired(patch):
+    """({instance id: its input ports wired}, {instance id: its output ports wired}) of a patch:
+    what growing rows (a Router's inputs, a Matrix's outputs) grow to (Manifest.grown). An output
+    held on a Group (groups.py) counts as wired."""
     ins, outs = {}, {}
-    for wire in wires:
+    for wire in patch.get("wires", []):
         for end, found in (("to", ins), ("from", outs)):
             port = wire.get(end) if isinstance(wire, dict) else None
             if isinstance(port, (list, tuple)) and len(port) == 2 and isinstance(port[1], str):
                 found.setdefault(port[0], {})[port[1]] = None     # in the patch's order
+    for iid, output in (s for g in groups_module.of(patch) for s in groups_module.held(g)):
+        outs.setdefault(iid, {})[output] = None
     return ins, outs
 
 
@@ -1005,7 +1013,7 @@ class Host:
         """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
         ManifestError for an unknown module or a bad wire."""
         instances = {}
-        wired_in, wired_out = _wired(patch.get("wires", []))
+        wired_in, wired_out = _wired(patch)
         for raw in patch.get("instances", []):
             iid = raw.get("id")
             if not iid or str(iid).lower() in {i.lower() for i in instances}:
@@ -1877,6 +1885,8 @@ class Host:
             ok, why = done
         elif found is None:
             ok, why = False, "unknown address"
+        elif self._left_out(*found, args):
+            ok, why = False, LEFT_OUT
         elif self._unconfirmed(*found, args):
             ok, why = False, UNCONFIRMED
         else:
@@ -2334,6 +2344,14 @@ class Host:
             return False, str(e)
         return True, ""
 
+    def _left_out(self, inst, p, suffix, args):
+        """Whether a control message routes an input into a Matrix's output that its Filter leaves
+        out (matrix.offers): one the host refuses, confirmed or not."""
+        if not _crosspoint(inst, p) or suffix not in VALUE_SUFFIXES:
+            return False
+        v = inst.values.coerce(p, [a for a in args if not _confirm(a)], suffix in NORM_SUFFIXES)
+        return v is not None and not matrix_module.offers(inst, p.id, v)
+
     def _unconfirmed(self, inst, p, suffix, args):
         """Whether a control message sets a Matrix's crosspoint to a Feedback crosspoint
         (matrix.feedback) without "confirm" after its value: one the host refuses. Its Range,
@@ -2768,6 +2786,12 @@ class Host:
                     if p is not None:
                         self._fire(inst, p, value=value)
 
+    def _land_value(self, inst, pid, value):
+        """Set a quantized parameter as its point comes, or its Take: not an input the Matrix's Filter
+        has left out of that output since it was picked, unless a Safe Salvo holds it there."""
+        safe = matrix_module.is_matrix(inst) and matrix_module.safely_routed(inst, self.salvo_loaded(inst), pid, value)
+        return inst.values.set(pid, [value], regardless=safe)
+
     def _land_triggers(self):
         """Land the Triggers whose point the master clock has reached, in the order they were
         fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
@@ -2784,7 +2808,7 @@ class Host:
             if p is None:                   # a per-port parameter whose port has gone since
                 continue
             if p.type != "trigger":
-                changed = inst.values.set(tid, [value]) or changed
+                changed = self._land_value(inst, tid, value) or changed
                 continue
             inst.values.set(tid, [])
             if p.fade is not None:
@@ -2797,7 +2821,7 @@ class Host:
             if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
                 for pid, value in self._held.pop(id(inst), (inst, {}))[1].items():
                     if inst.manifest.parameter(pid) is not None:
-                        changed = inst.values.set(pid, [value]) or changed
+                        changed = self._land_value(inst, pid, value) or changed
             for fn in list(self.trigger_listeners):
                 fn(inst.id, tid)
         if changed:
@@ -2917,8 +2941,8 @@ class Host:
         return True, ""
 
     def check_input(self, instance_id, port, n, checked, notify=True):
-        """Check or uncheck input number n in a Matrix's output `port` Filter (matrix.py): an
-        unchecked input isn't offered on that output's own panel. Raises ValueError: not a Matrix,
+        """Check or uncheck input number n in a Matrix's output `port` Filter (matrix.py): the output
+        doesn't offer an unchecked input, and refuses it. Raises ValueError: not a Matrix,
         no such output, or no such input."""
         with self.lock:
             inst = self._matrix(instance_id)
@@ -3040,22 +3064,25 @@ class Host:
     def load_salvo(self, instance_id, name, notify=True):
         """Load a Matrix's Salvo: held for Take while its use_take is on, else applied at once
         (not waiting for the quantize point). A crosspoint whose output the Matrix no longer has
-        is passed over. Raises ValueError: not a Matrix, or no Salvo of that name."""
+        is passed over, and one whose input the Filter leaves out of that output (matrix.offers),
+        unless it is a Safe Salvo. Raises ValueError: not a Matrix, or no Salvo of that name."""
         with self.lock:
             inst = self._matrix(instance_id)
             ports = matrix_module.salvos(inst).get(name.strip() if isinstance(name, str) else name)
             if ports is None:
                 raise ValueError(f"{inst.name} has no Salvo {name!r}")
-            hold = matrix_module.holds(inst)
+            hold, safe = matrix_module.holds(inst), matrix_module.is_safe(name)
             for pid, n in ports.items():
                 p = inst.manifest.parameter(pid)
                 if p is None or p.port is None or p.port[0] != matrix_module.CROSSPOINT:
+                    continue
+                if not safe and not matrix_module.offers(inst, pid, n):
                     continue
                 if hold:
                     self._hold_value(inst, p, [n])
                 else:
                     self._queued = [q for q in self._queued if not (q[1] is inst and q[2] == pid)]
-                    inst.values.set(pid, [n])
+                    inst.values.set(pid, [n], regardless=safe)
             self._salvo_loaded[id(inst)] = (inst, name.strip())  # its light (controls), held or applied
         if notify:
             self._changed()
@@ -4144,6 +4171,7 @@ class Host:
             if old_names.mentioned(edits):      # a Group file's or a copy's from 0.3 (else no look: every edit pays)
                 edited = old_names.bring_up_to_date(edited, self.registry)
             self._check_controls(edited)
+            self._check_inputs(before, edited, edits)
             self._check_marks(edited, edits)
             self._record_mappings(before, edited, edits, undoing)
         except Exception:                   # nothing applied: the undo history as it was
@@ -4167,7 +4195,7 @@ class Host:
         """Raises ManifestError for a Group's Control, or a Perform view entry, on a parameter its
         instance's module hasn't, as edited: its rows grown (a Compositor's opacity2, #560)."""
         raw = {i["id"]: i for i in edited["instances"]}
-        wired_in, wired_out = _wired(edited.get("wires", []))
+        wired_in, wired_out = _wired(edited)
         picked = [c["param"] for g in groups_module.of(edited) for c in g.get("controls", [])]
         grown = {}
         for iid, pid in picked + [e["param"] for e in perform_module.of(edited)]:
@@ -4177,6 +4205,32 @@ class Host:
             if not m.missing and m.parameter(pid) is None:      # a stand-in keeps the instance's (#430)
                 raise ManifestError(f"{raw[iid].get('name') or iid} has no parameter {pid!r}")
 
+    def _check_inputs(self, before, edited, edits):
+        """Raises ManifestError for a group_input edit of an output its source's module hasn't."""
+        wanted = [e for e in edits if isinstance(e, dict) and e.get("op") == groups_module.ADD_INPUT]
+        if not wanted:
+            return
+        raw = {i["id"].lower(): i for i in edited["instances"]}
+        # as the source was: a batch may move a Matrix's only wire from that output onto the Group
+        wired_in, wired_out = _wired({**before, "wires": before.get("wires", []) + edited.get("wires", [])})
+        for e in wanted:
+            inst = raw.get(str(e["from"][0]).lower())
+            if inst is None:
+                continue
+            m = self._grown(inst, wired_in, wired_out)
+            if not m.missing and e["from"][1] not in {p.id for p in m.outputs}:
+                raise ManifestError(f"{inst.get('name') or inst['id']} has no output {e['from'][1]!r}")
+
+    def _regrows(self, before, edited):
+        """Whether going from patch `before` to `edited` gives an instance other ports though no
+        wire changed: a Matrix output a Group holds, or no longer does."""
+        changed = {iid for iid, _ in groups_module.all_held(before) ^ groups_module.all_held(edited)}
+        if not changed:
+            return False
+        wired_in, wired_out = _wired(edited)
+        return any(self._grown(raw, wired_in, wired_out) != self.graph.instances[raw["id"]].manifest
+                   for raw in edited["instances"] if raw["id"] in changed and raw["id"] in self.graph.instances)
+
     def _check_marks(self, edited, edits):
         """Each instance a batch marks for performance (performance_marks.py) keeps only the marks
         that differ from its module's, and one it puts on or takes off the controller
@@ -4185,7 +4239,7 @@ class Host:
         ops = (*performance_marks.OPS, *controller_flag.OPS)
         marks = [e for e in edits if isinstance(e, dict) and e.get("op") in ops and "param" in e]
         marking = {str(e["param"][0]).lower() for e in marks}
-        wired_in, wired_out = _wired(edited.get("wires", []))
+        wired_in, wired_out = _wired(edited)
         for raw in edited["instances"]:
             if raw["id"].lower() not in marking:
                 continue
@@ -4260,7 +4314,7 @@ class Host:
         """apply_edits' step from the patch `before` to `edited` (host locked): in place, or
         compiled and swapped in. False if it waits for the next frame (_swap_in)."""
         self._rename_sources(before, edited)
-        if in_place:
+        if in_place and not self._regrows(before, edited):
             for raw in edited["instances"]:         # boxes moved or named in the node graph:
                 inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
                 inst.name = str(raw.get("name", raw["id"]))
@@ -4318,7 +4372,7 @@ class Host:
     def _regrow_mappings(self, edited):
         """After in-place edits (host locked): each Mapping's per-surface parameters follow its
         surfaces, added at their defaults or dropped (modulators too), nothing compiling."""
-        wired_in, wired_out = _wired(edited.get("wires", []))
+        wired_in, wired_out = _wired(edited)
         for raw in edited["instances"]:
             if raw.get("module") == mapping_module.MODULE:
                 inst, m = self.graph.instances[raw["id"]], self._grown(raw, wired_in, wired_out)
@@ -4580,9 +4634,11 @@ class Host:
         try:
             if graph is None:
                 graph = self._new_graph(self.size, instances)
-                graph.warm_up(self.time)                    # off air: compiles and runs once
+                graph.warm_up(self.time, old=old)           # off air: compiles and runs once
             graph.take_over(old)
         except Exception:
+            for inst in old.instances.values():             # they play on, their values their own again
+                inst.play(inst.values)
             if staged:
                 self._release_staged(graph)
             else:
@@ -4698,7 +4754,7 @@ class Host:
                 inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
                 # kept them (the placeholder had no parameters to carry)
             elif was is not None:
-                inst.values = was.values                    # where it is: glides, rate positions
+                inst.play(was.values)                       # where it is: glides, rate positions
                 inst.values.adopt(inst.manifest)            # a grown or shrunk row's parameters
             else:
                 inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)   # as load_patch
@@ -4829,7 +4885,7 @@ class Host:
         graph = self._new_graph(self.size, instances)       # instances' are theirs until it lands (adopt)
         graph.ffgl_claims = claims          # what _release_staged hands back if it is given up
         try:
-            graph.warm_up(self.time, wait=False)
+            graph.warm_up(self.time, wait=False, old=self.graph)
         except BaseException:
             self._release_staged(graph)
             raise
@@ -4901,7 +4957,8 @@ class Host:
         each Matrix the Salvo it loaded last (/lumensynth/<matrix>/salvo/loaded <name>, "" none)
         and, after each output's crosspoint address, the inputs that routed there feed back
         (/lumensynth/<matrix>/<output>/loops <n> ..., matrix.feedback with every_route, #660), the
-        inputs its Filter unchecks (/lumensynth/<matrix>/<output>/filtered <n> ..., #640) and the
+        inputs it offers and those its Filter unchecks (/lumensynth/<matrix>/<output>/offered <n> ...,
+        /filtered <n> ..., #640, #941) and the
         Filter set loaded last (/lumensynth/<matrix>/filterset/loaded <name>);
         each parameter's label (_labels: a Control's name, a Matrix output's label) at its address
         + /label, feedback only (#526), and each instance's and Group's short label
@@ -4933,9 +4990,10 @@ class Host:
                     loops = matrix_module.feedback(inst, self.graph.instances, every_route=True)
                     out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + LOOPS, loops.get(p.id, []))
                             for p in inst.manifest.outputs]     # where a layout's button takes a hold (#660)
-                    off = matrix_module.filtered(inst)          # what each output's panel leaves out (#640)
-                    out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + FILTERED, off.get(p.id, []))
-                            for p in inst.manifest.outputs]
+                    off = matrix_module.filtered(inst)          # what each output offers, for its panel (#941),
+                    for p in inst.manifest.outputs:             # and leaves out, for a layout made before that
+                        address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+                        out += [(address + OFFERED, matrix_module.offered(inst, p.id)), (address + FILTERED, off.get(p.id, []))]
                     out.append((FILTER_SET_LOADED.format(instance=inst.id), [self.filter_set_loaded(inst)]))
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:

@@ -45,8 +45,8 @@ when there is little room left, and red when frames are late.
 ## Patches
 
 A **patch** is a saved graph: its boxes, wires, values and window layout. **File > Open patch** lists your
-own first, then the ones that come with the app. **File > Save as file…** writes a patch anywhere, to take
-to another computer.
+own first, the last saved on top, then the ones that come with the app. **File > Save as file…** writes a
+patch anywhere, to take to another computer.
 
 The app writes the running patch to its settings folder a moment after every change, and opens it again the
 next time. That is a safety net, not a replacement for saving.
@@ -56,7 +56,7 @@ next time. That is a safety net, not a replacement for saving.
 A box is an **instance** of a **module**. Right-click the background, or press <kbd>Tab</kbd>, to add one.
 Type to search. The menu has these headings:
 
-- **Sources** make a picture: patterns, light, cameras, clips.
+- **Sources** make a picture: patterns, light, text, cameras, clips.
 - **Process** changes one picture: color, blur, edges, kaleidoscope, strobe.
 - **Mix and route** combines pictures or chooses between them.
 - **Shaders** has your own shaders, plugins and MilkDrop presets.
@@ -148,6 +148,12 @@ name you already use comes in renamed, so nothing is overwritten.
 
 A **Group** shows several boxes as one. Select them and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. Double-click the
 Group to work inside it, and press <kbd>Esc</kbd> to come out.
+
+Inside, the **In** box has a point for each source that comes in from outside. Drag from it to wire that source to
+more than one box. To give a Group a new source, drag a wire from the source and drop it on the Group's box. It waits
+on the box and in **In** until you wire it inside; a waiting source costs nothing to draw. Dropping onto an input
+that is already wired adds the source too, and leaves the wire there alone (hold <kbd>Shift</kbd> to replace it).
+To take a waiting source away again, drag its wire off the box, or click the wire and press <kbd>Delete</kbd>.
 
 Right-click a parameter inside and choose **Show in Group controls** to put it on the Group's own panel. It is then one
 of the Group's **Controls**.

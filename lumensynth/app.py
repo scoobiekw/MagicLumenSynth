@@ -71,6 +71,8 @@ HTTP API (JSON in and out):
                               a Countdown's target and status ("countdown": CountdownService.report)
                               and the parameters naming its font and target ("names_font",
                               "names_time"), the installed fonts ("fonts": fonts.SYSTEM.names),
+                              why a TextPlus shows nothing or not in its font ("text_plus":
+                              TextPlusService.report, with "names_font"),
                               the Patches library's names ("patches") and the running patch's
                               name there ("patch_name": None until it is saved or opened),
                               whether it has changed since it was opened or saved ("unsaved":
@@ -467,6 +469,7 @@ from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
 from .controller_feed import ControllerFeed
+from .countdown import LABELS as COUNTDOWN_LABELS
 from .countdown import CountdownService
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
@@ -565,6 +568,7 @@ from .services import FullScreenService
 from .services import NdiService
 from .services import SourceService
 from .shader_thumbs import ShaderThumbs
+from .text_plus import TextPlusService
 from .thumbs import THUMB_SETTLE
 from .thumbs import Thumbnails
 from .touchosc_serve import SERVICE as TOUCHOSC_SERVICE
@@ -664,7 +668,8 @@ def parameter(p, value, values=None):
            "default": p.default, "rate": p.rate, "follows": p.follows, "tip": p.tip,
            "shown_by": ({"parameter": p.shown_by[0], "in": list(p.shown_by[1])} if isinstance(p.shown_by, tuple)
                         else p.shown_by),
-           **({"name": p.name} if p.name else {}), **({"hidden": True} if p.hidden else {})}
+           **({"name": p.name} if p.name else {}), **({"hidden": True} if p.hidden else {}),
+           **({"multiline": True} if p.multiline else {})}
     span = values.range(p) if values is not None and p.type == "float" else p.range
     if values is not None:
         out["modulatable"] = values.modulatable(p)
@@ -1235,7 +1240,7 @@ class App:
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
                             "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
                 "clock_names": dict(CLOCK_NAMES),
-                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
@@ -1496,7 +1501,7 @@ class App:
         except Exception:                       # no window, or it can't say
             screens = []
         ctx = {"outputs": self.outputs(host), "screens": screens, "canvas_sizes": CANVAS_SIZES,
-               "patches": self.patches.names(), "patch_name": self.patch_name, "bundled": bundled.categories(),
+               "patches": self.patches.newest(), "patch_name": self.patch_name, "bundled": bundled.categories(),
                "bundled_descriptions": bundled.descriptions(),
                "check_updates_on_start": self.updater.check_on_start,
                "interface_size": self.interface["size"],
@@ -1554,6 +1559,7 @@ class App:
             source = next((s for s in inst.services if isinstance(s, SourceService)), None) if inst else None
             player = next((s for s in inst.services if isinstance(s, MediaService)), None) if inst else None
             counts = next((s for s in inst.services if isinstance(s, CountdownService)), None) if inst else None
+            writes = next((s for s in inst.services if isinstance(s, TextPlusService)), None) if inst else None
             ptz = next((s for s in inst.services if isinstance(s, PtzService)), None) if inst else None
             listens = next((s for s in inst.services if isinstance(s, AudioInService)), None) if inst else None
             system = (source.system or host.receives.texture_system) if source else None
@@ -1587,6 +1593,7 @@ class App:
                               **({"media": player.report(), "names_file": "file"} if player else {}),
                               **({"countdown": counts.report(), "names_font": "font", "names_time": "target"}
                                  if counts else {}),
+                              **({"text_plus": writes.report(), "names_font": "font"} if writes else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
                               "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)

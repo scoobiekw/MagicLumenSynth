@@ -117,7 +117,7 @@
   button:hover { border-color: var(--accent); }
   button.small { padding: 0 5px; }
   #tap { width: 100%; padding: 8px; font-size: 14px; margin-top: 4px; }
-  select, input[type=number], input[type=text] { background: #0f1114; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 2px 4px; font: inherit; }
+  select, input[type=number], input[type=text], .param > textarea { background: #0f1114; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 2px 4px; font: inherit; }
   #instances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 0 12px 12px; }   /* one column, however wide the pane */
   .instance .head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
   .instance .thumb { width: 120px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border: 1px solid var(--line); }
@@ -165,6 +165,7 @@
   .param .label { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .param > select, .param > input { min-width: 0; max-width: 100%; }  /* a list or text box shrinks in a narrow pane too */
   .param input[type=range] { width: 100%; }
+  .param > textarea { grid-column: 2 / -1; box-sizing: border-box; width: 100%; min-width: 0; resize: none; }   /* a multiline text's box */
   .param .val { display: flex; gap: 3px; align-items: center; white-space: nowrap; }
   .param .val input[type=number] { width: 60px; }
   .param .unit { color: var(--dim); font-size: 11px; }
@@ -198,6 +199,7 @@
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
   /* the Filter mode (#640): a cell is a check box, ticked where the output's panel offers that Source */
   .matrix.filtering td.checked { background: #2e5d3a; } .matrix.filtering td.checked::after { content: "✓"; color: #cfe8d4; }
+  .matrix td.left-out { cursor: default; opacity: .35; } .matrix td.left-out::after { content: "–"; }
   .matrix.filtering td { text-align: center; font-size: 11px; line-height: 1; }
   .matrix.filtering td.live { box-shadow: inset 0 0 0 2px var(--accent); }
   .matrix-head label.filter-mode { color: var(--text); }
@@ -432,6 +434,7 @@
   #graph .node text.name { font-size: var(--name-size, 11px); dominant-baseline: text-before-edge; }
   #graph svg.far .node text.name { paint-order: stroke; stroke: #000d; stroke-width: calc(var(--name-size) * .25); stroke-linejoin: round; }
   #graph svg.far .node text.module, #graph svg.far .node text.port-name { display: none; }
+  #graph svg .node.group-edge text.port-name { display: inline; font-size: 13px; fill: var(--text); }   /* In's and Out's say what each point is: read at any zoom */
   #graph .node.idle image { opacity: .35; }
   #graph .node.bypassed .frame { stroke-dasharray: 5 3; stroke: var(--warn); }
   #graph .node.bypassed text.module { text-decoration: line-through; }
@@ -600,13 +603,13 @@
     <div class="box" id="clock">
       <h2>Master clock</h2>
       <div class="big"><span id="bpm">-</span><span class="unit">BPM</span><span class="beat-label" title="The master clock's bar, and the beat in it">bar <span id="clockBar">-</span> beat <span id="beat">-</span></span><span id="pulse"></span></div>
+      <button id="tap" title="Tap tempo">Tap</button>
       <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
         Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span>
         <button class="small" id="clockOrder" title="Which source leads when several are there: File > Settings > Clock sources">Order…</button></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <label title="When a Take, a crossfade's Auto and a routing land, for every Router and Mixer whose own Quantize is Global">Quantize <select id="globalQuantize"></select></label>
-      <button id="tap" title="Tap tempo">Tap</button>
-      <label title="Synced modulators left to the clock (Restart: clock) start their cycle again on each bar line; off, they run free at their speed"><input type="checkbox" id="restartOnBar"> Restart on the bar</label>
+      <div><label title="Synced modulators left to the clock (Restart: clock) start their cycle again on each bar line; off, they run free at their speed"><input type="checkbox" id="restartOnBar"> Restart on the bar</label></div>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
         <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
     </div>

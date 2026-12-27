@@ -78,6 +78,15 @@ class Library:
             return []
         return sorted((f[:-len(self.ext)] for f in files if f.lower().endswith(self.ext)), key=str.lower)
 
+    def newest(self):
+        """The documents' names, the last written first (those written at once: by name)."""
+        def written(name):
+            try:
+                return os.path.getmtime(self._path(name))
+            except OSError:                         # gone since it was listed
+                return 0.0
+        return sorted(self.names(), key=written, reverse=True)
+
     def find(self, name):
         """The stored name matching `name` ignoring case (and spaces around it), or None."""
         if not isinstance(name, str):

@@ -90,3 +90,18 @@ def test_a_page_loaded_with_every_pane_shown_has_each_pane_in_its_tile(app):
     assert not empty, f"these panes' tiles are empty (their box is still parked): {empty}"
     off = [p for p, _, on in got if not on]
     assert not off, f"these panes aren't on screen: {off}"
+
+
+@on_windows
+@needs_browser
+def test_tap_sits_right_under_the_bar_and_beat(app):
+    with page_probe.Browser(app.url) as page:
+        page_probe.settle(page, 2)
+        tiles_once_laid_out(page, 1)
+        count, tap, source = page.evaluate("[$('clock').querySelector('.big'), $('tap'), $('clock').querySelector('.clock-source')]"
+                                           ".map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })")
+        assert 0 <= tap[0] - count[1] <= 8 and tap[1] <= source[0], (count, tap, source)
+        # Tap was what kept the checkbox under it off the Quantize's line, apart from its own words
+        quantize, restart = page.evaluate("[$('globalQuantize'), $('restartOnBar').closest('label')]"
+                                          ".map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })")
+        assert restart[0] >= quantize[1], (quantize, restart)

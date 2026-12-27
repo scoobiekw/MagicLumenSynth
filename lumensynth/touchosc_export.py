@@ -69,10 +69,10 @@ from .host import CLOCK_SOURCE
 from .host import DOUBLE_TEMPO
 from .host import FILTER_SET_ADDRESS
 from .host import FILTER_SET_LOADED
-from .host import FILTERED
 from .host import HALVE_TEMPO
 from .host import LABEL
 from .host import LOOPS
+from .host import OFFERED
 from .host import PARAM_ADDRESS
 from .host import PENDING
 from .host import QUANTIZE_ADDRESS
@@ -88,6 +88,8 @@ from .host import TEMPO_UP
 from .host import armable
 from .manifest import BYPASS
 from .manifest import MIX
+from .matrix import SAFE
+from .matrix import is_safe
 from .messages import PREFIX
 from .params import to_norm
 from .touchosc_palette import PALETTE
@@ -1727,7 +1729,6 @@ def crosspoint_buttons(name, address, inputs, loops, frame, colour, texts=None):
 # "Safe: Logo") is set apart so it can't be hit by accident: at the far end of the row, a gap
 # before it, red, and it loads only when held for HOLD_SECONDS, a ring filling as a Feedback
 # crosspoint's does; a tap sends nothing.
-SAFE = re.compile(r"safe\b", re.IGNORECASE)
 SAFE_COLOUR = (0.80, 0.12, 0.12)
 SALVO_MAX = 180                         # a Salvo button's widest
 SALVO_SCRIPT = """\
@@ -1797,11 +1798,6 @@ function onReceiveOSC(message)
   return true
 end
 """
-
-
-def is_safe(name):
-    """Whether a Salvo is a Safe one (its name starts with the word Safe): set apart, held to load."""
-    return SAFE.match(name.strip()) is not None
 
 
 def salvo_button(name, text, matrix_id, salvo, frame, colour, hold=False, addresses=None):
@@ -1926,19 +1922,18 @@ NEST_BUTTON_SCRIPT = """\
 -- number) names its input (<button>_label) and wakes it while something is wired there; with
 -- nothing wired it is dim (EMPTY), untouchable, unnamed, and routes nothing. Until that feedback
 -- comes, wired is as the export made it (an empty place is exported untouchable). A tab's input
--- 0 puts no input in this place on that tab (a per-tab filter's, #640): it looks and acts empty.
--- The Filter (#640) follows the host: a fifth tag word "<k>:<n>,<n>..." makes this grid place k,
--- the numbers the Re-entries' row's inputs; "row:<n>" makes it the row's place of input n. Each
--- tab's crosspoint's /filtered feedback lists the inputs unchecked for it: a tab with none shows
--- input k in grid place k, as the rig's; with some, grid place k shows the tab's k-th checked,
--- wired input that isn't the row's (packed from the first place), and a row place unchecked there
--- is empty. Until that feedback comes, the tag's inputs, as the export packed them, named by the
+-- 0 puts no input in this place on that tab: it looks and acts empty.
+-- What a tab offers is the Matrix's to say (its Filter's work, #640, #941): each tab's crosspoint's
+-- /offered feedback lists its inputs in order. A fifth tag word "<k>:<n>,<n>..." makes this grid
+-- place k, which shows the k-th of them but for the Re-entries' row's, the numbers given;
+-- "row:<n>" makes it input n's own place, empty on a tab that doesn't offer it. Until that feedback
+-- comes, the tag's inputs, as the export placed them, named by the
 -- tag's lines after the first ("<input>=<label>", one per input a tab shows here).
 -- Its messages: one receive-only per tab's address, tab t's enabled, then any after (the labels',
--- each tab's /loops, each tab's /filtered).
+-- each tab's /loops, each tab's /offered).
 local addresses, inputs, holds, input = {}, {}, {}, nil
 local loops, looping = {}, {}           -- tab -> {[input] = true} as /loops fed it; /loops path -> tab
-local filters, filtering = {}, {}       -- tab -> {[input] = true} unchecked, as /filtered fed it; path -> tab
+local offers, offering = {}, {}         -- tab -> its inputs in order, as /offered fed them; /offered path -> tab
 local place, own, row = nil, nil, {}    -- grid place k, or the row's input; the row's inputs
 local given_names = {}                  -- each tab's input's label as exported (the tag's lines), till feedback names them
 local active = 1
@@ -1956,18 +1951,13 @@ end
 
 local function current()                -- the input this place offers on the active tab
   local given = tonumber(inputs[active] or inputs[1])
-  local off = filters[active]
-  if off == nil then return given end   -- no Filter feedback yet: as exported
-  if place == nil then
-    if own == nil then return given end
-    if off[own] then return 0 end
-    return own
-  end
-  if next(off) == nil then return place end
-  if names == nil then return given end
+  local offered = offers[active]
+  if offered == nil or (place == nil and own == nil) then return given end     -- none heard yet: as exported
   local count = 0
-  for n = 1, #names do
-    if not row[n] and not off[n] and names[n] ~= tostring(n) then
+  for _, n in ipairs(offered) do
+    if place == nil then
+      if n == own then return n end
+    elseif not row[n] then
       count = count + 1
       if count == place then return n end
     end
@@ -1985,10 +1975,10 @@ local function parse()
   local r, g, b = string.match(words[4] or "", "^([^,]+),([^,]+),([^,]+)$")
   if r ~= nil then base = Color(tonumber(r), tonumber(g), tonumber(b)) end
   if addresses[1] ~= nil then labels = string.lower(string.match(addresses[1], "^(.*)/[^/]*$") .. "/inputs/labels") end
-  looping, filtering = {}, {}
+  looping, offering = {}, {}
   for t, a in ipairs(addresses) do
     looping[string.lower(a .. "/loops")] = t
-    filtering[string.lower(a .. "/filtered")] = t
+    offering[string.lower(a .. "/offered")] = t
   end
   place, own, row = nil, tonumber(string.match(words[5] or "", "^row:(%d+)$")), {}
   local k, list = string.match(words[5] or "", "^(%d+):([%d,]*)$")
@@ -2000,7 +1990,7 @@ local function parse()
 end
 
 local function wired()
-  if input == nil or input < 1 then return false end      -- none on this tab: a place filtered out
+  if input == nil or input < 1 then return false end      -- none on this tab
   if names == nil then
     if next(given_names) == nil then return exported end
     return given_names[input] ~= nil    -- wired at export, on this tab
@@ -2105,14 +2095,14 @@ function onReceiveOSC(message)
     show()
     return true
   end
-  local f = filtering[path]
-  if f ~= nil then                      -- tab f's unchecked inputs: what it offers, packed again
-    local off = {}
+  local f = offering[path]
+  if f ~= nil then                      -- what tab f offers: placed again
+    local offered = {}
     for _, arg in ipairs(message[2]) do
       local n = tonumber(arg.value)
-      if n ~= nil then off[math.floor(n + 0.5)] = true end
+      if n ~= nil then offered[#offered + 1] = math.floor(n + 0.5) end
     end
-    filters[f] = off
+    offers[f] = offered
     if f == active then
       input = current()
       show()
@@ -2899,17 +2889,13 @@ def thumb_word(inst, instances):
 
 
 def nest_places(inst, port, re_entries):
-    """What a Source panel's 25 grid places offer on output `port`'s slot tab, [input number or 0
-    (none)] (#640): with no Filter on it, inputs 1-25 in their places, as the rig's; with one, its
-    checked Sources (matrix.shown_inputs) packed from the first place: every wired input but the
-    Re-entries' row's (`re_entries`), past 25 too, so 25 places serve a bigger Matrix. As
-    NEST_BUTTON_SCRIPT packs them again from feedback."""
+    """What a Source panel's 25 grid places show on output `port`'s slot tab, [input number or 0
+    (none)]: the inputs that output offers (matrix.offered, its Filter's work: #640, #941) in order,
+    but for the Re-entries' row's (`re_entries`). With no Filter that is inputs 1-25 in their places,
+    as the rig's; with one, the Sources left in packed from the first place, past 25 too, so 25
+    places serve a bigger Matrix. As NEST_BUTTON_SCRIPT places them again from feedback."""
     size = NEST_GRID * NEST_GRID
-    if not matrix.filtered(inst).get(port):
-        return list(range(1, size + 1))
-    row = set(re_entries)
-    pool = [p.number for p in inst.manifest.inputs if p.id in inst.wires and p.number not in row]
-    shown = matrix.shown_inputs(inst, port, pool)[:size]
+    shown = [n for n in matrix.offered(inst, port) if n not in set(re_entries)][:size]
     return shown + [0] * (size - len(shown))
 
 
@@ -2989,8 +2975,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
     places_at = [(k, k + 1, frame) for k, frame in enumerate(grid)] + [(None, n, frame) for n, frame in zip(re_entries, row)]
     thumb = [prop(THUMB, "s", pictures)] if pp.thumbs and (pictures := thumb_word(inst, pp.instances)) else []
     for k, n, frame in places_at:
-        if k is None:                                           # a Re-entry: its own input, unless a tab unchecks it
-            tabs = [0 if n in matrix.filtered(inst).get(port, ()) else n for port in ports]
+        if k is None:                                           # a Re-entry: its own input, on a tab that takes it
+            tabs = [n if n in matrix.offered(inst, port) else 0 for port in ports]
             where = f"row:{n}"
         else:                                                   # a grid place: each tab's k-th Source
             tabs = [places[port][k] for port in ports]
@@ -3007,7 +2993,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
         msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(crosspoints))
         msgs += osc(labels, "ANY", receive=True, send=False)
         msgs += "".join(osc(a + LOOPS, "ANY", receive=True, send=False) for a in crosspoints)    # its holds, live (#660)
-        msgs += "".join(osc(a + FILTERED, "ANY", receive=True, send=False) for a in crosspoints)  # its Filter, live (#640)
+        msgs += "".join(osc(a + OFFERED, "ANY", receive=True, send=False) for a in crosspoints)  # what each tab offers, live
         out.append(node("BUTTON", bname, frame, [prop("color", "c", colour if wired else NEST_EMPTY),
                                                  prop("buttonType", "i", 0), prop("interactive", "b", wired),
                                                  prop("tag", "s", tag), prop("script", "s", NEST_BUTTON_SCRIPT)] + thumb,
@@ -5639,8 +5625,9 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
     if len(slot.params) == 1 and slot.params[0] is not None and _crosspoint(*slot.params[0]):
         inst, p = slot.params[0]
         loops = matrix.feedback(inst, pp.instances, every_route=True).get(p.id, [])
-        if loops:                                   # it may feed back: a row of buttons, those held
-            wired = [q for q in inst.manifest.inputs if q.id in inst.wires]
+        if loops or matrix.filtered(inst).get(p.id):    # it may feed back, or has a Filter: a button for each
+            offered = matrix.offered(inst, p.id)        # input it offers, those that feed back held
+            wired = [q for q in inst.manifest.inputs if q.id in inst.wires and q.number in offered]
             texts = {q.number: pp.source_name(inst.id, q.id) or str(q.number) for q in wired}
             return out + crosspoint_buttons(name, addrs[0], [q.number for q in wired], loops, (x, y, w, h), colour, texts)
     counts = None
@@ -6585,8 +6572,10 @@ def _matrix_page_nodes(pp, name, inst, slots, colour):
         for p, (bx, by, bw, bh) in zip(sources, _xy_frames(len(sources), _xy_area(len(sources), inner))):
             bname = f"{name}_in{p.number}"
             holds = [HOLD_SECONDS if p.number in loops.get(port, []) else 0 for port in ports]
-            tag = f"{'|'.join(addresses)} {p.number} {'|'.join(str(h) for h in holds)}"
+            wake = ",".join(f"{c:.4g}" for c in colour)         # its colour on a destination that offers it
+            tag = f"{'|'.join(addresses)} {p.number} {'|'.join(str(h) for h in holds)} {wake} row:{p.number}"
             msgs = "".join(osc(a, "ANY", receive=True, send=False, enabled=t == 0) for t, a in enumerate(addresses))
+            msgs += "".join(osc(a + OFFERED, "ANY", receive=True, send=False) for a in addresses)
             srcs.append(node("BUTTON", bname, (bx, by, bw, bh), [prop("color", "c", colour), prop("buttonType", "i", 0),
                                                                   prop("tag", "s", tag), prop("script", "s", XY_SOURCE_SCRIPT)],
                              values=value("x", 0) + value("touch", "false"), messages=msgs))

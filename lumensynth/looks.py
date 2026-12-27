@@ -191,9 +191,11 @@ def _next_name(old, taken):
     return f"{base}{n}"
 
 
-def _group_edits(patch, records, names, offset):
+def _group_edits(patch, records, names, offset, outside):
     """The group edits that give pasted copies of the Groups `records` (a clip's) fresh ids and
-    names, their members, ports and Controls following the copies' ids (`names`), and {old: new}."""
+    names, their members, ports and Controls following the copies' ids (`names`), and {old: new}. A
+    Group's held input follows a source copied with it, else it is kept if `outside`
+    ({lowercase id: id}: Paste with inputs' sources) has it."""
     taken = {"instances": [*patch["instances"], *({"id": n} for n in names.values())],
              groups_module.FIELD: copy.deepcopy(groups_module.of(patch))}
     shown = {str(g.get("name", "")).lower() for g in groups_module.of(patch)}
@@ -212,6 +214,8 @@ def _group_edits(patch, records, names, offset):
             edit = {"op": groups_module.GROUP, "ids": [names[m] for m in g["members"]], "id": gid, "name": name,
                     "ports": [{**p, "port": [names[p["port"][0]], p["port"][1]]} for p in g.get("ports", [])],
                     "controls": [{**c, "param": [names[c["param"][0]], c["param"][1]]} for c in g.get("controls", [])]}
+            sources = [[names.get(i) or outside.get(i.lower()), out] for i, out in groups_module.held(g)]
+            edit[groups_module.HELD] = [s for s in sources if s[0] is not None]
             if short_labels.own(g):                 # its own short label (#581) goes with it
                 edit[short_labels.FIELD] = short_labels.own(g)
         except (KeyError, TypeError, IndexError):
@@ -247,8 +251,8 @@ def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False, group=None):
         for e in edits:
             if e["op"] == ADD:
                 e["group"] = group
+    here = {str(i.get("id")).lower(): i["id"] for i in patch["instances"]} if inputs else {}
     if inputs:
-        here = {str(i.get("id")).lower(): i["id"] for i in patch["instances"]}
         for w in clip.get("inputs") or []:
             try:
                 source, into = here.get(str(w["from"][0]).lower()), names[w["to"][0]]
@@ -257,7 +261,7 @@ def paste_edits(patch, clip, at=None, offset=(0, 0), inputs=False, group=None):
                 raise ManifestError(f"an input to paste goes into a pasted box, not {w!r}") from None
             if source is not None:
                 edits.append({"op": ADD_WIRE_OP, "from": [source, port], "to": [into, to]})
-    grouped, new_groups = _group_edits(patch, clip.get(groups_module.FIELD) or [], names, offset)
+    grouped, new_groups = _group_edits(patch, clip.get(groups_module.FIELD) or [], names, offset, here)
     return edits + grouped, [names[i["id"]] for i in instances] + list(new_groups.values())
 
 

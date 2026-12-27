@@ -88,7 +88,7 @@ LUA_DRIFTS = [
 JS_DRIFTS = [
     ("LIT", "Color(0.85, 0.12, 0.12)", "Color(0.85, 0.12, 0.2)"),
     ("CHOICE", "if (same) picked = i;", "if (same) picked = i + 1;"),
-    ("NEST_BUTTON", "if (count === place) return n;", "if (count === place) return n + 1;"),
+    ("NEST_BUTTON", "filter(n => !row[n])[place - 1] ?? 0;", "filter(n => !row[n])[place] ?? 0;"),
     ("TAB", 'kept.push(self.name + ":" + step);', 'kept.push(self.name + "=" + step);'),
     ("JOYSTICK", "m = Math.min(m * m, 1);", "m = Math.min(m, 1);"),
     ("CARD", "value[4], self.color.a);", "value[4], 1);"),
