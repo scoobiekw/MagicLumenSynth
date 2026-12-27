@@ -4637,7 +4637,8 @@ class Host:
                 return ""
             grows = count / max(1, len(g.instances)) if count is not None else 1.0
             return edit_room.refusal([g.instances[i].name if i in g.instances else i for i in shown], self.memory.free,
-                                     edit_room.needed(self._pictures, self.pool.spare_bytes, grows))
+                                     edit_room.needed(self._pictures, self.pool.spare_bytes, grows),
+                                     exact=quality_module.LEVELS[self.quality].wires == "f4")
 
     def _swap_in(self, before, edited, edits, label=None):
         """apply_edits' compile and swap (host locked); False if the edits wait for the next frame."""

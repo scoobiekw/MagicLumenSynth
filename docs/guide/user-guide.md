@@ -96,7 +96,8 @@ During a show, the app prepares the change first, then swaps it in between two f
 Adding or removing a module can still hold the picture for a moment, so do that off air when you can. While an
 Output is on air, the app refuses an edit that the graphics card has no room for, because it could freeze the
 picture. The hint above the graph then says **Edits locked**. To make room, close other programs that use the
-graphics card, or switch the Output off first. Moving and renaming boxes always works. The app checks this only on
+graphics card, or switch the Output off first. With **Quality** at Medium in **File > Settings**, an edit needs
+about half the room it needs at High, so change that before a show. Moving and renaming boxes always works. The app checks this only on
 Windows with an NVIDIA graphics card.
 
 ## Parameters

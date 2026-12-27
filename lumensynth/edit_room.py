@@ -146,10 +146,12 @@ def _gb(n):
     return f"{n / (1 << 30):.1f} GB"
 
 
-def refusal(names, free, need):
-    """Why an edit can't go in now, or "": `names` are the Outputs shown or received."""
+def refusal(names, free, need, exact=False):
+    """Why an edit can't go in now, or "": `names` are the Outputs shown or received; exact: the
+    pictures are 32-bit (Quality High), so Medium would halve what an edit needs."""
     if not names or free is None or free >= need:
         return ""
     return (f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} on air, and the graphics card has {_gb(free)} free "
             f"and this edit needs about {_gb(need)}, so it could freeze the picture. Close "
-            "something that uses the graphics card, or switch the Output off first")
+            "something that uses the graphics card, or switch the Output off first"
+            + (". With Quality at Medium (File > Settings), an edit needs half as much" if exact else ""))

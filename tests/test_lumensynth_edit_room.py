@@ -56,7 +56,9 @@ def test_an_edit_on_air_is_refused_when_the_card_is_full(host):
         host.apply_edits(ADD)
     assert host.graph is graph and host.patch() == before       # nothing was built or changed
     host.run_frame()
-    assert host.edit_refused()
+    assert "Quality at Medium" in host.edit_refused()           # a bare Host draws at High
+    host.quality = "medium"
+    assert host.edit_refused() and "Quality" not in host.edit_refused()
 
 
 @pytest.mark.parametrize("why", ["room", "off air", "the driver doesn't tell"])
