@@ -101,3 +101,7 @@ def test_tap_sits_right_under_the_bar_and_beat(app):
         count, tap, source = page.evaluate("[$('clock').querySelector('.big'), $('tap'), $('clock').querySelector('.clock-source')]"
                                            ".map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })")
         assert 0 <= tap[0] - count[1] <= 8 and tap[1] <= source[0], (count, tap, source)
+        # Tap was what kept the checkbox under it off the Quantize's line, apart from its own words
+        quantize, restart = page.evaluate("[$('globalQuantize'), $('restartOnBar').closest('label')]"
+                                          ".map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; })")
+        assert restart[0] >= quantize[1], (quantize, restart)
