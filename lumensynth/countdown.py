@@ -43,6 +43,10 @@ that length and TEST_AFTER more, then the count again. It does nothing while the
 air (an Output sends it: graph.aired), ends at once if the Countdown goes on air, gives way to the
 real zero, and leaves the Measurements to the real clock.
 
+A patch pinned to 0.1.0 (modules/countdown_0_1_0), which has no `entrance`, `test_entrance` or
+Picture, shows what it did when released: its message on one line (new lines as spaces), with no
+entrance and no test, its text fitted and sampled as then (no mipmaps).
+
 Sets:
   sampler2D text_frame   the text's coverage, R8, its first row the top (1x1 black before one)
   int text_live          1 when there is text to show
@@ -174,14 +178,16 @@ def load_font(spec, px):
     return ImageFont.load_default(size=px)
 
 
-def render(text, spec, px, oversample=1.0, most_width=None, most_px=MOST_PX, align="left", most_height=None):
+def render(text, spec, px, oversample=1.0, most_width=None, most_px=MOST_PX, align="left", most_height=None,
+           held=True):
     """The text drawn as coverage: (uint8 array, rows from the top; layout), where layout is
     {"box": (width, height), "pad": margin} in canvas px, the box the widest line's advance width
     by its lines' height (ascent + descent each), so digits of equal advance never move the text,
     and "oversample", texture px per canvas px. Its lines are lined up in the box as `align` says.
     A line is `px` canvas px tall (the whole block smaller if its width passes `most_width` or its
     height `most_height`), drawn `oversample` times larger, but never more than `most_px` texture
-    px tall (so a huge text costs no more than that to draw and upload: the GPU scales it up)."""
+    px tall (so a huge text costs no more than that to draw and upload: the GPU scales it up).
+    `held` keeps it within `most_width` and `most_height` whatever size the font rounds to."""
     lines = str(text).splitlines() or [""]
     font = load_font(spec, px)
     ascent, descent = font.getmetrics()
@@ -198,7 +204,8 @@ def render(text, spec, px, oversample=1.0, most_width=None, most_px=MOST_PX, ali
     widths = [big.getlength(line) for line in lines]
     w, h = max(1.0, *widths), step * len(lines)
     # a font's size is a whole number of px, so a small one can come out wider than asked: held
-    drawn = max(scale, w / most_width if most_width else 0.0, h / most_height if most_height else 0.0)
+    drawn = max(scale, w / most_width if held and most_width else 0.0,
+                h / most_height if held and most_height else 0.0)
     pad = int(math.ceil(PAD * step))
     image = Image.new("L", (int(math.ceil(w)) + 2 * pad, h + 2 * pad), 0)
     draw = ImageDraw.Draw(image)
@@ -238,7 +245,7 @@ class CountdownService:
             target = parse_target(params["target"], local)
         except ValueError as e:
             self.state = {"text": None, "error": str(e), "target": None, "remaining": 0.0, "envelope": 0.0}
-            self._fired, self._tested = params["test_entrance"], None
+            self._fired, self._tested = params.get("test_entrance"), None
             self.graph.measurements.publish({f"{self.name}/{k}": 0.0 for k, _ in MEASURES})
             return
         zero = target.timestamp()
@@ -262,6 +269,9 @@ class CountdownService:
         """Seconds since the Test entrance playing now began, or None. A press starts one, unless the
         Countdown is on air (an Output sends it), which also ends a running one at once. It ends
         the entrance's length and TEST_AFTER after it began, or as the real zero comes."""
+        if "test_entrance" not in params:           # 0.1.0
+            self._fired = self._tested = None
+            return None
         count = params["test_entrance"]
         pressed, self._fired = self._fired is not None and count != self._fired, count
         if inst.id in self.graph.aired:
@@ -297,31 +307,34 @@ class CountdownService:
         text = self.state.get("text")
         if not text or not text.strip():
             return False
+        released = "entrance" not in params             # 0.1.0: one line, fitted and sampled as released
+        if released:
+            text = " ".join(text.splitlines())
         w, h = self.graph.size
         px = float(params["size"]) * h
         oversample = 1.0 + (float(params["bump"]) if params["pulse_scale"] else 0.0)
         most_width = FIT * w / (1.0 if self.state.get("ended") else oversample)    # room to grow in a pulse
         lines = len(text.splitlines())
-        most_height = h if lines == 1 else FIT * h              # one line is `size`, up to the whole height
+        most_height = None if released else h if lines == 1 else FIT * h    # one line is `size`, up to all of it
         align = params["align"] if lines > 1 else "left"       # it moves a single line's box, not the drawing
         font = str(params["font"]).strip()
         default = font.casefold() == fonts_module.DEFAULT.casefold()
         key = (text, font, default or self.fonts.ready(), round(px, 2), oversample,    # again once the scan is done
-               (round(most_width, 2), most_height), align)
+               (round(most_width, 2), most_height), align, released)
         if key != self.drawn:
             spec = None if default else self.fonts.find(font)
             try:
                 image, layout = render(text, spec, px, oversample, most_width=most_width, align=align,
-                                       most_height=most_height)
+                                       most_height=most_height, held=not released)
             except (OSError, ValueError) as e:          # a text or font Pillow can't draw
                 self.state["error"] = f"Can't draw {text!r}: {e}"
                 return False
-            self._upload(image)
+            self._upload(image, mipmaps=not released)
             self.layout, self.drawn = layout, key
             self.renders += 1
         return True
 
-    def _upload(self, image):
+    def _upload(self, image, mipmaps):
         h, w = image.shape
         if self.texture is None or self.texture.size != (w, h):
             if self.texture is not None:
@@ -329,9 +342,10 @@ class CountdownService:
             self.texture = self.graph.ctx.texture((w, h), 1, dtype="f1")
             self.texture.repeat_x = self.texture.repeat_y = False
         self.texture.write(np.ascontiguousarray(image).tobytes(), alignment=1)
-        self.texture.build_mipmaps()                # for a message flipping edge on (the shader)
-        self.texture.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
-        self.texture.anisotropy = 16.0
+        if mipmaps:                                 # for a message flipping edge on (the shader)
+            self.texture.build_mipmaps()
+        self.texture.filter = (moderngl.LINEAR_MIPMAP_LINEAR if mipmaps else moderngl.LINEAR, moderngl.LINEAR)
+        self.texture.anisotropy = 16.0 if mipmaps else 1.0
 
     # ---------------------------------------------------------------- the service
     def uniforms(self, params, unit):
@@ -356,7 +370,7 @@ class CountdownService:
     def _entrance(self, params, box):
         """entrance() now, its overshoot held to what the canvas has room for round the `box`."""
         since = self.state.get("since")
-        if since is None:
+        if since is None or "entrance" not in params:
             return 1.0, 0.0
         grow, turn = entrance(params["entrance"], since / float(params["entrance_length"]))
         if grow > 1:

@@ -7,6 +7,7 @@ import math
 import os
 import sys
 
+import moderngl
 import numpy as np
 import pytest
 
@@ -812,3 +813,56 @@ def test_the_picture_is_not_its_main_input_so_it_stays_a_source():
     assert [p.id for p in m.inputs] == ["picture"] and m.inputs[0].kind == "picture"
     assert node_graph.category(m) == "Sources"
     assert node_graph.main_ports(m) == (None, "picture")             # nothing to insert on a wire
+
+
+# ---------------------------------------------------------------- a patch made with the released 0.1.0
+
+def pinned(host, **params):
+    """A patch pinned to Countdown 0.1.0 (modules/countdown_0_1_0), which has no entrance or Picture."""
+    params = {"target": TARGET, "font": fonts.DEFAULT, **params}
+    host.load_patch({"format": 4, "instances": [{"id": "c1", "name": "Countdown 1", "module": "countdown",
+                                                 "version": "0.1.0", "params": params}]})
+    host.watch(["c1"])
+    return host
+
+
+def sound(host):
+    """The pinned instance opened as it was saved, with nothing wrong to report."""
+    assert host.patch()["instances"][0]["version"] == "0.1.0"
+    return host.graph.instances["c1"].error is None and service(host).report()["error"] is None
+
+
+def test_a_new_countdown_is_0_2_0(host):
+    load(host)
+    assert host.patch()["instances"][0]["version"] == "0.2.0"
+
+
+def test_a_patch_pinned_to_0_1_0_draws_its_numbers_as_it_did(host, clock):
+    params = {"size": 0.3, "align": "left", "offset_x": -0.6, "offset_y": 0.2, "opacity": 0.5,
+              "color": "#ff8000", "pulse_scale": False}
+    pinned(host, **params)
+    at(host, clock, 25.0)
+    assert sound(host)
+    np.testing.assert_allclose(host.read_output("c1"), placed("35", params), atol=0.02)
+
+
+@pytest.mark.parametrize("t", [25.0, 51.06, 51.5], ids=["calm", "peak", "after"])
+def test_a_patch_pinned_to_0_1_0_samples_its_text_without_mipmaps(host, clock, t):
+    pinned(host)
+    at(host, clock, t)
+    assert sound(host)
+    assert service(host).texture.filter == (moderngl.LINEAR, moderngl.LINEAR)    # they would soften it
+    assert service(host).texture.anisotropy == 1.0
+    assert measures(host)["pulse"] in (0.0, 1.0)
+
+
+def test_a_patch_pinned_to_0_1_0_shows_its_message_at_once_with_new_lines_as_spaces(canvas, clock):
+    params = {"size": 0.3, "align": "left", "offset_x": -0.6, "offset_y": 0.2, "opacity": 0.5,
+              "color": "#ff8000", "pulse_scale": False}
+    pinned(canvas, message="Happy\nNew Year", **params)
+    first = frame(canvas, clock, ZERO + 0.05)                    # 0.2.0 would be arriving still
+    assert sound(canvas)
+    np.testing.assert_array_equal(first, frame(canvas, clock, LANDED))
+    pinned(canvas, message="Happy New Year", **params)
+    np.testing.assert_array_equal(first, frame(canvas, clock, LANDED))
+    assert not canvas.apply_control_message("/lumensynth/c1/test_entrance", [])
