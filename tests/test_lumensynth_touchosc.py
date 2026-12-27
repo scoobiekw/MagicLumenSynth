@@ -3462,6 +3462,7 @@ def test_a_re_entry_place_is_empty_on_a_tab_that_doesnt_offer_it():
 def test_a_destinations_source_is_dead_for_a_destination_that_doesnt_offer_it(instrument):
     """The Destinations page's sources each keep their place; one the destination picked doesn't
     offer is dim there and routes nothing (#941)."""
+    pytest.importorskip("lupa.lua51")
     assert instrument.apply_control_message("/lumensynth/destinations/filter/output1", [2, 0])
     blob, _ = instrument_layout(instrument)
     places = [n for n in tree(blob).iter("node") if prop(n, "script") == touchosc_export.XY_SOURCE_SCRIPT]
