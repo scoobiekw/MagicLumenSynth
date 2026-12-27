@@ -143,6 +143,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import performance_marks  # noqa: E402
+from lumensynth.manifest import MAX_MULTILINE  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import Registry  # noqa: E402
 
@@ -471,8 +472,17 @@ def test_its_manifest_offers_the_entrance_and_keeps_test_entrance_off_controller
     assert m.version != "0.1.0"
 
 
-def test_the_longest_message_there_can_be_is_still_drawn_inside_the_canvas(canvas, clock):
-    load(canvas, message="W" * 255, size=1.0)                        # here its letters are a px or two
+def test_its_message_is_a_text_box_and_keeps_the_lines_typed_in_it(host, clock):
+    assert Registry().get("countdown").parameter("message").multiline
+    assert not Registry().get("countdown", "0.1.0").parameter("message").multiline     # released with one line
+    load(host)
+    assert host.apply_control_message("/lumensynth/c1/message", ["Happy\r\nNew Year"])
+    assert host.graph.instances["c1"].values.targets["message"] == "Happy\nNew Year"
+
+
+@pytest.mark.parametrize("message", ["W" * 255, "\n".join(["W" * (MAX_MULTILINE // 10 - 1)] * 10)], ids=["one line", "ten lines"])
+def test_a_very_long_message_is_still_drawn_inside_the_canvas(canvas, clock, message):
+    load(canvas, message=message, size=1.0)                          # on one line its letters are a px or two
     out = frame(canvas, clock, LANDED)
     cols = np.nonzero(out[..., 3].max(axis=0) > 0.01)[0]
     assert len(cols) and cols.min() > 0 and cols.max() < canvas.graph.size[0] - 1

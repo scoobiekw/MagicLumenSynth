@@ -11,8 +11,8 @@
   "parameters": [
     {"id": "target", "type": "text", "default": "new_year", "group": "Countdown",
      "tip": "The local time it counts down to: new_year (the coming 1 January, 00:00), a date and time (2026-12-31 23:59:30) or a time of day (23:59:30). The message holds 12 hours before new_year or a time of day moves on"},
-    {"id": "message", "type": "text", "default": "Happy New Year", "group": "Countdown",
-     "tip": "Shown from zero on, in place of the numbers; it may hold several lines"},
+    {"id": "message", "type": "text", "multiline": true, "default": "Happy New Year", "group": "Countdown",
+     "tip": "Shown from zero on, in place of the numbers. Shift+Enter: a new line"},
     {"id": "font", "type": "text", "default": "Arial Bold", "group": "Look",
      "tip": "An installed font by name, such as Arial Bold; Default is the app's own. One that isn't installed draws in Default"},
     {"id": "size", "perform": true, "type": "float", "unit": "canvas", "range": [0.02, 1], "curve": "log", "default": 0.25, "glide": 0, "group": "Look",
