@@ -29,7 +29,8 @@
 // Ctrl+G (Edit > Group) collapses the selected boxes into a Group (groups.py): one box with a
 // Group port per wire crossing the selection's edge, a thumbnail of its first output and a badge;
 // Ctrl+Shift+G ungroups. Double-click a Group's box (or select it and press Tab) to open it: only
-// its members show, with In and Out boxes standing for its Group ports, and a breadcrumb (Patch ›
+// its members show, with an In box (a point per source outside, by its name, to drag wires from) and
+// an Out box standing for its Group ports, and a breadcrumb (Patch ›
 // Group 1); Esc or the breadcrumb goes back. A Group's box moves, renames, copies, duplicates and
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
@@ -640,13 +641,15 @@ const graphPane = (() => {
     hit.append(t);
     const label = node("text", {x: dir === "in" ? x + 8 : x - 8, y: y + 3.5, class: "port-name",
                                 "text-anchor": dir === "in" ? "start" : "end"});
-    label.textContent = (p.name || p.id).replace(/_/g, " ");
+    const said = (p.name || p.id).replace(/_/g, " ");
+    label.textContent = b.id === IN && said.length > 24 ? `${said.slice(0, 23)}…` : said;      // the tip has it whole
     hit.onmousedown = e => {                // targets overlap when zoomed out: the box's port nearest the pointer
-      if (e.button !== 0 || e.defaultPrevented || b.id === IN || b.id === OUT) return;
+      if (e.button !== 0 || e.defaultPrevented || b.id === OUT) return;
       const own = Object.keys(ports).filter(q => ports[q].id === b.id && q.endsWith(`/${dir}`));
       const near = nearestPort(own.map(spot), point(e), hitRadius()), from = near ? near.key : k;
       if (dir === "in" && !shown.wires.some(w => key(w.to[0], w.to[1], "in") === from)) return;  // no wire to pick up: the box's press
       e.stopPropagation(); e.preventDefault();
+      if (b.id === IN && !real(IN, from.split("/")[1], "out")) return say("Nothing outside the Group is wired into this input yet: wire it at the top level (Esc)");
       dragWire(from, dir, e);
     };
     const router = dir === "in" && !b.members && (STATE.instances || []).find(i => i.id === b.id && i.inputs);
@@ -716,9 +719,33 @@ const graphPane = (() => {
     });
     boxesG.append(g);
   }
+  // What a wire's outside end is called in an opened Group's In box: a Matrix output's own label, else
+  // its box's name, with the output's where the box has several (its Picture needs none).
+  function sourceName([id, port]) {
+    const b = graph.instances.find(b => b.id === id), inst = (state && state.instances || []).find(i => i.id === id);
+    const label = inst && inst.matrix && inst.matrix.outputs.find(o => o.id === port && o.named);
+    if (label) return label.label;
+    const out = b && b.outputs.length > 1 && port !== "picture" && b.outputs.find(p => p.id === port);
+    return !b ? `${id} ${port}` : out ? `${b.name}: ${out.name || out.id}` : b.name;
+  }
+  // An opened Group's In box: one point per source wired in from outside (from), however many members
+  // it feeds (into: "member/port"), and any number of wires can be dragged from it. A Group port nothing
+  // is wired into yet has a point under its own name; one fed from inside the Group has none.
+  function pointsIn(g) {
+    const points = new Map();
+    for (const p of g.inputs) {
+      const to = p.port.join("/"), w = graph.wires.find(w => w.to.join("/") === to);
+      if (w && g.members.includes(w.from[0])) continue;
+      const id = w ? w.from.join(".") : p.id;
+      if (!points.has(id)) points.set(id, {id, kind: p.kind, name: w ? sourceName(w.from) : p.name, from: w ? w.from : null, into: [], inners: []});
+      points.get(id).into.push(to);
+      points.get(id).inners.push(p.inner);
+    }
+    return [...points.values()].map(p => ({...p, inner: `into ${p.inners.join(", ")}`}));
+  }
   // What the pane draws: at the top level each Group is one box, its members hidden, and the wires
   // crossing its edge drawn to its Group ports (node_graph.top_level); an opened Group shows only
-  // its members, with an In box (its input ports: the wires from outside) on their left and an Out
+  // its members, with an In box (pointsIn: the sources outside) on their left and an Out
   // box (its outputs) on their right. Each wire drawn keeps the patch's own (real), which edits name.
   const groupById = id => (graph && graph.groups || []).find(g => g.id === id) || null;
   function scene() {
@@ -732,9 +759,10 @@ const graphPane = (() => {
       boxes = graph.instances.filter(b => inside[b.id] === g.id);
       const xs = boxes.map(b => b.place[0]), ys = boxes.map(b => b.place[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), gap = CFG.graph_box.gap_x;
-      boxes.push({id: IN, name: "In", module: g.name, inputs: [], outputs: g.inputs, fields: [], place: [x0 - W - gap, y0]},
+      const points = pointsIn(g);
+      boxes.push({id: IN, name: "In", module: g.name, inputs: [], outputs: points, fields: [], place: [x0 - W - gap, y0]},
                  {id: OUT, name: "Out", module: g.name, inputs: g.outputs, outputs: [], fields: [], place: [x1 + W + gap, y0]});
-      for (const p of g.inputs) portOf[`${p.port.join("/")}/in`] = [IN, p.id];
+      for (const p of points) for (const to of p.into) portOf[`${to}/in`] = [IN, p.id];
       for (const p of g.outputs) portOf[`${p.port.join("/")}/out`] = [OUT, p.id];
     } else {
       boxes = graph.instances.filter(b => !inside[b.id]);
@@ -768,7 +796,11 @@ const graphPane = (() => {
     return {boxes, wires};
   }
   function real(id, port, dir) {            // a drawn port's own end in the patch: a Group port's member port
-    if (id === IN || id === OUT) return null;      // they stand for the outside: wire it at the top level
+    if (id === IN && dir === "out") {               // a point of In: the source outside it stands for
+      const box = shown.boxes.find(b => b.id === IN), p = box && box.outputs.find(p => p.id === port);
+      return p ? p.from : null;
+    }
+    if (id === IN || id === OUT) return null;      // Out stands for the outside: wire it at the top level
     const g = groupById(id);
     if (!g) return [id, port];
     const p = (dir === "in" ? g.inputs : g.outputs).find(p => p.id === port);
@@ -1114,7 +1146,8 @@ const graphPane = (() => {
     state = s;
     if (!s.graph) return;
     graph = s.graph;
-    const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened]);
+    const g = opened && groupById(opened);              // In's names too: a Matrix output's label isn't in the graph
+    const now = JSON.stringify([graph.instances, graph.wires, graph.groups, opened, g ? pointsIn(g).map(p => p.name) : null]);
     if (now !== sig && !busy) {
       sig = now; build();
       if (fitNext) { fitNext = false; fitAll(); }

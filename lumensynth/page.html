@@ -432,6 +432,7 @@
   #graph .node text.name { font-size: var(--name-size, 11px); dominant-baseline: text-before-edge; }
   #graph svg.far .node text.name { paint-order: stroke; stroke: #000d; stroke-width: calc(var(--name-size) * .25); stroke-linejoin: round; }
   #graph svg.far .node text.module, #graph svg.far .node text.port-name { display: none; }
+  #graph svg .node.group-edge text.port-name { display: inline; font-size: 13px; fill: var(--text); }   /* In's and Out's say what each point is: read at any zoom */
   #graph .node.idle image { opacity: .35; }
   #graph .node.bypassed .frame { stroke-dasharray: 5 3; stroke: var(--warn); }
   #graph .node.bypassed text.module { text-decoration: line-through; }

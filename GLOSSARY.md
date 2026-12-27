@@ -137,7 +137,7 @@ A file in the Shaders folder whose module id another file already has: the first
 _Avoid_: duplicate (two copies of one file aren't always shadowed: different names give different ids), conflict
 
 **Group**:
-Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
+Several instances shown as one box in the node graph (Ctrl+G), with the Group ports and Controls chosen for it; double-click it (or Tab) to open it and edit inside, where its **In** box has a point per source wired in from outside, by the source's name, from which any number of wires can be dragged, Ctrl+Shift+G to ungroup. A Group is a view: its instances keep their ids, wires, OSC addresses and MIDI maps, so the patch runs the same. Its id comes from the instances' pool (`group1`), and its Controls answer at `/lumensynth/<group>/<control>` too. The add menu's headings (Sources, Process...) are its **categories**, not groups.
 _Avoid_: module group (a Group has no manifest), subpatch, macro, block, category (the add menu's headings)
 
 **Swap**:
