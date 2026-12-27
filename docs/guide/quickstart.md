@@ -15,6 +15,9 @@ or [Intel](https://github.com/scoobiekw/MagicLumenSynth/releases/latest/download
 macOS blocks the app the first time you open it. [Installing on a Mac](../install-mac.md) shows how to
 allow it.
 
+**Linux.** There is no download yet. [Running on Linux](../install-linux.md) shows how to run it from its
+source code.
+
 ## 2. Look around
 
 The app opens the **Starter rig**: four small light effects, ready to mix.
