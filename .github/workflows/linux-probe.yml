@@ -21,23 +21,24 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install -q -r requirements/app-linux.txt
           echo "--- a screen, for this check only"; sudo apt-get install -y -q --no-install-recommends xvfb libgl1-mesa-dri
-      - name: Step 3
-        if: always()
+      - name: Ctrl+C
         run: |
-          xvfb-run -a .venv/bin/python -m lumensynth --browser > /tmp/run.log 2>&1 &
-          for i in $(seq 1 60); do curl -s -m 5 http://127.0.0.1:8775/api/state -o /tmp/state.json && break; sleep 1; done; sleep 4
-          google-chrome --headless=new --window-size=1500,950 --virtual-time-budget=15000 --screenshot=/tmp/page.png http://127.0.0.1:8775/ 2>&1 | tail -2
-          curl -s http://127.0.0.1:8775/api/state | .venv/bin/python -c "import json,sys; s=json.load(sys.stdin); print(s['fps'], [(i['id'],i['error']) for i in s['instances'] if i.get('error')])"
-          pkill -INT -f "m lumensynth --browser"; sleep 5; pgrep -af "m lumensynth" || echo "quit on Ctrl+C"
-          grep -v ALSA /tmp/run.log | tail -20; ls ~/.config/MagicLumenSynth
-      - name: Without --browser
-        if: always()
-        run: |
-          (timeout -s INT 25 xvfb-run -a .venv/bin/python -m lumensynth 2>&1 || true) | grep -v ALSA | tail -8
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: probe
-          path: |
-            /tmp/page.png
-            /tmp/run.log
+          cat > /tmp/quit.py <<'PY'
+          # a terminal of its own, as a person's: Ctrl+C typed into it
+          import os, pty, select, sys, time
+          pid, fd = pty.fork()
+          if pid == 0:
+              os.execv(".venv/bin/python", [".venv/bin/python", "-m", "lumensynth", "--browser"])
+          said, sent, start = b"", None, time.time()
+          while time.time() - start < 70:
+              if select.select([fd], [], [], 0.5)[0]:
+                  try: said += os.read(fd, 65536)
+                  except OSError: break
+              if sent is None and b"serving http" in said and time.time() - start > 12:
+                  os.write(fd, b"\x03"); sent = time.time(); print("Ctrl+C typed")
+              if sent and time.time() - sent > 20: print("STILL RUNNING 20 s after"); break
+          else: print("never served")
+          if sent: print("after", round(time.time() - sent, 1), "s:", os.waitpid(pid, os.WNOHANG))
+          print(said[-900:].decode(errors="replace"))
+          PY
+          xvfb-run -a python3 /tmp/quit.py
