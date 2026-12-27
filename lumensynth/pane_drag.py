@@ -238,11 +238,14 @@ class PaneDrag:
     # -- a pane window, by its title bar: the system moves it, and says when a move begins and ends
 
     def watch(self, wid, window):
-        """Follow a pane window's moves from when it shows."""
+        """Follow a pane window's moves from when it shows (it may have already: the app is running)."""
         if sys.platform != "win32":
             return
+        once = threading.Lock()
 
         def shown(*_):
+            if not once.acquire(blocking=False):
+                return
             form, ended = window.native, threading.Event()
 
             def begin(sender, args):
@@ -253,6 +256,8 @@ class PaneDrag:
             form.ResizeBegin += begin               # a move's too (WM_ENTERSIZEMOVE)
             form.ResizeEnd += lambda sender, args: ended.set()
         window.events.shown += shown
+        if window.events.shown.is_set():
+            shown()
 
     def _follow(self, wid, window, ended):
         """From a title bar pressed to let go (`ended`): mark where its panes would go, then put them

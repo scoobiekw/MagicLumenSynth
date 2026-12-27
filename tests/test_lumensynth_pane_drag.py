@@ -198,16 +198,19 @@ def test_a_real_window_that_starts_and_stops_moving_docks_in_the_one_under_it(tm
         from lumensynth import pane_drag
         page = "<script>window.told = []; window.paneDrag = {over: (...a) => told.push(['over', ...a]), drop: (...a) => told.push(['drop', ...a])}</script>"
         at = dict(x=-9000, y=-9000, width=300, height=200)
-        main, pane = webview.create_window("main", html=page, **at), webview.create_window("pane", html=page, **at)
-        windows = {"main": main, "window2": pane}
+        main = webview.create_window("main", html=page, **at)
+        windows = {"main": main}
         mouse = {"at": (0, 0), "held": True, "ctrl": False, "over": main, "client": (7, 8), "scale": 1, "area": [0, 0, 9, 9]}
-        skipped = []
+        skipped, pane = [], None
         pane_drag.read_pointer = lambda given, skip=None: (skipped.append(skip is pane), dict(mouse))[1]
         pane_drag.by_title_bar = lambda form: True
-        pane_drag.PaneDrag(lambda: windows).watch("window2", pane)
         def go():
+            global pane
             try:
-                main.events.loaded.wait(30); pane.events.loaded.wait(30)
+                main.events.loaded.wait(30)
+                pane = windows["window2"] = webview.create_window("pane", html=page, **at)     # as sync_windows: the app is running
+                pane.events.loaded.wait(30)                 # shown long since
+                pane_drag.PaneDrag(lambda: windows).watch("window2", pane)
                 say = lambda message: pane_drag._user32().SendMessageW(pane_drag._handle(pane), message, 0, 0)
                 say(0x231); time.sleep(0.3); mouse["at"] = (50, 50); time.sleep(0.5)
                 mouse["held"] = False; say(0x232); time.sleep(0.8)
