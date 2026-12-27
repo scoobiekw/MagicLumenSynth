@@ -23,8 +23,8 @@ A display can drop out at any moment (an HDMI handshake, a cable, a projector sw
 GLFW then fails halfway through a call. The windows' thread outlives that: a listing that fails
 leaves the last one standing, a window that fails is closed and opened again, anything else is
 logged and tried again, and a thread that ended all the same is started again (_start). A display
-keeps its name while others come and go (named), so a picture never moves to another display
-because one dropped out.
+keeps its name while others come and go (named): a projector that drops out doesn't hand its name,
+and its picture, to the next display of the same name.
 
 At startup (guard_startup) nothing opens until the app's own window has been seen, or `seconds`
 pass with none (--no-window, --browser), and a Full Screen asked for on the app's display is not
@@ -77,25 +77,30 @@ def placement(src, dst, scaling):
 
 
 def named(displays, known=None):
-    """The displays (name, label, device, x, y, width, height) as listed by the system, each
-    given its name (a second of the same name gets " 2") and a label for the page. With `known`
-    ({device: (the system's name, the name given)}, kept by the caller between listings), a device
-    keeps the name it was given: when the first of two alike drops out, the second is still " 2",
-    and a new one takes the first name that no display listed now has."""
+    """The displays (name, device, x, y, width, height, Hz, and which monitor it is, _monitor_ids)
+    as listed by the system, each given its name (a second of the same name gets " 2") and a label
+    for the page. With `known` ({which monitor: (the system's name, the name given)}, kept by the
+    caller between listings), a monitor keeps the name it was given: when the first of two alike
+    drops out, the second is still " 2", and a new one takes the first name that no display listed
+    now has. Without it, or for a display that doesn't say which monitor it is, they are numbered
+    as listed."""
     out, known = [], {} if known is None else known
-    taken = {known[d[1]][1] for d in displays if d[1] in known and known[d[1]][0] == d[0]}
-    for i, (name, device, x, y, w, h, hz) in enumerate(displays, 1):
-        if known.get(device, ("",))[0] == name:
-            key = known[device][1]
-        else:
+    ids = [d[7] if len(d) > 7 else None for d in displays]
+    kept = [known[i][1] if i is not None and known.get(i, ("",))[0] == d[0] else None
+            for i, d in zip(ids, displays)]
+    taken = {k for k in kept if k is not None}
+    for i, (d, which, key) in enumerate(zip(displays, ids, kept), 1):
+        name, device, x, y, w, h, hz = d[:7]
+        if key is None:
             key, n = name, 1
             while key in taken:
                 n += 1
                 key = f"{name} {n}"
-            for other in [d for d, (_, given) in known.items() if given == key]:
-                del known[other]                # one that dropped out: its name is this one's now
-            known[device] = (name, key)
             taken.add(key)
+            for other in [o for o, (_, given) in known.items() if given == key]:
+                del known[other]                # one that dropped out: its name is this one's now
+            if which is not None:
+                known[which] = (name, key)
         out.append(Display(key, f"{i}: {key} {w}×{h}" + (f" {hz} Hz" if hz else ""), device, x, y, w, h))
     return out
 
@@ -142,7 +147,7 @@ class Screens:
         self._thread, self._running, self._error = None, False, None
         # the windows' thread's own
         self._listed, self._ours = 0.0, set()   # when it last listed the displays, and those the app's windows are on
-        self._names = {}                # the name each display (device) was given: see named
+        self._names = {}                # the name each monitor was given: see named
         self._unlisted = None           # why the displays couldn't be listed, while none has been
         self._again = {}                # owner: when to open its window again, after it failed
         self._said = {}                 # a failure: when it was last logged
@@ -392,7 +397,7 @@ class _Glfw:
             return self._displays()
 
     def _displays(self):
-        g, out = self.glfw, []
+        g, out, ids = self.glfw, [], self.monitor_ids()
         for m in g.get_monitors() or []:
             name = g.get_monitor_name(m)
             name = name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
@@ -402,8 +407,13 @@ class _Glfw:
             x, y = g.get_monitor_pos(m)
             device = g.get_win32_adapter(m)        # \\.\DISPLAY1, as Windows names a window's display
             device = device.decode() if isinstance(device, bytes) else device
-            out.append((name, device, x, y, mode.size.width, mode.size.height, mode.refresh_rate))
+            which = g.get_win32_monitor(m)         # \\.\DISPLAY1\Monitor0
+            which = which.decode() if isinstance(which, bytes) else which
+            out.append((name, device, x, y, mode.size.width, mode.size.height, mode.refresh_rate, ids.get(which)))
         return out
+
+    def monitor_ids(self):
+        return _monitor_ids()
 
     def app_display_devices(self, exclude=()):
         """The displays (devices, as \\\\.\\DISPLAY1) this process's own visible windows are on,
@@ -524,6 +534,30 @@ def _app_display_devices(exclude):
     """The displays (devices, as \\\\.\\DISPLAY1) this process's own visible top-level windows are
     on, other than the windows (handles) in `exclude`."""
     return {device for hwnd, device in _app_windows().items() if hwnd not in exclude}
+
+
+def _monitor_ids():
+    """{a monitor's device name (as \\\\.\\DISPLAY1\\Monitor0): which monitor it is, its model and the
+    connector it is on (its interface path)}. The device name alone doesn't say: Windows can give it
+    to another monitor when one is unplugged, and duplicated displays share their display's."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Device(ctypes.Structure):             # DISPLAY_DEVICEW
+        _fields_ = [("cb", wintypes.DWORD), ("name", wintypes.WCHAR * 32), ("text", wintypes.WCHAR * 128),
+                    ("flags", wintypes.DWORD), ("id", wintypes.WCHAR * 128), ("key", wintypes.WCHAR * 128)]
+
+    def each(of, flags):
+        n = 0
+        while True:
+            d = Device(cb=ctypes.sizeof(Device))
+            if not user32.EnumDisplayDevicesW(of, n, ctypes.byref(d), flags):
+                return
+            yield d
+            n += 1
+    user32 = ctypes.windll.user32
+    INTERFACE_NAME = 1                          # EDD_GET_DEVICE_INTERFACE_NAME
+    return {m.name: m.id for adapter in each(None, 0) for m in each(adapter.name, INTERFACE_NAME) if m.id}
 
 
 _USER32 = None

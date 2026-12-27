@@ -323,13 +323,23 @@ class FakeLib:
     def get_win32_adapter(self, m):
         return {"a": rb"\\.\DISPLAY1", "b": rb"\\.\DISPLAY2"}[m]
 
+    def get_win32_monitor(self, m):
+        return self.get_win32_adapter(m) + rb"\Monitor0"
+
 
 def test_a_display_windows_has_just_dropped_is_left_out_of_the_list_until_it_is_back():
     g = object.__new__(screens._Glfw)
     g.glfw = FakeLib()
-    assert [d[0] for d in g.displays()] == ["Monitor a"]
+    g.monitor_ids = lambda: {r"\\.\DISPLAY1\Monitor0": "LAPTOP on 1", r"\\.\DISPLAY2\Monitor0": "PROJECTOR on 2"}
+    assert [(d[0], d[7]) for d in g.displays()] == [("Monitor a", "LAPTOP on 1")]
     g.glfw.gone = None
-    assert [d[0] for d in g.displays()] == ["Monitor a", "Monitor b"]
+    assert [(d[0], d[7]) for d in g.displays()] == [("Monitor a", "LAPTOP on 1"), ("Monitor b", "PROJECTOR on 2")]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="reads Windows' displays")
+def test_windows_says_which_monitor_each_display_is():
+    ids = screens._monitor_ids()
+    assert all(k.startswith("\\\\.\\DISPLAY") for k in ids) and len(set(ids.values())) == len(ids)
 
 
 def fails(times, then):
@@ -417,15 +427,21 @@ def test_a_window_that_cant_draw_is_closed_and_opened_again(monkeypatch):
 def test_a_display_keeps_its_name_when_another_of_the_same_name_drops_out(monkeypatch):
     # three alike: the middle one is the projector, and mustn't hand its name, and its picture, to the last
     monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
-    three = [("PnP", rf"\\.\DISPLAY{n}", 1920 * n, 0, 1920, 1080, 60) for n in (1, 2, 3)]
+    def pnp(n, which):
+        return ("PnP", rf"\\.\DISPLAY{n}", 1920 * n, 0, 1920, 1080, 60, which)
+    three = [pnp(1, "laptop"), pnp(2, "projector"), pnp(3, "pad")]
     known = {}
     assert [d.name for d in named(three, known)] == ["PnP", "PnP 2", "PnP 3"]
     assert [(d.name, d.device) for d in named([three[0], three[2]], known)] == [
         ("PnP", r"\\.\DISPLAY1"), ("PnP 3", r"\\.\DISPLAY3")]
     assert [d.name for d in named(three, known)] == ["PnP", "PnP 2", "PnP 3"]
-    # plugged in elsewhere, it is another device: the name nobody listed has is its own
-    moved = [three[0], ("PnP", r"\\.\DISPLAY7", 0, 0, 1920, 1080, 60), three[2]]
-    assert [d.name for d in named(moved, known)] == ["PnP", "PnP 2", "PnP 3"]
+    # Windows gives the one left the dropped one's number: it is still the same monitor
+    assert [(d.name, d.device) for d in named([three[0], pnp(2, "pad")], known)] == [
+        ("PnP", r"\\.\DISPLAY1"), ("PnP 3", r"\\.\DISPLAY2")]
+    # another projector, or another socket: the name no display listed now has is its own
+    assert [d.name for d in named([three[0], three[2], pnp(7, "another")], known)] == ["PnP", "PnP 3", "PnP 2"]
+    # and the first projector, back beside it, is a fourth
+    assert [d.name for d in named([*three, pnp(7, "another")], known)] == ["PnP", "PnP 4", "PnP 3", "PnP 2"]
 
     g = FakeGlfw()
     g.listed = list(three)
@@ -442,6 +458,37 @@ def test_a_display_keeps_its_name_when_another_of_the_same_name_drops_out(monkey
         settle(s, "fs1", lambda st: st["showing"] and st["display"] == "PnP 2")
     finally:
         s.release()
+
+
+def test_duplicated_displays_share_a_device_and_each_has_a_name_of_its_own():
+    both = [("PnP", r"\\.\DISPLAY1", 0, 0, 1920, 1080, 60, which) for which in ("laptop", "projector")]
+    known = {}
+    for _ in range(2):
+        assert [d.name for d in named(both, known)] == ["PnP", "PnP 2"]
+    unread = [d[:7] for d in both]                              # Windows wouldn't say which monitor each is
+    for _ in range(2):
+        assert [d.name for d in named(unread, {})] == ["PnP", "PnP 2"]
+
+
+class Pointer:
+    """A GLFW monitor pointer, which can't be a dict's key."""
+    __hash__ = None
+
+    def __init__(self, m):
+        self.m = m
+
+
+def test_projector_windows_list_glfws_own_monitor_pointers():
+    class Lib(FakeLib):
+        gone = None
+
+        def get_monitors(self):
+            return [Pointer("a"), Pointer("b")]
+    for call in ("get_monitor_name", "get_video_mode", "get_monitor_pos", "get_win32_adapter"):
+        setattr(Lib, call, lambda self, p, real=getattr(FakeLib, call): real(self, p.m))
+    g = object.__new__(projectors._Glfw)
+    g.glfw, g.lock = Lib(), threading.RLock()
+    assert [m[0] for m in g.monitors()] == ["Monitor a", "Monitor b"]
 
 
 def test_projector_windows_leave_out_a_display_windows_has_just_dropped():
