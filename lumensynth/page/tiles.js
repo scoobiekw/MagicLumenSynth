@@ -4,9 +4,11 @@
 // wait in #parked, where a Viewer counts as not shown (so it isn't sent frames): hidden panes and
 // the tabs a group isn't showing. Drag a pane's bar (or a tab) onto another pane's edge to split
 // there, or onto its middle or bar to make them a tab group; click a tab to show it; "–" hides a
-// pane (Window shows it again); drag a gutter to resize, or send a pane to another window from its
-// menu. The host keeps the layout (POST /api/layout), so every window follows it;
-// the main window opens and closes the pane windows (window.py) to match.
+// pane (Window shows it again); drag a gutter to resize. Drag a pane (or a tab) out of every window
+// to give it a window of its own there, or onto a pane in another window to move it there (the menu
+// bar's View > Panes and Window > New window do the same without dragging). The host keeps the layout
+// (POST /api/layout), so every window follows it; the main window opens and closes the pane windows
+// (window.py) to match.
 const tiles = (() => {
   const L = () => CFG.layout;               // pane ids, names, a Viewer pane's prefix, the default layout (layout.py)
   const DOM = {parameters: "instances"};    // a pane whose element id isn't the pane's own
@@ -22,19 +24,31 @@ const tiles = (() => {
     const vid = id.slice(L().viewer_prefix.length), v = (s.viewers || []).find(v => v.id === vid);
     return v ? v.name : vid;
   }
-  const windowName = w => w === "main" ? "Main window" : w.replace("window", "Window ");
   function side(e, rect) {                  // where a dropped pane goes: the nearest edge, or the middle
     const x = (e.clientX - rect.left) / rect.width, y = (e.clientY - rect.top) / rect.height;
     const edges = [["left", x], ["right", 1 - x], ["top", y], ["bottom", 1 - y]].sort((a, b) => a[1] - b[1]);
     return edges[0][1] < 0.3 ? edges[0][0] : "center";
   }
   let dragged = null;                       // the pane being dragged (dragover can't read the data)
+  let alone = false;                        // this is a pane window with one pane: it has its own already
+  // a pane or tab whose drag ended with no drop taking it: let go outside every window, it gets one there
+  async function tornOff(e, pane, box) {
+    if (e.dataTransfer.dropEffect !== "none" || alone) return;
+    const {width, height} = box.getBoundingClientRect(), x = e.screenX, y = e.screenY;
+    let bounds = null;
+    if (window.pywebview) {                 // the app: only the host sees every window (and Esc)
+      const app = window.pywebview.api;
+      if (app && app.drop_bounds) try { bounds = await app.drop_bounds(width, height); } catch (err) { return; }
+    } else if (x < screenX || y < screenY || x >= screenX + outerWidth || y >= screenY + outerHeight)
+      bounds = [x - 40, y - 12, Math.max(width, 480), Math.max(height, 320)].map(Math.round);
+    if (bounds) change({op: "window", pane, window: null, bounds});
+  }
   function tile(leaf, s) {                  // a pane, or a tab group showing its active pane
     const members = leaf.tabs || [leaf.pane], id = leaf.tabs ? leaf.active : leaf.pane;
     const box = el("div", "tile"), bar = el("div", "tile-bar"), body = el("div", "tile-body");
     box.dataset.pane = id;
     bar.draggable = true;
-    bar.title = "Drag onto another pane: its middle makes tabs, an edge splits";
+    bar.title = "Drag onto another pane: its middle makes tabs, an edge splits. Drag out of the window: a window of its own";
     const start = (e, pane) => {
       e.stopPropagation();
       dragged = pane;
@@ -44,7 +58,7 @@ const tiles = (() => {
       const tabs = el("span", "tabs");
       for (const p of members) {
         const t = Object.assign(el("button", "tab" + (p === id ? " active" : "")), {textContent: name(p, s), draggable: true,
-          title: "Click to show; drag out onto an edge to split, or onto another pane to join it"});
+          title: "Click to show; drag onto an edge to split, onto another pane to join it, or out of the window for a window of its own"});
         t.dataset.pane = p;
         t.onclick = () => { if (p !== id) change({op: "activate", pane: p}); };
         t.ondragstart = e => start(e, p);
@@ -54,19 +68,16 @@ const tiles = (() => {
     } else bar.append(Object.assign(el("span", "name"), {textContent: name(id, s)}));
     const caption = id.startsWith(L().viewer_prefix) && viewerPanes.caption(id.slice(L().viewer_prefix.length));
     if (caption) bar.append(caption);       // what a Viewer shows, in its bar, off the picture (#406)
-    const to = el("select");
-    to.title = "Move this pane to another window";
-    to.append(new Option("Move to…", ""));
-    for (const w of windowIds) if (w !== WINDOW) to.append(new Option(windowName(w), w));
-    to.append(new Option("New window", "new"));
-    to.onchange = () => { if (to.value) change({op: "window", pane: id, window: to.value === "new" ? null : to.value}); };
-    to.onmousedown = e => e.stopPropagation();
     const hide = Object.assign(el("button", "small hide"), {textContent: "–", title: "Hide this pane (Window shows it again)"});
     hide.onclick = () => change({op: "hide", pane: id});
     hide.onmousedown = e => e.stopPropagation();
-    bar.append(to, hide);
+    bar.append(hide);
     bar.ondragstart = e => start(e, id);
-    bar.ondragend = () => { dragged = null; };
+    bar.ondragend = e => {                  // a tab's too: it bubbles here
+      const pane = dragged;
+      dragged = null;
+      if (pane) tornOff(e, pane, box);
+    };
     const mark = el("div", "drop"); mark.hidden = true;
     const where = e => e.target.closest(".tile-bar") ? "center" : side(e, box.getBoundingClientRect());
     const own = () => members.includes(dragged);
@@ -160,7 +171,11 @@ const tiles = (() => {
       window.pywebview.api.sync_windows(others);
       synced = want;
     } else if (!window.pywebview) {         // in a browser: a tab or window per pane window
-      for (const w of others) if (!JSON.parse(synced || "[]").includes(w.id)) window.open(`/?window=${w.id}`, w.id);
+      for (const w of others) {
+        if (JSON.parse(synced || "[]").includes(w.id)) continue;
+        const [left, top, width, height] = w.bounds || [];      // a pane dragged out: where it was let go
+        window.open(`/?window=${w.id}`, w.id, w.bounds ? `popup,left=${left},top=${top},width=${width},height=${height}` : "");
+      }
       synced = want;
     }
   }
@@ -185,6 +200,7 @@ const tiles = (() => {
     const layout = s.layout || L().default;
     windowIds = layout.windows.map(w => w.id);
     const mine = layout.windows.find(w => w.id === WINDOW);
+    alone = WINDOW !== "main" && !!mine && !!mine.root && (mine.root.pane !== undefined || (mine.root.tabs || []).length === 1);
     syncWindows(layout);
     if (s.layout) reportBounds(layout);
     const names = JSON.stringify((s.viewers || []).map(v => [v.id, v.name]));

@@ -540,3 +540,38 @@ def test_a_canvas_gained_hidden_and_shown_first_goes_where_the_mapping_pane_was(
     row = next(n for n in all_nodes(shown["windows"][0]["root"]) if {"pane": "canvas"} in n.get("children", []))
     i = row["children"].index({"pane": "canvas"})
     assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # beside them, as it was
+
+
+# --- A pane dragged out of every window: a new one, where it was let go
+
+def test_a_new_window_can_be_given_where_it_opens_and_reopens_there(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "clock", "window": None, "bounds": [-1900, 40.6, 700, 500]})
+        made = host.layout()
+        saved = host.patch()
+    assert made["windows"][1] == {"id": "window2", "root": {"pane": "clock"}, "bounds": [-1900, 40, 700, 500]}
+    with make_host(ctx) as reopened:
+        reopened.load_patch(saved)
+        assert reopened.layout() == made
+
+
+@pytest.mark.parametrize("bad", [[1, 2, 3], [0, 0, 0, 100], "there", [0, 0, float("nan"), 5], [True, 0, 5, 5]])
+def test_a_new_window_with_bad_bounds_is_refused_and_nothing_moves(ctx, bad):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        before = host.layout()
+        with pytest.raises(layout.LayoutError):
+            host.edit_layout({"op": "window", "pane": "clock", "window": None, "bounds": bad})
+        assert host.layout() == before
+
+
+def test_a_pane_dropped_on_a_pane_in_another_window_tabs_or_splits_there(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
+        host.edit_layout({"op": "tab", "pane": "clock", "to": "viewer:viewer1"})
+        host.edit_layout({"op": "move", "pane": "groups", "to": "viewer:viewer1", "side": "bottom"})
+        found = host.layout()
+    assert windows(found)["window2"] == ["viewer:viewer1", "clock", "groups"]
+    assert not {"clock", "groups"} & set(windows(found)["main"])

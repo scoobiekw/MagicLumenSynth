@@ -9,9 +9,13 @@ Some words have an exact meaning in the app. They are in **bold** where they fir
 
 ## The window
 
-The window is made of **panes**. Drag a pane by its title to move it, or use the menu at its right to put
-it in a tab, in a window of its own or on another screen. **Window** lists every pane: choose one to show or
-hide it.
+The window is made of **panes**. Drag a pane by its title onto another pane to move it: onto its middle to
+make tabs, onto an edge to split the space. Drag it out of the window and let go to give it a window of its
+own there, on whichever screen that is; drag it onto a pane in another window to move it there. The **–** at
+its right hides it. **Window** lists every pane: choose one to show or hide it.
+
+Without dragging (with the app fullscreen on one screen, say, or in a browser), use **View > Panes >** the
+pane **>** **Main window**, **Window 2** and so on or **New window**, or **Window > New window >** the pane.
 
 | Pane | What it is for |
 |---|---|

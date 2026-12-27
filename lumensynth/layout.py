@@ -564,15 +564,20 @@ def _swap(node, a, b):
     return {**node, "children": [_swap(c, a, b) for c in node["children"]]}
 
 
-def _to_window(layout, pane, wid):
+def _to_window(layout, pane, wid, bounds=None):
     if _find_any(layout, pane) is None:
         raise LayoutError(f"no pane {pane!r}")
     if wid is None:                                     # a new window
         ids = {w["id"] for w in layout["windows"]}
         ids |= {h["window"] for h in layout.get("hidden", [])}      # a hidden window's comes back
         wid = next(f"window{n}" for n in range(2, len(ids) + 3) if f"window{n}" not in ids)
+        made = {"id": wid, "root": _pane(pane)}
+        if bounds is not None:
+            made["bounds"] = _bounds(bounds)
+            if made["bounds"] is None:
+                raise LayoutError("a new window's bounds are [x, y, width, height]")
         _take(layout, pane)
-        layout["windows"].append({"id": wid, "root": _pane(pane)})
+        layout["windows"].append(made)
         return
     w = _window(layout, wid)
     if w is None:
@@ -615,7 +620,8 @@ def apply(layout, op, panes):
         {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was (one
                                                shown: to the front of its tab group)
         {"op": "hide_window", "window"} / {"op": "show_window", "window"}   a pane window's panes
-        {"op": "window", "pane", "window"}     move a pane into a window (null: a new one)
+        {"op": "window", "pane", "window", "bounds"?}   move a pane into a window (null: a new
+                                               one, where "bounds" says when it is given)
         {"op": "close_window", "window"}       its panes go back to the main window (an unknown
                                                one changes nothing: it has closed already)
         {"op": "resize", "window", "path", "sizes"}   a split's shares (path: child indexes from
@@ -654,7 +660,7 @@ def apply(layout, op, panes):
         for p in reversed(recs):
             _show(out, p)
     elif kind == "window":
-        _to_window(out, op.get("pane"), op.get("window"))
+        _to_window(out, op.get("pane"), op.get("window"), op.get("bounds"))
     elif kind == "close_window":
         if op.get("window") == MAIN:
             raise LayoutError("the main window's panes stay; closing it quits")

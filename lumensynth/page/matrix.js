@@ -2,8 +2,9 @@
 // The Matrix pane (layout.py's "matrix", in a patch with a Matrix) shows one Matrix's grid: the one
 // last selected in a node graph (or with Show grid in the Parameters pane), else the one it showed,
 // else the patch's first; with more than one, its menu picks another, for this window. It docks
-// and tabs like any pane; Pop out sends it to a window of its own (Move to… New window), Dock
-// brings it back below the Parameters, and the layout keeps where it was and that window's size.
+// and tabs like any pane; Pop out sends it to a window of its own (as dragging it out of the window
+// does), Dock brings it back below the Parameters, and the layout keeps where it was and that
+// window's size.
 // The cells grow with the pane, from 20 px up to CFG.matrix.max_cell, so the grid fills it.
 const matrixPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
