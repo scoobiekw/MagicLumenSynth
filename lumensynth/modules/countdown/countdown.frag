@@ -83,8 +83,11 @@ void main()
     vec2 uv = (p - origin + text_pad) * text_oversample / text_tex_size;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
         return;
+    // texture px per canvas px; a text drawn larger than it shows counts as 1, as standing does (level 0)
+    float detail = min(text_oversample, 1.0);
     float covered = standing ? textureLod(text_frame, uv, 0.0).r
-                             : textureGrad(text_frame, uv, across / text_tex_size, down / text_tex_size).r;
+                             : textureGrad(text_frame, uv, detail * across / text_tex_size,
+                                           detail * down / text_tex_size).r;
     float a = covered * opacity;
     if (a <= 0.0)
         return;
