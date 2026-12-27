@@ -469,6 +469,7 @@ from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
 from .controller_feed import ControllerFeed
+from .countdown import LABELS as COUNTDOWN_LABELS
 from .countdown import CountdownService
 from .dmx import DmxIn
 from .dmx import group_name as dmx_group
@@ -1239,7 +1240,7 @@ class App:
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
                             "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
                 "clock_names": dict(CLOCK_NAMES),
-                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)

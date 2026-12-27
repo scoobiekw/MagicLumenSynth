@@ -26,6 +26,11 @@ the host reads the manifest and runs the passes. A manifest says:
                     a Compositor's layer at opacity 0; on a growing row the float is one of its
                     per-port parameters): what feeds only that input then needn't run
                     (on_air.py), and the input holds the last frame it was given.
+                    A first input with "main": false isn't the module's main input, the one a
+                    Bypass or a failed pass sends on: it is something the module uses rather than
+                    works on (the Picture that fills a Countdown's letters). The module then has
+                    no main input, is listed as if it had no picture input, and takes no wire
+                    dropped on it (node_graph.py).
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
                     type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
                     sRGB) or text (a name for the host, such as an Output's sender; not in the
@@ -296,6 +301,7 @@ class Port:
     most: int = None            # a growing row's most ports (manifest "most"), None: no cap
     row: str = None             # a grown port's row (the growing port's id), its number after it
     unread: tuple = None        # inputs: (float parameter id, low, high): not in the picture while that is low .. high
+    main: bool = True           # False: a first input that isn't the module's main input (manifest "main")
 
     def carries_pair(self, params):
         """Whether this output's wire carries a phase pair, for an instance's parameters."""
@@ -446,6 +452,12 @@ class Manifest:
     def half_size(self):
         """Whether it has the host's Half size (HALF_SIZE)."""
         return any(p is HALF_SIZE for p in self.parameters)
+
+    @cached_property
+    def main_input(self):
+        """The id of its main input, which a Bypass, an Effect at rest or a failed pass sends on:
+        its first, unless that says "main": false; None where it has none."""
+        return self.inputs[0].id if self.inputs and self.inputs[0].main else None
 
     @cached_property
     def input_ids(self):
@@ -622,7 +634,10 @@ def _ports(raw, where):
                 raise ManifestError(f"{where}: port {p['id']}'s unread is {{parameter: a float's id, at: a number "
                                     "or [lowest, highest]}")
             unread = (unread["parameter"], float(ends[0]), float(ends[1]))
-        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread))
+        main = p.get("main", True)
+        if main not in (True, False):
+            raise ManifestError(f"{where}: port {p['id']}'s main is true or false, not {main!r}")
+        ports.append(Port(p["id"], p["kind"], p.get("name", p["id"]), pair, grows, most, unread=unread, main=main))
     return tuple(ports)
 
 
@@ -904,7 +919,7 @@ def _check_mix(raw, inputs, outputs, params, where):
     mix = raw.get("mix", False)
     if mix not in (True, False):
         raise ManifestError(f"{where}: mix is true or false")
-    if mix and not (inputs and outputs and inputs[0].kind == "picture" and not inputs[0].grows
+    if mix and not (inputs and outputs and inputs[0].kind == "picture" and not inputs[0].grows and inputs[0].main
                     and outputs[0].kind == "picture" and not outputs[0].grows):
         raise ManifestError(f"{where}: only an Effect (a picture main input and main output) is mixed")
     if mix and any(p.id == MIX.id for p in params):

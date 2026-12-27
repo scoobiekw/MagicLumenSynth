@@ -305,7 +305,7 @@ A source module that plays a video, audio or still file, or a folder of numbered
 _Avoid_: clip (a span on a Show), player, movie
 
 **Countdown**:
-A source module that counts down to a local time as text over a transparent canvas, showing no unit it doesn't need (`5:06`, then `6`), then an end message (Happy New Year by default) from zero on (scoobiekw/MagicLumenSynth#571). Its text is drawn in an installed font only when it changes; on each of the last ten seconds a pulse grows it, flashes it, and moves its `pulse` Measurement, so a Trigger from that fires ten times.
+A source module that counts down to a local time as text over a transparent canvas, showing no unit it doesn't need (`5:06`, then `6`), then an end message (Happy New Year by default, on one line or several) from zero on (scoobiekw/MagicLumenSynth#571). Its text is drawn in an installed font only when it changes; on each of the last ten seconds a pulse grows it, flashes it, and moves its `pulse` Measurement, so a Trigger from that fires ten times. The message comes in with its **Entrance** (a pulse that grows it in, a coin-like spin, both or none), which **Test entrance** plays off air, leaving the Measurements to the real clock. A picture wired to its Picture input fills the letters of the message, the numbers or both; that isn't its main input, so it is still a source.
 _Avoid_: timer, clock (the master clock), text module
 
 **TextPlus**:

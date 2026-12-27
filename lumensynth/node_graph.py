@@ -100,14 +100,16 @@ SERVICE_CATEGORIES = {"light": "Sources",                            # Interfere
 
 def category(m):
     """Which of CATEGORIES a module (manifest.Manifest) is listed under: a shader's or plugin's under
-    Shaders (shader_folders.kind), else by its services where one says (SERVICE_CATEGORIES), else by its ports: Sources make pictures (no picture input), Outputs end
-    a chain (no outputs), Mix and route take several pictures (the Mixer); the rest Process one."""
+    Shaders (shader_folders.kind), else by its services where one says (SERVICE_CATEGORIES), else by
+    its ports: Sources make pictures (no picture input, or only one that isn't their main input, as a
+    Countdown's), Outputs end a chain (no outputs), Mix and route take several pictures (the Mixer);
+    the rest Process one."""
     if shader_folders.kind(m):
         return "Shaders"
     for s in m.services:
         if s in SERVICE_CATEGORIES:
             return SERVICE_CATEGORIES[s]
-    pictures = [p for p in m.inputs if p.kind == "picture"]
+    pictures = [p for p in m.inputs if p.kind == "picture" and p.main]
     if not m.outputs:
         return "Outputs"
     if not pictures:
@@ -233,9 +235,9 @@ def _marks(host):
 
 def main_ports(manifest):
     """(main input, main output) port ids of a new instance of a module, None where it has none:
-    its first input (a growing row's first) and its first output."""
+    its first input (a growing row's first; manifest.Manifest.main_input) and its first output."""
     m = manifest.grown(())
-    return (m.inputs[0].id if m.inputs else None, m.outputs[0].id if m.outputs else None)
+    return (m.main_input, m.outputs[0].id if m.outputs else None)
 
 
 def modules(registry):

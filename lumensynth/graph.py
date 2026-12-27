@@ -671,8 +671,7 @@ class Graph:
                 inst.error = f"{inst.label} didn't compile: {e}"
                 self._release_pass(inst)
         if inst.error is not None or inst.refused is not None:
-            inst.program = self._program(_passthrough(m.inputs[0].id if m.inputs else None,
-                                                      1 if m.per_port_pass else len(rendered)))
+            inst.program = self._program(_passthrough(m.main_input, 1 if m.per_port_pass else len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
         new = [m.outputs[i] for i in rendered if m.outputs[i].id not in inst.outputs]
         for port, tex in zip(new, self._textures([port.kind for port in new])):   # taken together: an MRT
@@ -1505,7 +1504,7 @@ class Graph:
             if not self.bypassed(src):
                 return self._describe(wired)[0] == "picture"
             m = src.manifest
-            main = m.inputs[0].id if m.inputs and wired[1] == m.outputs[0].id else None
+            main = m.main_input if wired[1] == m.outputs[0].id else None
             if main is None or (src.id, main) in self.feedback:
                 return False
             wired = src.wires.get(main)
@@ -1548,7 +1547,7 @@ class Graph:
             seen.add(source)
             if self.passes_through(inst):
                 m = inst.manifest
-                source = inst.wires.get(m.inputs[0].id) if m.inputs and source[1] == m.outputs[0].id else None
+                source = inst.wires.get(m.main_input) if source[1] == m.outputs[0].id else None
             elif routers.of(inst) is not None and inst.error is None:
                 cut = self._cut(inst, source[1])
                 if cut is False:
@@ -1673,9 +1672,9 @@ class Graph:
     def _describe_now(self, source, seen=()):
         src = self.instances[source[0]]
         m = src.manifest
-        through = (src.error is not None or src.refused is not None) and source[1] == m.outputs[0].id and m.inputs and m.inputs[0].id in src.wires
+        through = (src.error is not None or src.refused is not None) and source[1] == m.outputs[0].id and m.main_input in src.wires
         if through and source not in seen:
-            return self._describe(src.wires[m.inputs[0].id], (*seen, source))
+            return self._describe(src.wires[m.main_input], (*seen, source))
         port = next(p for p in m.outputs if p.id == source[1])
         return port.kind, bool(port.carries_pair(self.values(src)))
 

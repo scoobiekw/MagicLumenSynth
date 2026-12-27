@@ -3,9 +3,11 @@ text, no unit it doesn't need, a pulse on each of the last ten seconds (scale, f
 Measurement a Trigger fires from), an end message at zero, in an installed font (fonts.py).
 Drawn by Pillow only when its text changes; placed, coloured and pulsed by its shader."""
 import datetime
+import math
 import os
 import sys
 
+import moderngl
 import numpy as np
 import pytest
 
@@ -140,6 +142,9 @@ def test_digits_of_equal_advance_draw_the_same_box_so_the_text_never_jumps():
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
+from lumensynth import performance_marks  # noqa: E402
+from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import Registry  # noqa: E402
 
 W, H = 160, 90
 NOW = D(2026, 12, 31, 23, 58).timestamp()
@@ -160,16 +165,30 @@ def clock(monkeypatch):
     return t
 
 
+class Sender:
+    """An Output's video sender that sends nowhere (senders.py's interface)."""
+
+    def send(self, *a):
+        pass
+
+    def release(self):
+        pass
+
+
+def make_host(ctx, size, **kwargs):
+    return Host(size, ctx=ctx, senders=lambda system, name: Sender(), **kwargs)
+
+
 @pytest.fixture
 def host(ctx, clock):
-    with Host((W, H), ctx=ctx) as h:
+    with make_host(ctx, (W, H)) as h:
         yield h
 
 
-def load(host, extra=(), **params):
+def load(host, extra=(), wires=(), **params):
     params = {"target": TARGET, "font": fonts.DEFAULT, **params}
     host.load_patch({"format": 4, "instances": [{"id": "c1", "name": "Countdown 1", "module": "countdown",
-                                                 "params": params}, *extra], "wires": []})
+                                                 "params": params}, *extra], "wires": list(wires)})
     host.watch(["c1"])
 
 
@@ -290,7 +309,7 @@ def test_a_pulse_grows_and_brightens_the_numbers(host, clock):
 
 def test_the_message_is_transparent_round_its_text_and_fits_the_canvas(host, clock):
     load(host, size=0.5)
-    at(host, clock, 61.0)
+    at(host, clock, 70.0)                                      # once its entrance is over
     out = host.read_output("c1")
     assert out[0, 0, 3] == 0 and out[-1, -1, 3] == 0
     cols = np.nonzero(out[..., 3].max(axis=0) > 0.05)[0]
@@ -324,13 +343,6 @@ def test_its_pulse_fires_all_ten_even_at_a_low_frame_rate_and_the_shortest_pulse
     assert host.graph.values(f1)["reset"] - reset0 == 10
 
 
-def test_a_message_with_newlines_draws_on_one_line(host, clock):
-    load(host, message="Happy\nNew Year")
-    at(host, clock, 61.0)
-    assert host.read_output("c1")[..., 3].max() > 0.5
-    assert service(host).report()["error"] is None
-
-
 def test_size_is_the_line_height_and_a_huge_line_is_drawn_no_taller_than_most_px():
     _, layout = countdown.render("10", None, 200)
     assert layout["box"][1] == pytest.approx(200, rel=0.03)
@@ -345,3 +357,512 @@ def test_the_numbers_leave_room_to_grow_in_a_pulse(host, clock):
     at(host, clock, 50.06)                                     # 10 at its pulse's peak: twice as large
     cols = np.nonzero(host.read_output("c1")[..., 3].max(axis=0) > 0.05)[0]
     assert cols.min() > 0 and cols.max() < W - 1
+
+
+# ---------------------------------------------------------------- the entrance, on its own
+
+ENTRANCES = ("pulse", "spin", "pulse_spin")
+FRAMES = np.linspace(0, 1, 91)          # the frames of a 1.5 s entrance at 60 a second
+
+
+def test_with_no_entrance_or_a_finished_one_the_message_is_exactly_still():
+    for kind in ("none", *ENTRANCES):
+        for u in (1.0, 1.2, 1000.0):
+            assert countdown.entrance(kind, u) == (1.0, 0.0)
+    assert all(countdown.entrance("none", u) == (1.0, 0.0) for u in FRAMES)
+
+
+def test_a_pulse_grows_in_overshoots_slightly_and_settles_without_turning():
+    got = [countdown.entrance("pulse", u) for u in FRAMES]
+    grow = np.array([g for g, _ in got])
+    assert grow[0] == pytest.approx(0, abs=1e-9)
+    assert 1.05 < grow.max() < 1.15 and grow[-1] == 1.0
+    assert all(turn == 0 for _, turn in got)
+
+
+def test_a_spin_makes_two_whole_turns_and_lands_face_on():
+    got = [countdown.entrance("spin", u) for u in FRAMES[:-1]]        # before it has landed
+    turn = np.array([t for _, t in got])
+    assert turn[0] == 0 and turn[-1] == pytest.approx(4 * math.pi, abs=0.001)
+    assert np.all(np.diff(turn) >= 0)
+    assert all(grow == 1 for grow, _ in got)
+
+
+@pytest.mark.parametrize("kind", ENTRANCES)
+def test_an_entrance_starts_fast_lands_softly_and_never_jumps(kind):
+    got = [countdown.entrance(kind, u) for u in FRAMES]
+    grow = np.abs(np.diff([g for g, _ in got]))
+    turn = np.abs(np.angle(np.exp(1j * np.diff([t for _, t in got]))))    # 4 pi and 0 are one angle
+    assert grow.max() < 0.07 and turn.max() < 0.45                    # no jump between frames
+    moved = grow / 0.07 + turn / 0.45
+    assert moved[0] > 0.5 and moved[-1] < 0.01
+
+
+# ---------------------------------------------------------------- lines
+
+def test_a_message_of_several_lines_is_each_line_a_line_high():
+    _, one = countdown.render("WWWW", None, 40)
+    _, two = countdown.render("WWWW\nI", None, 40)
+    assert two["box"][0] == one["box"][0]                             # as wide as its widest
+    assert two["box"][1] == pytest.approx(2 * one["box"][1])
+
+
+@pytest.mark.parametrize("align, at_", [("left", 0.0), ("center", 0.5), ("right", 1.0)])
+def test_its_lines_line_up_as_align_says(align, at_):
+    image, layout = countdown.render("HHHHHH\nH\nHHH", None, 40, align=align)
+    pad, line = round(layout["pad"]), round(layout["box"][1] / 3)
+    edges = []
+    for k in range(3):
+        cols = np.nonzero(image[pad + k * line:pad + (k + 1) * line].max(axis=0) > 128)[0]
+        edges.append((1 - at_) * cols.min() + at_ * cols.max())
+    assert max(edges) - min(edges) <= 2
+
+
+def test_a_block_too_wide_or_too_tall_is_shrunk_to_fit():
+    _, wide = countdown.render("W" * 200, None, 40, most_width=300, most_height=300)
+    assert wide["box"][0] <= 300.5
+    _, tall = countdown.render("\n".join(["10"] * 10), None, 100, most_width=1000, most_height=500)
+    assert tall["box"][1] == pytest.approx(500, rel=0.03)
+
+
+# ---------------------------------------------------------------- the entrance and lines, through the Host
+
+TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
+CANVASES = [(320, 180), (180, 320)]         # 16:9 and a portrait one
+TWO = "Happy\nNew Year"
+LONG = ("Happy New Year to every one of you, wherever you are tonight, " * 2).strip()     # one line
+TEN = "\n".join(f"line {k}" for k in range(10))
+MESSAGES = {"two": TWO, "long": LONG, "ten": TEN}
+ZERO = 60.0                                  # at()'s time of the target
+LANDED = ZERO + 10                           # well after any entrance
+
+
+@pytest.fixture(params=CANVASES, ids=["wide", "portrait"])
+def canvas(ctx, clock, request):
+    with make_host(ctx, request.param, module_dirs=[MODULES_DIR, TEST_MODULES]) as h:
+        yield h
+
+
+def frame(host, clock, t):
+    at(host, clock, t)
+    return host.read_output("c1").copy()
+
+
+def box(out):
+    """(left, right, top, bottom) of what the frame shows."""
+    ys, xs = np.nonzero(out[..., 3] > 0.25)
+    assert len(xs), "nothing drawn"
+    return xs.min(), xs.max(), ys.min(), ys.max()
+
+
+def turned(angle):
+    """The share of the entrance's length at which a spin has turned by `angle` (ease-out cubic)."""
+    return 1 - (1 - angle / (4 * math.pi)) ** (1 / 3)
+
+
+def test_its_manifest_offers_the_entrance_and_keeps_test_entrance_off_controllers():
+    m = Registry().get("countdown")
+    entrance = m.parameter("entrance")
+    assert entrance.choices == ("none", "pulse", "spin", "pulse_spin") and entrance.default == "pulse_spin"
+    assert m.parameter("entrance_length").default == 1.5
+    assert m.parameter("test_entrance").type == "trigger"
+    assert "test_entrance" not in performance_marks.marked(m, {})           # what a TouchOSC layout takes
+    assert m.parameter("fill_message").default is True and m.parameter("fill_numbers").default is False
+    assert m.version != "0.1.0"
+
+
+def test_the_longest_message_there_can_be_is_still_drawn_inside_the_canvas(canvas, clock):
+    load(canvas, message="W" * 255, size=1.0)                        # here its letters are a px or two
+    out = frame(canvas, clock, LANDED)
+    cols = np.nonzero(out[..., 3].max(axis=0) > 0.01)[0]
+    assert len(cols) and cols.min() > 0 and cols.max() < canvas.graph.size[0] - 1
+    assert service(canvas).report()["error"] is None
+
+
+@pytest.mark.parametrize("message", MESSAGES.values(), ids=MESSAGES)
+def test_every_line_is_inside_the_canvas(canvas, clock, message):
+    load(canvas, message=message, size=1.0)
+    out = frame(canvas, clock, LANDED)
+    w, h = canvas.graph.size
+    left, right, top, bottom = box(out)
+    assert left > 0 and right < w - 1 and top > 0 and bottom < h - 1
+    assert service(canvas).report()["error"] is None
+
+
+def test_size_is_one_lines_height_and_the_block_stands_on_its_position(canvas, clock):
+    load(canvas, message="HH\nHH", size=0.1)
+    out = frame(canvas, clock, LANDED)
+    h = canvas.graph.size[1]
+    assert service(canvas).layout["box"][1] == pytest.approx(0.2 * h, rel=0.05)
+    _, _, top, bottom = box(out)
+    assert abs((top + bottom) / 2 - h / 2) <= 0.02 * h
+
+
+@pytest.mark.parametrize("kind", ("none", *ENTRANCES))
+def test_an_empty_message_draws_nothing_whatever_the_entrance(canvas, clock, kind):
+    load(canvas, entrance=kind)
+    canvas.graph.instances["c1"].values.targets["message"] = ""    # a control can't set "", a patch can't either
+    for t in (ZERO, ZERO + 0.2, LANDED):
+        assert frame(canvas, clock, t)[..., 3].max() == 0
+    assert service(canvas).report()["error"] is None
+
+
+@pytest.mark.parametrize("message", MESSAGES.values(), ids=MESSAGES)
+@pytest.mark.parametrize("kind", ENTRANCES)
+def test_once_landed_it_is_drawn_exactly_as_with_no_entrance(canvas, clock, kind, message):
+    load(canvas, message=message, entrance="none")
+    still = frame(canvas, clock, LANDED)
+    assert still[..., 3].max() > 0.3
+    load(canvas, message=message, entrance=kind)
+    for t in (ZERO + 1.5, ZERO + 1.6, LANDED):
+        np.testing.assert_array_equal(frame(canvas, clock, t), still)
+
+
+@pytest.mark.parametrize("kind", ENTRANCES)
+def test_it_lands_without_a_snap(canvas, clock, kind):
+    load(canvas, message=TWO, entrance=kind)
+    landed = frame(canvas, clock, ZERO + 1.5)
+    nearly = frame(canvas, clock, ZERO + 1.5 - 1 / 60)
+    assert np.abs(nearly - landed).max() < 0.1
+
+
+def test_the_length_is_how_long_the_entrance_takes(canvas, clock):
+    load(canvas, message=TWO, entrance="pulse", entrance_length=3.0)
+    still = frame(canvas, clock, LANDED)
+    assert np.abs(frame(canvas, clock, ZERO + 1.7) - still).max() > 0.3
+    np.testing.assert_array_equal(frame(canvas, clock, ZERO + 3.0), still)
+
+
+def test_a_pulse_entrance_grows_the_message_in_and_overshoots(canvas, clock):
+    load(canvas, message=TWO, entrance="pulse")
+    start = frame(canvas, clock, ZERO + 0.03)
+    peak = frame(canvas, clock, ZERO + 0.87)                        # ease-out-back's peak, u = 0.58
+    still = frame(canvas, clock, LANDED)
+
+    def width(out):
+        left, right, _, _ = box(out)
+        return right - left
+    assert width(start) < 0.35 * width(still)
+    assert 1.03 * width(still) < width(peak) < 1.15 * width(still)
+
+
+def test_the_entrance_goes_by_the_time_since_zero_not_by_when_the_patch_opened(canvas, clock):
+    load(canvas, message=TWO)
+    for t in (ZERO - 1, ZERO - 0.5, ZERO, ZERO + 0.2):
+        at(canvas, clock, t)
+    ran = frame(canvas, clock, ZERO + 0.4)
+    load(canvas, message=TWO)                                        # opened in the middle of it
+    np.testing.assert_array_equal(frame(canvas, clock, ZERO + 0.4), ran)
+    load(canvas, message=TWO)                                        # opened after: settled
+    opened = frame(canvas, clock, LANDED)
+    load(canvas, message=TWO, entrance="none")
+    np.testing.assert_array_equal(opened, frame(canvas, clock, LANDED))
+
+
+@pytest.mark.parametrize("message", ["LLL", "LLLLLL\nLL"])
+def test_the_back_of_a_spin_shows_the_message_mirrored(canvas, clock, message):
+    load(canvas, message=message, entrance="spin")
+    back = frame(canvas, clock, ZERO + 1.5 * turned(math.pi))
+    still = frame(canvas, clock, LANDED)
+    np.testing.assert_allclose(back, still[:, ::-1], atol=0.05)      # half a turn: no perspective
+    assert np.abs(back - still).max() > 0.5
+
+
+def test_a_spin_turns_about_the_text_blocks_upright_middle_line(canvas, clock):
+    load(canvas, message="LLL", entrance="spin", align="left", offset_x=-0.8, size=0.15)
+    back = frame(canvas, clock, ZERO + 1.5 * turned(math.pi))
+    still = frame(canvas, clock, LANDED)
+    # left aligned: the box starts at its position, so its middle line is half the box further on
+    middle = (0.5 - 0.4) * canvas.graph.size[0] + service(canvas).layout["box"][0] / 2
+    left, right, top, bottom = box(still)
+    mirrored = 2 * middle - right - 1, 2 * middle - left - 1, top, bottom
+    assert np.abs(np.array(box(back)) - np.array(mirrored)).max() <= 1.5
+
+
+def test_a_spin_has_real_perspective(canvas, clock):
+    load(canvas, message="HHHHHHHH", entrance="spin", size=0.2)
+    out = frame(canvas, clock, ZERO + 1.5 * turned(math.pi / 3))
+    still = frame(canvas, clock, LANDED)
+    left, right, _, _ = box(out)
+    wide = still[..., 3].max(axis=0) > 0.25
+    assert right - left < 0.75 * np.ptp(np.nonzero(wide)[0])         # foreshortened
+
+    def height(cols):
+        rows = np.nonzero(out[:, cols, 3].max(axis=1) > 0.25)[0]
+        return rows.max() - rows.min()
+    sides = height(slice(left, left + 3)), height(slice(right - 2, right + 1))
+    assert max(sides) > 1.2 * min(sides)                             # the near side looms
+
+
+@pytest.mark.parametrize("kind", ["spin", "pulse_spin"])
+def test_a_flip_keeps_a_tall_block_on_the_canvas(canvas, clock, kind):
+    load(canvas, message=TEN, size=0.2, entrance=kind)
+    for k in range(91):                                              # the whole entrance at 60 fps
+        alpha = frame(canvas, clock, ZERO + k / 60)[..., 3]
+        assert max(alpha[0].max(), alpha[-1].max()) <= 0.25, f"frame {k}"
+
+
+def test_edge_on_the_message_all_but_vanishes(canvas, clock):
+    load(canvas, message=TWO, entrance="spin")
+    edge = frame(canvas, clock, ZERO + 1.5 * turned(math.pi / 2))
+    still = frame(canvas, clock, LANDED)
+    assert np.isfinite(edge).all()
+    assert edge[..., 3].sum() < 0.05 * still[..., 3].sum()
+
+
+@pytest.mark.parametrize("message", MESSAGES.values(), ids=MESSAGES)
+def test_all_the_way_through_an_entrance_it_draws_sound_pixels(canvas, clock, message):
+    load(canvas, message=message, size=1.0)
+    for k in range(0, 100, 7):
+        out = frame(canvas, clock, ZERO + k / 60)
+        assert np.isfinite(out).all() and out[..., 3].min() >= 0 and out[..., 3].max() <= 1 + 1e-3
+        assert service(canvas).report()["error"] is None
+
+
+# ---------------------------------------------------------------- Test entrance
+
+OUT = {"id": "o1", "name": "Out", "module": "video_out", "params": {}}
+TO_OUT = {"from": ["c1", "picture"], "to": ["o1", "picture"]}
+
+
+def press(host):
+    assert host.apply_control_message("/lumensynth/c1/test_entrance", [])
+
+
+def text(host):
+    return service(host).state["text"]
+
+
+def test_test_entrance_plays_the_message_then_goes_back_to_the_count(canvas, clock):
+    load(canvas, message=TWO)
+    at(canvas, clock, 10.0)
+    assert text(canvas) == "50"
+    press(canvas)
+    at(canvas, clock, 10.1)
+    assert text(canvas) == TWO
+    start = frame(canvas, clock, 10.13)                              # its entrance, from the press
+    pressed = 10.1                                                   # the frame the press landed on
+    landed = frame(canvas, clock, pressed + 1.5 + 2.9)
+    assert text(canvas) == TWO
+    assert np.abs(start - landed).max() > 0.3
+    at(canvas, clock, pressed + 1.5 + 3.1)
+    assert text(canvas) == "46"
+    load(canvas, message=TWO, entrance="none")
+    np.testing.assert_array_equal(landed, frame(canvas, clock, LANDED))
+
+
+def test_a_second_press_starts_the_test_again(host, clock):
+    load(host)
+    at(host, clock, 1.0)
+    press(host)
+    at(host, clock, 1.1)
+    press(host)
+    at(host, clock, 4.0)
+    at(host, clock, 4.0 + 4.4)                                        # 1.5 + 3 s after the second
+    assert text(host) == "Happy New Year"
+    at(host, clock, 4.0 + 4.6)
+    assert text(host) != "Happy New Year"
+
+
+def test_a_test_leaves_the_measurements_to_the_real_clock(host, clock):
+    load(host)
+    at(host, clock, 52.0)                                             # 8 s left: a pulse
+    press(host)
+    at(host, clock, 52.01)
+    assert text(host) == "Happy New Year"
+    assert measures(host) == {"remaining": pytest.approx(7.99, abs=0.01), "pulse": 1, "ended": 0}
+    at(host, clock, 52.6)
+    assert measures(host)["pulse"] == 0 and measures(host)["ended"] == 0
+
+
+def test_test_entrance_does_nothing_while_the_countdown_is_on_air(host, clock):
+    load(host, extra=[OUT], wires=[TO_OUT])
+    at(host, clock, 10.0)
+    press(host)
+    at(host, clock, 10.1)
+    assert text(host) == "50"
+    host.apply_edits([{"op": "remove_wire", "to": ["o1", "picture"]}])
+    at(host, clock, 10.2)
+    assert text(host) == "50"                                        # nor later: the press isn't kept
+
+
+def test_a_test_ends_at_once_when_the_countdown_goes_on_air(host, clock):
+    load(host, extra=[OUT])
+    at(host, clock, 10.0)
+    press(host)
+    at(host, clock, 10.1)
+    assert text(host) == "Happy New Year"
+    host.apply_edits([{"op": "add_wire", **TO_OUT}])
+    at(host, clock, 10.2)
+    assert text(host) == "50"
+    host.apply_edits([{"op": "remove_wire", "to": ["o1", "picture"]}])
+    at(host, clock, 10.3)
+    assert text(host) == "50"                                        # and doesn't come back
+
+
+def test_the_real_zero_takes_over_from_a_test(canvas, clock):
+    load(canvas, message=TWO)
+    at(canvas, clock, ZERO - 1.0)
+    press(canvas)
+    at(canvas, clock, ZERO - 0.9)
+    ran = frame(canvas, clock, ZERO + 0.4)                            # the entrance from zero
+    load(canvas, message=TWO)
+    np.testing.assert_array_equal(frame(canvas, clock, ZERO + 0.4), ran)
+    at(canvas, clock, ZERO + 20)
+    assert text(canvas) == TWO
+
+
+def test_a_test_carries_on_over_a_live_edit_and_never_plays_again_by_itself(host, clock):
+    load(host)
+    at(host, clock, 10.0)
+    press(host)
+    at(host, clock, 10.1)
+    host.apply_edits([{"op": "add_instance", "instance": {"id": "s1", "module": "solid"}}])
+    at(host, clock, 10.2)
+    assert text(host) == "Happy New Year"
+    at(host, clock, 20.0)
+    assert text(host) == "40"
+    host.apply_edits([{"op": "remove_instance", "id": "s1"}])
+    at(host, clock, 20.1)
+    assert text(host) == "40"
+    load(host)                                                        # a patch opened afresh
+    at(host, clock, 20.2)
+    assert text(host) == "40"
+
+
+# ---------------------------------------------------------------- a picture in the letters
+
+def swatch(**params):
+    return {"id": "p1", "name": "P", "module": "swatch", "params": params}
+
+
+def into(host, clock, source, t=LANDED, **params):
+    """A frame of the countdown with `source` wired into its Picture."""
+    params = {"size": 0.3, "message": "HH", "entrance": "none", "pulse_flash": False, "pulse_scale": False, **params}
+    load(host, extra=[source], wires=[{"from": [source["id"], "picture"], "to": ["c1", "picture"]}], **params)
+    return frame(host, clock, t)
+
+
+def letters(out):
+    """The colours of the pixels the letters fill whole."""
+    solid = out[..., 3] > 0.99
+    assert solid.sum() > 20
+    return out[solid][:, :3]
+
+
+@pytest.mark.parametrize("red, alpha", [(1, 1.0), (1, 0.5), (0, 0.0)], ids=["opaque", "half", "clear"])
+def test_the_picture_fills_the_message_laid_over_color(canvas, clock, red, alpha):
+    out = into(canvas, clock, swatch(r=red, g=0, b=0, a=alpha), color="#008000")     # linear (0, .2159, 0)
+    want = np.array([red, 0, 0]) * alpha + np.array([0, 0.2158605, 0]) * (1 - alpha)    # premultiplied, over
+    got = letters(out)
+    np.testing.assert_allclose(got, np.broadcast_to(want, got.shape), atol=0.01)
+
+
+def test_with_nothing_wired_the_letters_show_color(canvas, clock):
+    load(canvas, message="HH", size=0.3, color="#ff0000", entrance="none")
+    got = letters(frame(canvas, clock, LANDED))
+    np.testing.assert_allclose(got, np.broadcast_to([1, 0, 0], got.shape), atol=0.01)
+
+
+def test_fill_message_off_leaves_the_message_in_color(canvas, clock):
+    out = into(canvas, clock, swatch(r=1, g=0, b=0), fill_message=False, fill_numbers=True, color="#0000ff")
+    assert letters(out)[:, 0].max() < 0.01 and letters(out)[:, 2].min() > 0.99
+
+
+def test_the_numbers_are_filled_only_when_fill_numbers_is_on(canvas, clock):
+    plain = into(canvas, clock, swatch(r=1, g=0, b=0), t=10.0, color="#0000ff")
+    assert letters(plain)[:, 0].max() < 0.01
+    filled = into(canvas, clock, swatch(r=1, g=0, b=0), t=10.0, color="#0000ff", fill_numbers=True)
+    assert letters(filled)[:, 0].min() > 0.99
+
+
+@pytest.mark.parametrize("message", [TWO, TEN, "HHHHHHHHHHHHHH"], ids=["two", "ten", "wide"])
+def test_the_picture_is_fitted_to_the_text_blocks_box_cropped_never_stretched(canvas, clock, message):
+    out = into(canvas, clock, {"id": "p1", "name": "P", "module": "testcard", "params": {}}, message=message, size=0.4)
+    w, h = canvas.graph.size
+    bw, bh = service(canvas).layout["box"]
+    zoom = max(bw / w, bh / h)                                          # box px per picture px: it covers the box
+    ys, xs = np.nonzero(out[..., 3] > 0.5)
+    fill = out[ys, xs, :3] / out[ys, xs, 3:]                            # premultiplied: the letters' own color
+    px = w / 2 + (xs + 0.5 - w / 2) / zoom                              # where in the picture each letter pixel is
+    py = h / 2 + (ys + 0.5 - h / 2) / zoom
+    disc = np.hypot(px - 0.35 * w, py - 0.5 * h) < 0.2 * h + 2
+    assert (~disc).sum() > 20
+
+    def linear(c):
+        return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    np.testing.assert_allclose(fill[~disc, 0], linear(px / w)[~disc], atol=0.02)
+    np.testing.assert_allclose(fill[~disc, 1], linear(1 - py / h)[~disc], atol=0.02)
+
+
+def test_the_picture_turns_with_the_text(canvas, clock):
+    source = {"id": "p1", "name": "P", "module": "testcard", "params": {}}
+    back = into(canvas, clock, source, t=ZERO + 1.5 * turned(math.pi), entrance="spin", message="LLL")
+    still = into(canvas, clock, source, entrance="none", message="LLL")
+    np.testing.assert_allclose(back, still[:, ::-1], atol=0.05)
+
+
+def test_a_bypassed_countdown_gives_nothing_even_with_a_picture_wired(canvas, clock):
+    into(canvas, clock, swatch(r=1, g=0, b=0))
+    canvas.apply_control_message("/lumensynth/c1/bypass", [1])
+    assert frame(canvas, clock, LANDED + 1)[..., 3].max() == 0
+
+
+def test_the_picture_is_not_its_main_input_so_it_stays_a_source():
+    m = Registry().get("countdown")
+    assert [p.id for p in m.inputs] == ["picture"] and m.inputs[0].kind == "picture"
+    assert node_graph.category(m) == "Sources"
+    assert node_graph.main_ports(m) == (None, "picture")             # nothing to insert on a wire
+
+
+# ---------------------------------------------------------------- a patch made with the released 0.1.0
+
+def pinned(host, **params):
+    """A patch pinned to Countdown 0.1.0 (modules/countdown_0_1_0), which has no entrance or Picture."""
+    params = {"target": TARGET, "font": fonts.DEFAULT, **params}
+    host.load_patch({"format": 4, "instances": [{"id": "c1", "name": "Countdown 1", "module": "countdown",
+                                                 "version": "0.1.0", "params": params}]})
+    host.watch(["c1"])
+    return host
+
+
+def sound(host):
+    """The pinned instance opened as it was saved, with nothing wrong to report."""
+    assert host.patch()["instances"][0]["version"] == "0.1.0"
+    return host.graph.instances["c1"].error is None and service(host).report()["error"] is None
+
+
+def test_a_new_countdown_is_0_2_0(host):
+    load(host)
+    assert host.patch()["instances"][0]["version"] == "0.2.0"
+
+
+def test_a_patch_pinned_to_0_1_0_draws_its_numbers_as_it_did(host, clock):
+    params = {"size": 0.3, "align": "left", "offset_x": -0.6, "offset_y": 0.2, "opacity": 0.5,
+              "color": "#ff8000", "pulse_scale": False}
+    pinned(host, **params)
+    at(host, clock, 25.0)
+    assert sound(host)
+    np.testing.assert_allclose(host.read_output("c1"), placed("35", params), atol=0.02)
+
+
+@pytest.mark.parametrize("t", [25.0, 51.06, 51.5], ids=["calm", "peak", "after"])
+def test_a_patch_pinned_to_0_1_0_samples_its_text_without_mipmaps(host, clock, t):
+    pinned(host)
+    at(host, clock, t)
+    assert sound(host)
+    assert service(host).texture.filter == (moderngl.LINEAR, moderngl.LINEAR)    # they would soften it
+    assert service(host).texture.anisotropy == 1.0
+    assert measures(host)["pulse"] in (0.0, 1.0)
+
+
+def test_a_patch_pinned_to_0_1_0_shows_its_message_at_once_with_new_lines_as_spaces(canvas, clock):
+    params = {"size": 0.3, "align": "left", "offset_x": -0.6, "offset_y": 0.2, "opacity": 0.5,
+              "color": "#ff8000", "pulse_scale": False}
+    pinned(canvas, message="Happy\nNew Year", **params)
+    first = frame(canvas, clock, ZERO + 0.05)                    # 0.2.0 would be arriving still
+    assert sound(canvas)
+    np.testing.assert_array_equal(first, frame(canvas, clock, LANDED))
+    pinned(canvas, message="Happy New Year", **params)
+    np.testing.assert_array_equal(first, frame(canvas, clock, LANDED))
+    assert not canvas.apply_control_message("/lumensynth/c1/test_entrance", [])

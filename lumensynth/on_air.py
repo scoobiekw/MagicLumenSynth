@@ -86,7 +86,7 @@ def _read_wires(graph, inst, port=None):
         shown = viewers.shows(inst, graph.chosen, graph.instances)
         return [tuple(shown)] if shown else []
     if graph.passes_through(inst):
-        main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
+        main = inst.manifest.main_input
         return [tuple(inst.wires[main])] if main in inst.wires else []
     if routers.of(inst) is not None:
         if port is None or not matrix.is_matrix(inst):
@@ -191,7 +191,7 @@ def _feeds(graph, inst, port):
     if viewers.is_viewer(inst):
         return {}
     if graph.passes_through(inst):
-        main = inst.manifest.inputs[0].id if inst.manifest.inputs else None
+        main = inst.manifest.main_input
         return {main: tuple(inst.wires[main])} if main in inst.wires else {}
     if routers.of(inst) is not None:
         chosen = graph.selected(inst)
