@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import page_probe  # noqa: E402
 from gl_context import check_context  # noqa: E402
+from lumensynth import layout  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
@@ -167,3 +168,25 @@ def test_a_pane_from_another_window_dropped_on_a_pane_tabs_or_splits_there(app):
         wait_for(page, f"{on_screen('groups')} && !document.querySelector('.tab[data-pane=\"groups\"]')")
         taken, ops = page.evaluate(drop % "{pane: 'parameters', x: 0.5, y: 0.95}")
         assert taken and ops == [{"op": "move", "pane": "parameters", "to": "clock", "side": "bottom"}]
+
+
+@needs_browser
+@on_windows
+def test_a_main_window_with_no_panes_left_takes_one_dropped_anywhere_in_it(app):
+    fresh(app)
+    assert app.edit_layout({"op": "window", "pane": "clock", "window": None})["ok"]
+    for pane in layout.windows(app.state()["layout"])["main"]:
+        assert app.edit_layout({"op": "hide", "pane": pane})["ok"]
+    with page_probe.Browser(app.url, size=(1400, 900), gpu=False) as page:
+        wait_for(page, "typeof CFG !== 'undefined' && !!CFG && !!document.querySelector('#tiles > .empty')")
+        page.evaluate(SPY)
+        assert page.evaluate("""(() => {
+          const data = new DataTransfer(), tiles = document.getElementById('tiles');
+          data.setData('text/x-pane', 'clock');
+          const at = {dataTransfer: data, bubbles: true, cancelable: true, clientX: 30, clientY: 700};
+          const taken = !tiles.dispatchEvent(new DragEvent('dragover', at));
+          tiles.dispatchEvent(new DragEvent('drop', at));
+          return [taken, asked.splice(0)];
+        })()""") == [True, [{"op": "window", "pane": "clock", "window": "main"}]]
+        wait_for(page, on_screen("clock"))
+        assert page.evaluate("document.getElementById('tiles').ondrop === null")     # its panes take them now

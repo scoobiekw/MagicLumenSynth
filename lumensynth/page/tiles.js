@@ -216,8 +216,15 @@ const tiles = (() => {
     waiting = [];
     root.textContent = "";
     if (mine && mine.root) root.append(node(mine.root, [], s));
-    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them"
+    else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them, or drag one back here"
                                                                      : "This window's panes have gone back to the main window"}));
+    const bare = mine && !mine.root;         // no pane to drop one on: the whole window takes it
+    root.ondragover = bare ? e => { if (e.dataTransfer.types.includes("text/x-pane")) e.preventDefault(); } : null;
+    root.ondrop = bare ? e => {
+      e.preventDefault();
+      const pane = e.dataTransfer.getData("text/x-pane");
+      if (pane) change({op: "window", pane, window: WINDOW});
+    } : null;
   }
   // what the self-test reads: this window, the panes it shows, and the layout's other windows
   window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
