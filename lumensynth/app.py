@@ -440,6 +440,7 @@ from . import performance_marks
 from . import qr
 from . import quality
 from . import scan as scan_module
+from . import screens
 from . import settings
 from . import shader_delete
 from . import shader_folders
@@ -945,6 +946,7 @@ class App:
             self.host = host
             self.watchdog.start()               # opening the last patch counts too
             host.sends.projectors.enabled = self.projector_windows
+            host.sends.screens.remember(os.path.join(self.folder, screens.NAMES_FILE))
             if self.window:                     # before the last patch opens: a Full Screen it
                 host.guard_full_screens()       # restores never covers the app's own window
             print(host.renderer, flush=True)

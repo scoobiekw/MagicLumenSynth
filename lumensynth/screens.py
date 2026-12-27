@@ -24,7 +24,9 @@ GLFW then fails halfway through a call. The windows' thread outlives that: a lis
 leaves the last one standing, a window that fails is closed and opened again, anything else is
 logged and tried again, and a thread that ended all the same is started again (_start). A display
 keeps its name while others come and go (named): a projector that drops out doesn't hand its name,
-and its picture, to the next display of the same name.
+and its picture, to the next display of the same name. The names are kept in the settings folder
+(remember), so the same is true of a projector that is off when MagicLumenSynth starts: its Full
+Screen waits for it.
 
 At startup (guard_startup) nothing opens until the app's own window has been seen, or `seconds`
 pass with none (--no-window, --browser), and a Full Screen asked for on the app's display is not
@@ -38,6 +40,7 @@ import time
 from collections import namedtuple
 
 from . import keys
+from . import store
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +49,7 @@ SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Scre
 LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
 AGAIN = 1.0             # s before a window that couldn't open or draw is opened again
 SAY_EVERY = 60.0        # s between log lines about the same failure
+NAMES_FILE = "displays.json"    # in the settings folder: the names the displays were given (Screens.remember)
 STARTUP_GUARD = 10.0    # s at most that startup waits to see the app's own window
 
 Display = namedtuple("Display", "name label device x y width height")
@@ -148,6 +152,7 @@ class Screens:
         # the windows' thread's own
         self._listed, self._ours = 0.0, set()   # when it last listed the displays, and those the app's windows are on
         self._names = {}                # the name each monitor was given: see named
+        self._names_file, self._names_kept = None, {}   # where they are kept, and what it holds: see remember
         self._unlisted = None           # why the displays couldn't be listed, while none has been
         self._again = {}                # owner: when to open its window again, after it failed
         self._said = {}                 # a failure: when it was last logged
@@ -184,6 +189,17 @@ class Screens:
         is on it}, for the page to ask before a Full Screen covers it."""
         d = find(self.displays, wanted)
         return {"name": d.name if d else None, "ui": bool(d and d.device in self.ui_devices)}
+
+    def remember(self, path):
+        """Keep the names the displays are given in the file `path`, those it holds first: called
+        before the windows' thread starts. A file that can't be read is started again."""
+        self._names_file = path
+        try:
+            kept = store.read_json(path, {"names": {}})["names"]
+            self._names = {str(which): (str(name), str(given)) for which, (name, given) in kept.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            self._say(f"reading {path}", e)
+        self._names_kept = dict(self._names)
 
     def guard_startup(self, on_blocked, seconds=STARTUP_GUARD):
         """From now (the app starting), open nothing until the app's own window is seen (or
@@ -279,6 +295,12 @@ class Screens:
             self._say("listing the displays", e)
             if not self.displays:
                 self._unlisted = f"The displays can't be listed, trying again: {e}"
+        if self._names_file and self._names != self._names_kept:
+            self._names_kept = dict(self._names)
+            try:
+                store.write_json(self._names_file, {"names": {k: list(v) for k, v in self._names.items()}})
+            except OSError as e:
+                self._say(f"writing {self._names_file}", e)
         try:
             self._ours = glfw.app_display_devices(exclude=[w.handle for w in windows.values()])
             self.ui_devices = set(self._ours)

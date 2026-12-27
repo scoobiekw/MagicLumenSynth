@@ -460,6 +460,36 @@ def test_a_display_keeps_its_name_when_another_of_the_same_name_drops_out(monkey
         s.release()
 
 
+def test_a_projector_off_as_the_app_starts_keeps_its_name_and_its_full_screen_waits_for_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    laptop, projector, pad, another = [
+        ("PnP", rf"\\.\DISPLAY{n}", 1920 * n, 0, 1920, 1080, 60, which)
+        for n, which in enumerate(("laptop", "projector", "pad", "another"), 1)]
+    kept = tmp_path / screens.NAMES_FILE
+
+    def run(first, then=None):
+        """The app started with the displays `first`, then `then` connected: where fs1's window opened."""
+        g = FakeGlfw()
+        g.listed = first
+        s = Screens(backend=g)
+        s.remember(str(kept))
+        try:
+            frame(s, {"fs1": "PnP 2"})
+            if then is not None:
+                st = settle(s, "fs1", lambda st: st["error"])
+                assert "No display called 'PnP 2'" in st["error"] and not g.log
+                g.listed = then
+            settle(s, "fs1", lambda st: st["showing"])
+            return next(d.device for d in s.displays if d.name == "PnP 2")
+        finally:
+            s.release()
+    assert run([laptop, projector, pad]) == projector[1]
+    assert run([laptop, pad], [laptop, pad, projector]) == projector[1]     # GLFW lists a late one last
+    assert run([laptop, pad], [laptop, pad, another]) == another[1]         # a venue's own projector stands in
+    kept.write_text("{broken")
+    assert run([laptop, projector, pad]) == projector[1]                    # begun again
+
+
 def test_duplicated_displays_share_a_device_and_each_has_a_name_of_its_own():
     both = [("PnP", r"\\.\DISPLAY1", 0, 0, 1920, 1080, 60, which) for which in ("laptop", "projector")]
     known = {}
