@@ -149,6 +149,12 @@ name you already use comes in renamed, so nothing is overwritten.
 A **Group** shows several boxes as one. Select them and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. Double-click the
 Group to work inside it, and press <kbd>Esc</kbd> to come out.
 
+Inside, the **In** box has a point for each source that comes in from outside. Drag from it to wire that source to
+more than one box. To give a Group a new source, drag a wire from the source and drop it on the Group's box. It waits
+on the box and in **In** until you wire it inside; a waiting source costs nothing to draw. Dropping onto an input
+that is already wired adds the source too, and leaves the wire there alone (hold <kbd>Shift</kbd> to replace it).
+To take a waiting source away again, drag its wire off the box, or click the wire and press <kbd>Delete</kbd>.
+
 Right-click a parameter inside and choose **Show in Group controls** to put it on the Group's own panel. It is then one
 of the Group's **Controls**.
 
