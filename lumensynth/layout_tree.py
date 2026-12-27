@@ -284,10 +284,10 @@ class _Reader:
                 w.pop("colour")
             key = f"{load.split('/')[2]}/{name}"
         elif type_ == "BUTTON" and script == e.CROSSPOINT_SCRIPT:
-            address, number = words[:2]             # its hold, a Feedback crosspoint's, comes from the Matrix
-            w.update(kind="crosspoint", settings={"matrix": address.split("/")[2], "output": address.rsplit("/", 1)[1],
-                                                  "input": int(number)})
-            key = f"{address.removeprefix('/lumensynth/')}/{number}"
+            # the first of a Matrix output's row drawn as a button for each input it offers (`read`): the choice
+            # it is drawn as with no Filter on it, for which input is offered or held is the Matrix's to say
+            key = words[0]
+            w.update(kind="choice", bind={"address": key}, settings={"labels": "inputs", "steps": 1})
         elif type_ == "BUTTON" and script == e.TIMING_SCRIPT and tag.endswith(e.PICKS):   # a picker: its panel's lines
             lines = [_words(r) for r in next(d for d in decor if _name(d) == tag)[5] if _TYPES[r[1]] == "RADIO"]
             addresses = lines[0][1].split("|")              # one per tab on a shared page
@@ -412,8 +412,12 @@ class _Reader:
             base, _, line = _name(n).rpartition("_line")
             if _TYPES[n[1]] == "RADIO" and line.isdigit() and any(_name(m) == base for m in played):
                 lines.setdefault(base, []).append(n)
-        merged = {id(n) for more in lines.values() for n in more}
-        names = sorted((_name(n) for n in played), key=len, reverse=True)
+        rows = {}                                   # a Matrix output's row drawn as buttons, by its name -> them: one choice
+        for n in played:
+            if script_of[id(n)] == e.CROSSPOINT_SCRIPT:
+                rows.setdefault(_called(n), []).append(n)
+        merged = {id(n) for more in (*lines.values(), *(row[1:] for row in rows.values())) for n in more}
+        names = sorted({*(_name(n) for n in played), *rows}, key=len, reverse=True)
 
         def owner(n):                               # the control a label, ring or box is drawn with
             own = next((c for c in names if _name(n).startswith(c + "_")), None)
@@ -450,8 +454,15 @@ class _Reader:
                 frame = _union([frame] + [_frame(m, ox, oy) for m in lines[_name(n)]])
             if _name(n) in beside:
                 frame = _union([frame] + [_frame(m, ox, oy) for m in beside[_name(n)]])
+            row = rows.get(_called(n), []) if script_of[id(n)] == e.CROSSPOINT_SCRIPT else []
+            if row:                                 # each button stands 2 clear of the next: the row, over its last's gap too
+                x, y, width, height = _union([_frame(m, ox, oy) for m in row])
+                frame = [x, y, width + 2, height]
             w = self.control(n, frame, tabs, decor.get(_name(n), []))
-            if w is not None:
+            if w is not None and row:
+                w["settings"]["steps"] = len(row)
+                out.append(self.keep(w, home, at, [*row, *(d for m in row for d in decor.get(_name(m), [])), *decor.get(_called(n), [])]))
+            elif w is not None:
                 more = lines.get(_name(n), [])
                 if more:
                     w["settings"]["choices"] += [c for m in more for c in _words(m)[2:]]
@@ -1110,9 +1121,19 @@ def _coloured(nodes, rgb, follows):
                 _set(n, "script", script + touchosc_export.COLOUR_SCRIPT)
 
 
+def _in_row(n):
+    """Whether node `n` is a button of a Matrix output's row (touchosc_export.crosspoint_buttons)."""
+    return (_prop(n, "script") or "").startswith(touchosc_export.CROSSPOINT_SCRIPT)
+
+
+def _called(n):
+    """What the control whose first node is `n` is named: a button of a Matrix output's row, <row>_<input>, as its row."""
+    return _name(n).rpartition("_")[0] if _in_row(n) else _name(n)
+
+
 def _name_node(nodes):
     """The label a control's name is in: <control>_name, or a button's <control>_label; None for one without."""
-    base = _name(nodes[0])
+    base = _called(nodes[0])
     return next((n for n in nodes if _name(n) in (base + "_name", base + "_label") and _TYPES[n[1]] == "LABEL"), None)
 
 
@@ -1193,12 +1214,33 @@ def _unnamed(w, theirs, entry):
     return bool(w.get("label")) and w["label"] != theirs.get("label") and _name_node(entry[2]) is None
 
 
+def _stood(entry, frame):
+    """Stand a Matrix output's row of buttons (`entry`, moved to `frame` on the canvas already) one
+    under another, what is drawn on each with it: what is square on one stays so, in its middle."""
+    _, (ox, oy), nodes = entry
+    row = [n for n in nodes if _in_row(n)]
+    x, y, w, h = frame[0] - ox, frame[1] - oy, frame[2], frame[3]
+    for k, b in enumerate(row):
+        top, step = y + k * h / len(row), h / len(row)
+        for n in nodes:
+            on = _name(n)[len(_name(b)) + 1:] if _name(n).startswith(_name(b) + "_") else None
+            if on == "ring":
+                side = max(8, min(w, step - 2) - 8)
+                _set(n, "frame", _placed([x + (w - side) / 2, top + (step - 2 - side) / 2, side, side]))
+            elif on == "loop":
+                _set(n, "frame", _placed([x + w - 18, top + 2, 16, 16]))
+            elif on is not None or n is b:
+                _set(n, "frame", _placed([x, top, w, step - 2]))
+
+
 def _shaped(entry, was, w, frame, shapes):
     """Give the nodes of one widget (`entry`), standing at `frame` as the generator makes its kind
     `was`, the direction, the lines and the kind of `w`. Returns why it can't, or ""."""
     _turned(entry, w, frame, shapes)
-    if any(_TYPES[n[1]] == "RADIO" for n in entry[2]):      # not a crosspoint's row of buttons, each held to route
+    if any(_TYPES[n[1]] == "RADIO" for n in entry[2]):
         _formed(entry, w, frame, shapes)
+    elif w["kind"] == "choice" and (w.get("settings") or {}).get("columns") == 1:
+        _stood(entry, frame)
     return _as_kind(entry, was, w, frame)
 
 
@@ -1841,8 +1883,7 @@ def _sources(drawn, made, kinds, alike, nodes, plans):
             for of in ((w.get("settings") or {}).get("of"), known.get(w["id"].rstrip("~"), {}).get("id")):
                 kind = kinds.get(of, {}).get("kind")
                 if nodes.get(of, (0, 0, ()))[2] and (kind == w["kind"] or {kind, w["kind"]} <= set(controller_layout.FLOATS)):
-                    fixed = kind == "crosspoint" and not str((kinds[of].get("settings") or {}).get("matrix", "{")).startswith("{")     # a Router page's: it names what it plays
-                    if of_page[of] == follows or fixed or not uncopied(kinds[of]):
+                    if of_page[of] == follows or not uncopied(kinds[of]):
                         return of
             return None if uncopied(w) else alike.get(_plays(w))
         shown = controller_layout.showing(page) if plan.extra else {}
@@ -2271,7 +2312,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
     entry = nodes[wid]
     if remade:
         try:
-            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _name(old[0]).removesuffix("_picker"), wid, old)
+            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _called(old[0]).removesuffix("_picker"), wid, old)
         except ValueError as e:
             notes.append(f"{what}: {e}")
             return None
