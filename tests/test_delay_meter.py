@@ -105,6 +105,44 @@ def wait_for(page, expression, seconds):
     return got
 
 
+def test_two_clocks_that_arent_tied_are_no_delay(page):
+    """The gap slides: no number to set, and it says why."""
+    t = np.arange(1200) / 30
+    p, s = flashes(40, 30, 120, 0.10)[0], flashes(40, 30, 120.3, 0.10)[1]
+    r = page.evaluate(f"(({{a, b, ...r}}) => r)(measure({t.tolist()}, {(20 + 60 * p).tolist()}, {(20 + 60 * s).tolist()}))")
+    assert r["slide"] < -0.05, r
+    assert reading(page, 40, 30, 117, 0.083, noise=1.0)["slide"] == 0
+
+
+def test_a_flash_that_fades_up_is_told_from_a_sharp_one(page):
+    t = np.arange(1200) / 30
+    slow = np.clip((t % (60 / 117)) / 0.2, 0, 1)
+    sharp = flashes(40, 30, 117, 0.083)[1]
+    said = page.evaluate(f"[{(20 + 60 * slow).tolist()}, {(20 + 60 * sharp).tolist()}].map(p => measure({t.tolist()}, p, {(20 + 60 * sharp).tolist()}).rise)")
+    assert said[0] > 0.09 and said[1] < 0.06, said
+
+
+def test_a_changed_setting_waits_for_a_new_reading(page):
+    """The old gap isn't taken off the new setting again: that said it was further out."""
+    p, s = (20 + 60 * x for x in flashes(30, 30, 117, 0.083))
+    page.evaluate(f"kind = 'camera'; seen = {{t: {(np.arange(900) / 30).tolist()}, pulse: {p.tolist()}, screen: {s.tolist()}}};"
+                  " $('now').value = '0'; offset = 0; result = reading(); show(); 1")
+    assert page.evaluate("$('set').hidden") is False and int(page.evaluate("$('setting').textContent").split()[0]) < -70
+    page.evaluate("$('now').value = '-85'; $('now').oninput(); 1")
+    assert page.evaluate("$('set').hidden") is True and "Press Measure" in page.evaluate("$('say').textContent")
+    page.evaluate("kind = null; clear(); $('now').value = '0'; 1")
+
+
+def test_it_says_when_lumensynth_isnt_following_pulse(page):
+    p, s = (20 + 60 * x for x in flashes(30, 30, 117, 0.083))
+    page.evaluate(f"kind = 'camera'; seen = {{t: {(np.arange(900) / 30).tolist()}, pulse: {p.tolist()}, screen: {s.tolist()}}};"
+                  " result = reading(); clock = {leader: 'tap', name: 'Tap', bpm: 120}; show(); 1")
+    assert page.evaluate("$('set').hidden") is True and "follows Tap, not Pulse" in page.evaluate("$('warn').textContent")
+    page.evaluate("clock = {leader: 'link', name: 'Link', bpm: 117}; show(); 1")
+    assert page.evaluate("$('set').hidden") is False and "Tap" not in page.evaluate("$('warn').textContent")
+    page.evaluate("clock = null; kind = null; clear(); 1")
+
+
 @pytest.mark.parametrize("fps, slowed", [(30, 1), (120, 1), (30, 4)])
 def test_a_phones_video_is_read_whole(page, tmp_path, fps, slowed):
     """As filmed, and as a phone's slow motion is shared: 120 fps written out at 30."""
@@ -115,11 +153,11 @@ def test_a_phones_video_is_read_whole(page, tmp_path, fps, slowed):
     node = page.call("DOM.querySelector", nodeId=root, selector="#file")["nodeId"]
     page.call("DOM.setFileInputFiles", nodeId=node, files=[str(path)])
     assert wait_for(page, "!$('go').disabled", 20), page.evaluate("$('hint').textContent")
-    page.evaluate(f"$('slow').value = '{slowed}'; $('slow').onchange(); $('now').value = '-20'; $('now').oninput(); $('go').click(); 1")
+    page.evaluate(f"$('slow').value = '{slowed if slowed == 1 else 0}'; $('now').value = '-20'; $('now').oninput(); $('go').click(); 1")
     assert wait_for(page, "!running", 60)
     r = page.evaluate("(({a, b, ...r}) => ({...r, frames: seen.t.length}))(result)")
     assert abs(r["gap"] - 0.083) < 0.007 and abs(r["bpm"] - 117) < 1.5, r
-    assert r["frames"] > 0.9 * seconds * fps * slowed, r
+    assert r["frames"] > 0.9 * seconds * fps * slowed and r["by"] == slowed, r
     assert page.evaluate("$('set').hidden") is False
     assert abs(int(page.evaluate("$('setting').textContent").split()[0]) + 103) <= 7       # -20, and 83 more
 
@@ -180,14 +218,49 @@ class Phone:
         self.closed = True
 
 
+def serve(meter):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), delay_meter.handler(meter))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}/"
+
+
+def test_a_phones_video_is_read_by_the_program(tmp_path):
+    """240 fps slow motion written out at 30: every picture of it, faster than it plays, and again
+    with the boxes moved."""
+    path = tmp_path / "PXL_slow.mp4"
+    write_video(path, "libx264", 30, pictures(10, 240, 117, 0.083), crf="20", preset="ultrafast")
+    meter = delay_meter.Meter(sources=lambda: [], lumensynth="http://127.0.0.1:9")
+    server, url = serve(meter)
+    try:
+        with page_probe.Browser(url, size=(1200, 900), gpu=False) as page:
+            root = loaded(page).call("DOM.getDocument")["root"]["nodeId"]
+            node = page.call("DOM.querySelector", nodeId=root, selector="#file")["nodeId"]
+            page.call("DOM.setFileInputFiles", nodeId=node, files=[str(path)])
+            assert wait_for(page, "!$('go').disabled", 20), page.evaluate("$('hint').textContent")
+            for _ in range(2):
+                page.evaluate("$('go').click(); 1")
+                assert wait_for(page, "!running", 40)
+                r = page.evaluate("(({a, b, ...r}) => ({...r, frames: seen.t.length}))(result)")
+                assert r["by"] == 8 and r["frames"] == 2400, r
+                assert abs(r["gap"] - 0.083) < 0.005 and abs(r["bpm"] - 117) < 1, r
+            page.evaluate("boxes.screen.x = 0.9; boxes.screen.w = 0.05; $('go').click(); 1")
+            assert wait_for(page, "!running", 40) and page.evaluate("result.gap") is None
+            copy = os.path.dirname(meter.watcher.receiver.path)
+            assert os.path.isdir(copy)
+            meter.close()
+            assert not os.path.exists(copy)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_an_ndi_phone_is_measured_by_when_it_sent_each_picture():
     made = []
     meter = delay_meter.Meter(open_source=lambda name: made.append(Phone(20, 30, 117, 0.083)) or made[-1],
-                              sources=lambda: ["PHONE (Camera)"])
-    server = ThreadingHTTPServer(("127.0.0.1", 0), delay_meter.handler(meter))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+                              sources=lambda: ["PHONE (Camera)"], lumensynth="http://127.0.0.1:9")
+    server, url = serve(meter)
     try:
-        with page_probe.Browser(f"http://127.0.0.1:{server.server_address[1]}/", size=(1200, 900), gpu=False) as page:
+        with page_probe.Browser(url, size=(1200, 900), gpu=False) as page:
             loaded(page)
             assert wait_for(page, "$('ndi').options.length === 2", 10)
             page.evaluate("$('ndi').value = 'PHONE (Camera)'; $('ndi').onchange({target: $('ndi')}); 1")

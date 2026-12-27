@@ -60,7 +60,7 @@ ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; } h2 { font-size
     <select id="cameras" aria-label="Camera" hidden></select>
     <button id="useFile">Open a video</button>
     <input type="file" id="file" accept="video/*" hidden>
-    <label id="slowBox" hidden>Slowed down <select id="slow"><option value="1">not at all</option><option value="2">2 times</option><option value="4">4 times</option><option value="8">8 times</option><option value="16">16 times</option></select></label>
+    <label id="slowBox" hidden>Slowed down <select id="slow"><option value="0">work it out</option><option value="1">not at all</option><option value="2">2 times</option><option value="4">4 times</option><option value="8">8 times</option><option value="16">16 times</option></select></label>
     <button id="go" class="main" disabled>Measure</button>
   </div>
   <div id="view">
@@ -77,8 +77,9 @@ ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; } h2 { font-size
   <h2>Projection behind Pulse</h2>
   <div id="gap">– <small>ms</small></div>
   <p id="say">Nothing measured yet.</p>
-  <div class="row"><label>Pulse's Latency Compensation now <input type="number" id="now" value="0" step="1"> ms</label></div>
+  <div class="row"><label><span id="nowSays">Pulse's Latency Compensation now</span> <input type="number" id="now" value="0" step="1"> ms</label></div>
   <div id="set" hidden>Set it to <strong id="setting"></strong>, then measure again. The gap should come out near 0.</div>
+  <p id="clock" class="key"></p>
   <ul id="warn"></ul>
   <p id="facts"></p>
 </section>
@@ -87,7 +88,7 @@ ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; } h2 { font-size
   <h2>Setting up</h2>
   <ol>
     <li>In LumenSynth, put a bright, still picture through a Strobe: Speed 1 beat, Pulse width about 0.3. Pulse should lead the master clock.</li>
-    <li>In Pulse, pick the snappiest edge animation, the same on every beat.</li>
+    <li>In Pulse, pick the snappiest edge animation, the same on every beat. In LumenSynth, tick Ableton Link in the Master clock pane.</li>
     <li>Keep the camera still and level, with Pulse's flashing edge and the projection at the same height in the picture. Cameras read a picture from top to bottom, so a height difference adds error.</li>
     <li>Measure for at least 20 seconds. A tempo such as 117 or 123 BPM reads better than exactly 120, which falls in step with the camera.</li>
   </ol>
@@ -102,12 +103,13 @@ const $ = id => document.getElementById(id);
 // ------------------------------------------------------------------ the measurement (no page in it)
 
 const LEAST_SWING = 3;          // of 255: a box that changes less than this doesn't flash
-const RISE = 0.1;               // s: how long a flash may take to come up
+const RISE = 0.2;               // s: how long a flash may take to come up
 const ENOUGH = 8;               // flashes in both boxes before there is a reading
 
 /** The times (s) the flashes in brightness `v` at times `t` begin: half way up each rise, between two
- * frames where it falls there. Measured from each flash's own dark and bright, so an accent is no matter. */
-function onsets(t, v) {
+ * frames where it falls there. Measured from each flash's own dark and bright, so an accent is no matter.
+ * `rises` gets how long each took to come up (s, from a fifth to four fifths). */
+function onsets(t, v, rises = []) {
   if (v.length < 10) return [];
   const sorted = [...v].sort((a, b) => a - b), at = q => sorted[Math.round(q * (sorted.length - 1))];
   const low = at(0.02), swing = at(0.98) - low, found = [];
@@ -120,10 +122,14 @@ function onsets(t, v) {
     let top = i, dark = v[i];
     for (let j = i + 1; j < v.length && t[j] - t[i] <= RISE && v[j] >= v[j - 1]; j++) if (v[j] > v[top]) top = j;
     for (let j = i - 1; j >= 0 && t[i] - t[j] <= RISE; j--) dark = Math.min(dark, v[j]);
-    const half = (dark + v[top]) / 2;
-    let j = top;
-    while (j > 0 && v[j - 1] >= half) j--;
-    if (j > 0) found.push(t[j - 1] + (t[j] - t[j - 1]) * (half - v[j - 1]) / (v[j] - v[j - 1]));
+    const reaches = share => {                      // when the rise got that far up
+      const level = dark + share * (v[top] - dark);
+      let j = top;
+      while (j > 0 && v[j - 1] >= level) j--;
+      return j > 0 ? t[j - 1] + (t[j] - t[j - 1]) * (level - v[j - 1]) / (v[j] - v[j - 1]) : null;
+    };
+    const half = reaches(0.5);
+    if (half !== null) { found.push(half); rises.push(reaches(0.8) - reaches(0.2)); }
   }
   return found;
 }
@@ -140,13 +146,15 @@ function period(times) {
 }
 
 /** The gap from `pulse` to `screen` (brightness at times `t`, s): {gap, error, n, bpm, frame, locked,
- * edge, found}, times in s. A whole beat can't be told from none, so the gap is looked for from a
+ * edge, found, rise, slide}, times in s: rise is how long Pulse's flash takes to come up, slide how far
+ * the gap moved over the measurement, where it moved steadily (two clocks that aren't tied together). A whole beat can't be told from none, so the gap is looked for from a
  * quarter of a beat early to three quarters late. */
 function measure(t, pulse, screen) {
-  const a = onsets(t, pulse), b = onsets(t, screen), out = {n: 0, found: [a.length, b.length], a, b};
+  const rises = [], a = onsets(t, pulse, rises), b = onsets(t, screen), out = {n: 0, found: [a.length, b.length], a, b};
   if (t.length > 1) out.frame = median(steps(t));
   if (a.length < 3 || b.length < 3) return out;
   const beat = Math.min(period(a), period(b));
+  out.rise = median(rises);
   out.bpm = 60 / beat;
   let gaps = [], at = [];
   for (const x of a) {
@@ -166,7 +174,19 @@ function measure(t, pulse, screen) {
   out.locked = Math.abs(frames - Math.round(frames)) * (kept.at(-1)[1] - kept[0][1]) / beat < 1;
   out.error = 2 * sd / Math.sqrt(out.n) + (out.locked ? out.frame / 2 : 0);
   out.edge = out.gap < -beat * 0.17 || out.gap > beat * 0.67;
+  const middle = mean(kept.map(k => k[1])), away = kept.reduce((n, k) => n + (k[1] - middle) ** 2, 0);
+  const slope = kept.reduce((n, k) => n + (k[1] - middle) * (k[0] - out.gap), 0) / away;
+  const left = Math.sqrt(mean(kept.map(k => (k[0] - out.gap - slope * (k[1] - middle)) ** 2)));
+  const slid = slope * (kept.at(-1)[1] - kept[0][1]);
+  out.slide = Math.abs(slid) > 0.015 && Math.abs(slope) > 5 * left / Math.sqrt(away) ? slid : 0;
   return out;
+}
+
+/** How many times slower than life a video plays (1, 2, 4, 8 or 16), from its beat and the tempo `bpm`
+ * it was filmed at: the one that brings the two nearest. */
+function slowdown(t, pulse, screen, bpm = 120) {
+  const off = f => { const r = measure(t.map(x => x / f), pulse, screen); return r.bpm ? Math.abs(Math.log(r.bpm / bpm)) : Infinity; };
+  return [1, 2, 4, 8, 16].reduce((best, f) => off(f) < off(best) - 0.01 ? f : best, 1);
 }
 
 // ------------------------------------------------------------------ the camera or video, and the boxes
@@ -177,6 +197,11 @@ const LONGEST = 180;            // s of a live measurement kept
 const boxes = {pulse: {x: 0.08, y: 0.4, w: 0.12, h: 0.2, name: "Pulse", color: "#ffb84d"},
                screen: {x: 0.6, y: 0.4, w: 0.2, h: 0.2, name: "Projection", color: "#58c7ff"}};
 let kind = null, running = false, seen = {t: [], pulse: [], screen: []}, recent = {t: [], pulse: [], screen: []}, result = null, waiting = 0;
+let offset = 0;                 // ms: what Pulse was set to while it was measured
+let stale = false;              // the setting has changed since
+let clock = null;               // what LumenSynth follows, where the program can ask it: {leader, bpm}
+
+const live = () => kind === "camera" || kind === "ndi";
 
 function brightness(box) {
   const x = Math.floor(box.x * small.width), y = Math.floor(box.y * small.height);
@@ -190,7 +215,7 @@ function brightness(box) {
 function onFrame(now, meta) {
   waiting = video.requestVideoFrameCallback(onFrame);
   if (!video.videoWidth) return;
-  const t = kind === "camera" && meta.captureTime ? meta.captureTime / 1000 : meta.mediaTime / Number($("slow").value);
+  const t = kind === "camera" && meta.captureTime ? meta.captureTime / 1000 : meta.mediaTime;
   if (t === recent.t.at(-1)) return;
   const high = Math.round(WIDE * video.videoHeight / video.videoWidth);
   if (small.width !== WIDE || small.height !== high) { small.width = WIDE; small.height = high; }
@@ -198,7 +223,7 @@ function onFrame(now, meta) {
   take(t, brightness(boxes.pulse), brightness(boxes.screen));
   // a slow motion file has more frames a second than a screen shows: play it slowly enough to see each
   if (kind === "file" && running && seen.t.length === 24) {
-    const fps = 1 / (median(steps(seen.t)) * Number($("slow").value));
+    const fps = 1 / median(steps(seen.t));
     video.playbackRate = fps > 45 ? 0.25 : 1;
   }
 }
@@ -208,7 +233,7 @@ function take(t, p, s) {
   if (t < recent.t.at(-1)) recent = {t: [], pulse: [], screen: []};         // the video began again
   for (const store of running ? [recent, seen] : [recent]) { store.t.push(t); store.pulse.push(p); store.screen.push(s); }
   while (recent.t.length > 2 && recent.t.at(-1) - recent.t[0] > 4) for (const k in recent) recent[k].shift();
-  while (seen.t.length > 2 && seen.t.at(-1) - seen.t[0] > LONGEST) for (const k in seen) seen[k].shift();
+  while (live() && seen.t.length > 2 && seen.t.at(-1) - seen.t[0] > LONGEST) for (const k in seen) seen[k].shift();
 }
 
 function watch() {
@@ -219,13 +244,16 @@ function watch() {
 function ready(w = video.videoWidth, h = video.videoHeight) {
   $("hint").hidden = true;
   $("view").style.aspectRatio = `${w} / ${h}`;
-  $("video").hidden = kind === "ndi"; $("picture").hidden = kind !== "ndi";
+  const ours = kind === "ndi" || kind === "read";
+  $("video").hidden = ours; $("picture").hidden = !ours;
+  $("slowBox").hidden = live();
+  $("nowSays").textContent = live() ? "Pulse's Latency Compensation now" : "Pulse's Latency Compensation when it was filmed";
   $("go").disabled = false;
   clear();
 }
 
 function clear() {
-  seen = {t: [], pulse: [], screen: []}; recent = {t: [], pulse: [], screen: []}; result = null;
+  seen = {t: [], pulse: [], screen: []}; recent = {t: [], pulse: [], screen: []}; result = null; stale = false;
   show();
 }
 
@@ -254,7 +282,6 @@ async function openCamera(id) {
     return list(id);
   }
   kind = "camera";
-  $("slowBox").hidden = true; $("slow").value = "1";
   await video.play();
   ready(); watch();
   await list(video.srcObject.getVideoTracks()[0].getSettings().deviceId);
@@ -284,17 +311,31 @@ async function openNdi(name) {
   const mine = opened;
   problem(`Connecting to ${name}…`);
   const said = await ask("/open", {name, boxes});
+  if (mine === opened) await follow(mine, said, "ndi");
+}
+
+/** A video read by the program: every picture in it, at the time it was filmed, as fast as it goes. */
+async function readFile(file) {
+  letGo();
+  const mine = opened;
+  problem(`Reading ${file.name}…`);
+  const said = await fetch("/file", {method: "POST", body: file}).then(r => r.json()).catch(e => ({error: `The video wasn't read: ${e.message}`}));
+  if (mine === opened) await follow(mine, said, "read");
+}
+
+/** Show and take what the program receives, until something else is opened. */
+async function follow(mine, said, as) {
   if (said.error) return problem(said.error);
-  $("slowBox").hidden = true; $("slow").value = "1";
   let next = 0;
   while (mine === opened) {
     const got = await ask(`/samples?from=${next}`).catch(() => ({error: "The delay meter's program has closed. Start it again."}));
     if (mine !== opened) return;
     if (got.error) { stop(); return problem(got.error); }
-    if (got.size && kind !== "ndi") { kind = "ndi"; ready(...got.size); }
-    if (kind === "ndi") {
-      for (const [t, p, s] of got.samples) take(t, p, s);
+    if (got.size && kind !== as) { kind = as; ready(...got.size); }
+    if (kind === as) {
+      if (as === "ndi" || got.play === playing) for (const [t, p, s] of got.samples) take(t, p, s);
       if (next !== got.next) $("picture").src = `/picture?${got.next}`;
+      if (as === "read" && running && got.ended === playing) stop();
     } else $("hint").textContent = `Connecting: ${got.waiting ?? "waiting for a picture"}`;
     next = got.next;
     await rest(0.1);
@@ -309,17 +350,22 @@ async function list(current) {
 
 function openFile(file) {
   if (!file) return;
+  $("slow").value = "0";
+  if (served) return readFile(file);
   letGo();
   kind = "file";
-  $("slowBox").hidden = false; $("slow").value = "1";
   video.src = URL.createObjectURL(file);
   video.onloadeddata = () => { ready(); watch(); };
   video.onerror = () => problem("This browser can't play that video. If it's from an iPhone, film with Settings > Camera > Formats > Most Compatible, or convert it to H.264.");
 }
 
+let playing = 0;                // counts the times the program has read the video through
+
 function start() {
   clear();
   running = true;
+  offset = Number($("now").value || 0);
+  if (kind === "read") ask("/play", {boxes, play: ++playing});
   $("go").textContent = "Stop";
   if (kind === "file") {
     video.playbackRate = 0.25;
@@ -332,8 +378,15 @@ function stop() {
   if (running && kind === "file") video.pause();
   running = false;
   $("go").textContent = "Measure";
-  result = seen.t.length ? measure(seen.t, seen.pulse, seen.screen) : null;
+  result = seen.t.length ? reading() : null;
   show();
+}
+
+/** What has been seen so far, measured: a video at the speed it was filmed. */
+function reading() {
+  let by = live() ? 1 : Number($("slow").value);
+  if (!by) by = slowdown(seen.t, seen.pulse, seen.screen, clock?.bpm);
+  return {...measure(seen.t.map(t => t / by), seen.pulse, seen.screen), by};
 }
 
 $("ndi").onchange = e => openNdi(e.target.value);
@@ -342,9 +395,21 @@ $("useCamera").onclick = () => openCamera();
 $("cameras").onchange = e => openCamera(e.target.value);
 $("useFile").onclick = () => $("file").click();
 $("file").onchange = e => { openFile(e.target.files[0]); e.target.value = ""; };
-$("slow").onchange = clear;
+$("slow").onchange = () => { if (!running && seen.t.length) result = reading(); show(); };
 $("go").onclick = () => running ? stop() : start();
-$("now").oninput = show;
+// a video was filmed at one setting, so typing it in corrects the answer; a live reading is of the
+// setting there was, and says nothing of a new one until it is measured
+$("now").oninput = () => {
+  if (!live()) offset = Number($("now").value || 0);
+  else if (running) { clear(); offset = Number($("now").value || 0); }
+  else if (result) stale = true;
+  show();
+};
+async function askClock() {
+  clock = (await ask("/clock").catch(() => null))?.clock ?? null;
+  show();
+}
+if (served) { askClock(); setInterval(askClock, 3000); }
 video.onended = stop;
 
 // ------------------------------------------------------------------ what it says
@@ -352,29 +417,36 @@ video.onended = stop;
 function show() {
   const r = result, ms = x => Math.round(x * 1000), warn = [];
   const got = r && r.gap !== undefined && r.n >= ENOUGH;
+  const tied = !clock || !live() || ["link", "pulse"].includes(clock.leader), rough = got && r.error > 0.015;
   $("gap").innerHTML = `${got ? ms(r.gap) : "–"} <small>ms${got ? ` ± ${Math.max(1, Math.ceil(r.error * 1000))}` : ""}</small>`;
-  $("say").textContent = got ? (Math.abs(r.gap) <= Math.max(r.error, 0.005) ? "The projection lands on the beat."
+  $("say").textContent = stale ? "You changed Pulse's setting since. Press Measure to read the new gap."
+    : got && r.slide ? "Not a delay: the gap keeps changing." : got && rough ? "Too rough to go by yet." : got ? (Math.abs(r.gap) <= Math.max(r.error, 0.005) ? "The projection lands on the beat."
       : r.gap > 0 ? "The projection is late." : "The projection is early.")
     : running ? `Measuring: ${r?.n ?? 0} of ${ENOUGH} beats so far.`
     : r ? "Not enough flashes for a reading." : "Nothing measured yet.";
-  $("set").hidden = !got;
-  if (got) $("setting").textContent = `${Math.round(Number($("now").value || 0) - r.gap * 1000)} ms`;
+  $("set").hidden = !got || stale || r.slide !== 0 || rough || !tied;
+  if (got) $("setting").textContent = `${Math.round(offset - r.gap * 1000)} ms`;
+  $("clock").textContent = !clock ? "" : tied ? `LumenSynth follows ${clock.name} at ${clock.bpm.toFixed(1)} BPM.` : "";
+  if (!tied) warn.push(`LumenSynth follows ${clock.name}, not Pulse, so Pulse's setting changes nothing. Tick Ableton Link in LumenSynth's Master clock pane.`);
   if (r && r.frame) {
     const [a, b] = r.found, secs = seen.t.at(-1) - seen.t[0];
     if (secs > 5 && a < 3) warn.push("No flash in the Pulse box. Make it small and put it right on a flashing edge.");
     if (secs > 5 && b < 3) warn.push("No flash in the Projection box. Check the Strobe is on and the picture is bright.");
+    if (got && r.slide) warn.push(`The gap slid by ${Math.abs(ms(r.slide))} ms while measuring: Pulse and LumenSynth aren't on the same clock. Tick Ableton Link in LumenSynth.`);
+    if (got && r.rise > 0.07) warn.push(`Pulse's flash takes about ${ms(r.rise)} ms to come up, so its beat has no sharp moment. Pick a snappier edge animation in Pulse.`);
+    if (got && rough && !r.slide) warn.push("The reading varies a lot from beat to beat. Keep the camera still, put the boxes tight on the flashes and measure for longer.");
     if (got && r.edge) warn.push("The gap is near a whole beat's wrap, so it may be a beat out. Try a slower tempo.");
     if (got && r.locked) warn.push("The beat is in step with the camera, so this can be half a frame out. Change the tempo by a few BPM.");
     const tall = Math.abs(boxes.pulse.y + boxes.pulse.h / 2 - boxes.screen.y - boxes.screen.h / 2) * r.frame;
     if (got && tall > 0.003) warn.push(`The boxes are at different heights, which can add up to ${Math.ceil(tall * 1000)} ms. Level them.`);
     if (r.frame > 1 / 24) warn.push(`The camera gives only ${Math.round(1 / r.frame)} pictures a second. More light helps, or film with a phone.`);
-    if (got && r.bpm < 50 && kind === "file") warn.push(`The beat reads as ${r.bpm.toFixed(1)} BPM. If that's too slow, the video is slowed down: set by how much, above.`);
-    $("facts").textContent = `${r.n} beats · ${r.bpm ? `${r.bpm.toFixed(1)} BPM · ` : ""}${Math.round(1 / r.frame)} pictures a second`;
+    if (got && !live() && (r.bpm < 70 || r.bpm > 200)) warn.push(`The beat reads as ${r.bpm.toFixed(1)} BPM. If that's wrong, set above how much the video is slowed down.`);
+    $("facts").textContent = `${r.n} beats · ${r.bpm ? `${r.bpm.toFixed(1)} BPM · ` : ""}${Math.round(1 / r.frame)} pictures a second${r.by > 1 ? ` · slowed down ${r.by} times` : ""}`;
   } else $("facts").textContent = "";
   $("warn").replaceChildren(...warn.map(w => Object.assign(document.createElement("li"), {textContent: w})));
 }
 
-setInterval(() => { if (running) { result = measure(seen.t, seen.pulse, seen.screen); show(); } }, 500);
+setInterval(() => { if (running) { result = reading(); show(); } }, 500);
 
 // ------------------------------------------------------------------ drawing the boxes and the traces
 
@@ -432,7 +504,7 @@ $("boxes").onpointermove = e => {
 };
 $("boxes").onpointerup = $("boxes").onpointercancel = () => {
   if (held && kind === "ndi") ask("/boxes", {boxes});
-  if (held && running && kind !== "file") clear();        // what was read elsewhere isn't this box's
+  if (held && running && live()) clear();        // what was read elsewhere isn't this box's
   held = null;
 };
 </script>
