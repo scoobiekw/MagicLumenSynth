@@ -79,7 +79,7 @@ def test_file_opens_the_saved_patches_and_new_asks_first():
     new = item(file, "New patch")
     assert new["shortcut"] == "Ctrl+N" and new["confirm"]
     assert item(file, "Save")["shortcut"] == "Ctrl+S"
-    assert all(item(file, label)["app_window"] for label in ("Open file…", "Save as file…", "Quit"))
+    assert all(item(file, label)["app_window"] for label in ("Open file…", "Quit"))
     empty = item(menu_of(menu.build("main", {**CTX, "patches": []}), "File"), "Open patch")["items"]
     assert empty[0]["enabled"] is False
 

@@ -807,6 +807,7 @@ class Host:
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
+        self.patches_opened = 0             # how many, ever: who keeps the running one's name sees another opened
         self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
         self._pending_patch = None          # (path, patch) a control message from another thread loaded
@@ -1176,6 +1177,7 @@ class Host:
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
             if opened:
+                self.patches_opened += 1
                 self._saved = self.patch()  # nothing unsaved yet (MagicLumenSynth#400)
         self._changed()
 

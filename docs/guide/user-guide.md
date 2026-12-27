@@ -45,8 +45,9 @@ when there is little room left, and red when frames are late.
 ## Patches
 
 A **patch** is a saved graph: its boxes, wires, values and window layout. **File > Open patch** lists your
-own first, the last saved on top, then the ones that come with the app. **File > Save as file…** writes a
-patch anywhere, to take to another computer.
+own first, the last saved on top, then the ones that come with the app. **File > Save** writes the patch where
+you opened it from or last saved it. **File > Save as…** opens your Patches folder; to take a patch to another
+computer, pick another folder there, such as a USB drive.
 
 The app writes the running patch to its settings folder a moment after every change, and opens it again the
 next time. That is a safety net, not a replacement for saving.

@@ -80,6 +80,7 @@ def test_the_app_keeps_them_as_another_patch_loads_and_only_in_a_local_build(tmp
     host = SimpleNamespace(graph=object(), patch=played, registry=REGISTRY, load_patch=loaded.append)
     a = SimpleNamespace(folder=tmp_path, host=host, frame=1, patch_name=None,
                         on_frame_thread=lambda run: (True, run()))
+    a._patch_kept = lambda name, file: None
     a._load = lambda load, name: app.App._load(a, load, name)
     assert app.App.open_patch(a, NAME, from_bundled=True)["ok"]
     assert instance(loaded[0], "uvc1_cam")["params"]["device"] == ("A camera" if local else "any")

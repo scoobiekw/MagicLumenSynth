@@ -47,7 +47,7 @@ CANVAS_WIZARD_LABEL = "Canvas wizard…"     # in File and in Edit > Canvas size
 CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds it, then the largest canvas "
                      "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
-ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
+ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "delete_selected", "rename_selected", "copy_narrowed_ranges", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
            "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size",
@@ -142,7 +142,6 @@ def _file(ctx):
             _item("Open file…", "open_file", app_window=True, **asks),
             _item("Save", "save", {"name": ctx.get("patch_name")}),
             _item("Save as…", "save_as"),
-            _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
             _item("Export TouchOSC layout for this patch", "touchosc_patch", {"url": TOUCHOSC_PATCH_URL},
                   title="Its Routers' and Matrices' basics, its Perform view and its Groups' Controls, one row each"),
