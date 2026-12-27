@@ -51,7 +51,8 @@ def patch_pages():
 PAGES = [
     ("Start here", [("docs/guide/index.md", "index", "Overview"),
                     ("docs/guide/quickstart.md", "quickstart", "QuickStart"),
-                    ("docs/install-mac.md", "install-mac", "Installing on a Mac")]),
+                    ("docs/install-mac.md", "install-mac", "Installing on a Mac"),
+                    ("docs/install-linux.md", "install-linux", "Running on Linux")]),
     ("User Guide", [("docs/guide/user-guide.md", "user-guide", "The app and its patches"),
                     ("docs/guide/performing.md", "performing", "Performing"),
                     ("docs/guide/inputs-and-outputs.md", "inputs-and-outputs", "Inputs, outputs and mapping"),

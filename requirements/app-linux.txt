@@ -1,13 +1,13 @@
+# Running from source on Linux (docs/install-linux.md). No pywebview: the page opens in the browser.
 numpy
 pillow
 moderngl<6                  # moderngl 6 is a different API
 glcontext
-cyndilib==0.1.4             # NDI In and NDI Out (it carries NDI's Linux library; that needs Avahi, to find sources)
+cyndilib==0.1.4             # NDI In and NDI Out (with NDI's Linux library in it; it finds sources through Avahi)
 opencv-python-headless      # Camera In
 av                          # Media's video and audio (PyAV, with FFmpeg)
 cv2-enumerate-cameras
-pywebview[qt]               # the window, in Qt's web view
 python-rtmidi
-sounddevice                 # audio in (needs the system's PortAudio: libportaudio2)
+sounddevice                 # audio in (Linux wheels leave PortAudio out: libportaudio2)
 LinkPython-extern==1.3.0
 send2trash                  # the Shader manager's Delete, to the recycle bin

@@ -26,6 +26,8 @@ until the split.
 **On a Mac:** [docs/install-mac.md](docs/install-mac.md) says how to install the app step by step: which
 zip to download, and how to open it the first time, since it isn't notarized by Apple yet.
 
+**On Linux:** there is no build yet. [docs/install-linux.md](docs/install-linux.md) says how to run it from source.
+
 ## Support
 
 MagicLumenSynth is free. If it's part of your show, you can support it:
@@ -54,6 +56,7 @@ You need Python 3.12 or newer.
 ```bash
 pip install -r requirements/app-windows.txt            # Windows
 pip install -r requirements/app-macos.txt             # macOS
+pip install -r requirements/app-linux.txt             # Linux, with --browser (docs/install-linux.md)
 python -m lumensynth                 # the window
 python -m lumensynth --browser       # the page in the browser instead
 python -m lumensynth --help          # headless runs, one-frame renders, ports

@@ -11,52 +11,33 @@ jobs:
     timeout-minutes: 25
     env:
       LIBGL_ALWAYS_SOFTWARE: "1"
-      LUMENSYNTH_CONFIG_DIR: /tmp/lumen
+      BROWSER: /bin/true
     steps:
       - uses: actions/checkout@v4
-      - name: System packages
+      - name: Steps 1 and 2
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q python3-venv libportaudio2 libegl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 avahi-daemon
-          echo "--- for this check only"; sudo apt-get install -y -q --no-install-recommends xvfb libgl1-mesa-dri imagemagick x11-utils
-      - name: Install
-        run: |
-          python3 --version
+          sudo apt-get install -y -q git python3-venv libportaudio2 avahi-daemon
           python3 -m venv .venv
           .venv/bin/python -m pip install -q -r requirements/app-linux.txt
-          .venv/bin/python -m pip list | grep -i -E "webview|qt|ndi|rtmidi|link|sounddevice|moderngl"
-      - name: Imports
+          echo "--- a screen, for this check only"; sudo apt-get install -y -q --no-install-recommends xvfb libgl1-mesa-dri
+      - name: Step 3
         if: always()
         run: |
-          for m in sounddevice rtmidi link cv2 av cv2_enumerate_cameras cyndilib.finder webview PyQt6.QtWebEngineCore send2trash; do
-            .venv/bin/python -c "import importlib,sys; importlib.import_module('$m'); print('ok   $m')" 2>&1 | tail -1; done
-      - name: The window's self-test, Ubuntu as it comes
+          xvfb-run -a .venv/bin/python -m lumensynth --browser > /tmp/run.log 2>&1 &
+          for i in $(seq 1 60); do curl -s -m 5 http://127.0.0.1:8775/api/state -o /tmp/state.json && break; sleep 1; done; sleep 4
+          google-chrome --headless=new --window-size=1500,950 --virtual-time-budget=15000 --screenshot=/tmp/page.png http://127.0.0.1:8775/ 2>&1 | tail -2
+          curl -s http://127.0.0.1:8775/api/state | .venv/bin/python -c "import json,sys; s=json.load(sys.stdin); print(s['fps'], [(i['id'],i['error']) for i in s['instances'] if i.get('error')])"
+          pkill -INT -f "m lumensynth --browser"; sleep 5; pgrep -af "m lumensynth" || echo "quit on Ctrl+C"
+          grep -v ALSA /tmp/run.log | tail -20; ls ~/.config/MagicLumenSynth
+      - name: Without --browser
         if: always()
         run: |
-          rm -rf /tmp/lumen; sysctl kernel.apparmor_restrict_unprivileged_userns
-          timeout 200 xvfb-run -a -s "-screen 0 1600x1000x24" .venv/bin/python -m lumensynth --self-test > /tmp/self1.log 2>&1; echo "exit $?"
-          tail -25 /tmp/self1.log; head -40 /tmp/lumen/self-test.json
-      - name: What Qt lacks
-        if: always()
-        run: |
-          Q=$(.venv/bin/python -c "import PyQt6,os;print(os.path.dirname(PyQt6.__file__))")
-          for f in $Q/Qt6/plugins/platforms/libqxcb.so $Q/Qt6/lib/libQt6WebEngineCore.so.6 $Q/Qt6/libexec/QtWebEngineProcess; do ldd $f | grep "not found" | sort -u; done
-      - name: The window, pictured
-        if: always()
-        run: |
-          rm -rf /tmp/lumen
-          cat > /tmp/shot.sh <<'SH'
-          .venv/bin/python -m lumensynth > /tmp/window.log 2>&1 &
-          sleep 35; xwininfo -root -tree | head -20; import -window root /tmp/window.png
-          curl -s -m 5 http://127.0.0.1:8775/api/state | head -c 200; echo; pkill -INT -f "m lumensynth"; sleep 3
-          SH
-          timeout 90 xvfb-run -a -s "-screen 0 1600x1000x24" bash /tmp/shot.sh; tail -20 /tmp/window.log
+          (timeout -s INT 25 xvfb-run -a .venv/bin/python -m lumensynth 2>&1 || true) | grep -v ALSA | tail -8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: probe
           path: |
-            /tmp/window.png
-            /tmp/window.log
-            /tmp/self1.log
-            /tmp/lumen
+            /tmp/page.png
+            /tmp/run.log
