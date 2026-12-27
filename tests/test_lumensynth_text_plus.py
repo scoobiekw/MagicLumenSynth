@@ -215,6 +215,20 @@ def test_a_change_to_a_shown_text_is_drawn_without_holding_up_the_frames(host, m
     assert not np.array_equal(host.read_output("t1"), before)
 
 
+def test_a_text_changed_off_air_is_ready_when_it_is_shown(host):
+    load(host, text="MMMM")
+    host.watch([])
+    assert host.apply_control_message("/lumensynth/t1/text", ["I"])
+    host.run_frame()
+    assert "t1" not in host.graph.ran
+    service(host).wait()
+    host.run_frame()
+    host.watch(["t1"])
+    host.run_frame()
+    cols = np.nonzero(host.read_output("t1")[..., 3].max(axis=0) > 0.5)[0]
+    assert cols.max() - cols.min() < W / 4          # the I, not the MMMM it last showed on air
+
+
 def test_it_draws_its_lines_over_a_transparent_canvas_in_its_colour(host):
     load(host, text="HHH\nHHH", color="#ff8000")
     out = host.read_output("t1")

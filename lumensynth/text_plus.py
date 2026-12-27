@@ -353,7 +353,8 @@ class TextPlusService:
         return False
 
     def idle(self, inst):
-        pass
+        """Off air too: a change is drawn by the time it is cut to, and for its thumbnail."""
+        self._draw(self.graph.values(inst))
 
     def reset(self):
         pass
