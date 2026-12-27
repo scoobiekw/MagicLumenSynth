@@ -17,8 +17,8 @@ jobs:
       - name: System packages
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q python3-venv libportaudio2 libxcb-cursor0 avahi-daemon
-          echo "--- for this check only"; sudo apt-get install -y -q --no-install-recommends xvfb libgl1-mesa-dri
+          sudo apt-get install -y -q python3-venv libportaudio2 libegl1 libxcb-cursor0 libxkbcommon-x11-0 avahi-daemon
+          echo "--- for this check only"; sudo apt-get install -y -q --no-install-recommends xvfb libgl1-mesa-dri imagemagick x11-utils
       - name: Install
         run: |
           python3 --version
@@ -30,55 +30,33 @@ jobs:
         run: |
           for m in sounddevice rtmidi link cv2 av cv2_enumerate_cameras cyndilib.finder webview PyQt6.QtWebEngineCore send2trash; do
             .venv/bin/python -c "import importlib,sys; importlib.import_module('$m'); print('ok   $m')" 2>&1 | tail -1; done
-      - name: One frame
-        if: always()
-        run: xvfb-run -a .venv/bin/python -m lumensynth --out /tmp/frame.png 2>&1 | tail -15; ls -la /tmp/frame.png
-      - name: Run with the page in a browser (served)
+      - name: The window's self-test, Ubuntu as it comes
         if: always()
         run: |
-          xvfb-run -a .venv/bin/python -m lumensynth --no-window > /tmp/run.log 2>&1 & 
-          for i in $(seq 1 60); do curl -s -m 5 http://127.0.0.1:8775/api/state -o /tmp/state.json && break; sleep 1; done; sleep 6
-          curl -s -m 8 http://127.0.0.1:8775/api/state -o /tmp/state.json
-          .venv/bin/python - <<'PY'
-          import json
-          s = json.load(open("/tmp/state.json"))
-          print("fps", s["fps"], "errors", [(i["id"], i["error"]) for i in s["instances"] if i.get("error")])
-          print("note", s.get("note") or s.get("first_run")); print("link", s["link"]); print("clock", [x["id"] for x in s["clock"]["sources"]])
-          print("gpu", {k: v for k, v in s.items() if "gpu" in k})
-          print("outputs", [(i["id"], i["module_id"], i.get("output")) for i in s["instances"] if i.get("output")])
-          PY
-          pkill -INT -f "lumensynth --no-window"; sleep 4; tail -40 /tmp/run.log
-          cat /tmp/lumen/logs/*.log 2>/dev/null | tail -40
-      - name: The window's self-test
+          rm -rf /tmp/lumen; sysctl kernel.apparmor_restrict_unprivileged_userns
+          timeout 200 xvfb-run -a -s "-screen 0 1600x1000x24" .venv/bin/python -m lumensynth --self-test > /tmp/self1.log 2>&1; echo "exit $?"
+          tail -25 /tmp/self1.log; head -40 /tmp/lumen/self-test.json
+      - name: What Qt lacks
+        if: always()
+        run: |
+          Q=$(.venv/bin/python -c "import PyQt6,os;print(os.path.dirname(PyQt6.__file__))")
+          for f in $Q/Qt6/plugins/platforms/libqxcb.so $Q/Qt6/lib/libQt6WebEngineCore.so.6 $Q/Qt6/libexec/QtWebEngineProcess; do ldd $f | grep "not found" | sort -u; done
+      - name: The window, pictured
         if: always()
         run: |
           rm -rf /tmp/lumen
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          timeout 240 xvfb-run -a -s "-screen 0 1600x1000x24" .venv/bin/python -m lumensynth --self-test 2>&1 | tail -30; echo "exit ${PIPESTATUS[0]}"
-          cat /tmp/lumen/self-test.json | head -60
-      - name: NDI out and back
-        if: always()
-        run: |
-          systemctl is-active avahi-daemon
-          xvfb-run -a timeout 60 .venv/bin/python - <<'PY'
-          import time, numpy as np
-          from fractions import Fraction
-          from lumensynth.receives import Receives, NdiReceiver, list_sources
-          from cyndilib.sender import Sender
-          from cyndilib.video_frame import VideoSendFrame
-          from cyndilib.wrapper.ndi_structs import FourCC
-          f = VideoSendFrame(); f.set_resolution(320, 180); f.set_frame_rate(Fraction(30)); f.set_fourcc(FourCC.RGBA)
-          s = Sender("Linux test", clock_video=False); s.set_video_frame(f); s.open()
-          im = np.full(320 * 180 * 4, 200, np.uint8); r = Receives(); rx = NdiReceiver("Linux test", r.ndi_finder()); got = None; t = time.time()
-          while time.time() - t < 20 and got is None: s.write_video(im); got = rx.latest(); time.sleep(.03)
-          print("sources", list_sources("ndi", r)); print("received", None if got is None else (got.shape, int(got.mean())), "after", round(time.time() - t, 1), "s")
-          PY
+          cat > /tmp/shot.sh <<'SH'
+          .venv/bin/python -m lumensynth > /tmp/window.log 2>&1 &
+          sleep 35; xwininfo -root -tree | head -20; import -window root /tmp/window.png
+          curl -s -m 5 http://127.0.0.1:8775/api/state | head -c 200; echo; pkill -INT -f "m lumensynth"; sleep 3
+          SH
+          timeout 90 xvfb-run -a -s "-screen 0 1600x1000x24" bash /tmp/shot.sh; tail -20 /tmp/window.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: probe
           path: |
-            /tmp/frame.png
-            /tmp/run.log
-            /tmp/state.json
+            /tmp/window.png
+            /tmp/window.log
+            /tmp/self1.log
             /tmp/lumen
