@@ -654,7 +654,7 @@ A named set of 1 to n Crosspoints of one Matrix router, saved with the patch and
 _Avoid_: preset (one module's settings), look, scene
 
 **Filter** (a Matrix router's):
-Which inputs each of its outputs offers on that output's own panel (the TouchOSC layout's Source panel): a Source left unchecked for an output isn't drawn there, the rest packed from the first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch; it routes nothing and refuses no Crosspoint. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
+Which inputs each of its outputs offers. The Matrix does the filtering itself (scoobiekw/MagicLumenSynth#941): it tells every panel what each output offers, in order, and an output refuses a Source left unchecked for it, whatever routes it there (a controller, OSC, MIDI, a Salvo, a Preset, a modulator). A Source already on an output when it is unchecked stays until another is routed, and a Safe Salvo loads whole. The Source panel draws the list packed from its first button, so each slot tab offers its own set and 25 buttons serve a bigger Matrix. Kept in the patch. The Matrix pane's Filter mode edits it (scoobiekw/MagicLumenSynth#640).
 _Avoid_: Visible point (the whole grid's, in the app), mask
 
 **Filter set**:

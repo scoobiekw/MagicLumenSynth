@@ -169,6 +169,7 @@ import moderngl
 import numpy as np
 
 from . import history
+from . import matrix
 from . import on_air
 from . import routers
 from .clock import ClockReading
@@ -343,6 +344,16 @@ class Instance:
     sampler_names: tuple = ()                       # (port, plug_, kind_, pair_ uniform names) per sampler (_build)
     half: object = None                             # at half size (HALF_SIZE): its Half, else None
     target_size: tuple = None                       # the size its pass targets were made for (its pass's)
+
+    def __post_init__(self):
+        self.play(self.values)
+
+    def play(self, values):
+        """Play `values` (params.Values) from now on: its own, or as a live edit those of the instance
+        it carries on for. A Matrix's outputs then take only what they offer (matrix.offers)."""
+        self.values = values
+        values.refuses = (lambda pid, v: matrix.is_output(pid) and not matrix.offers(self, pid, v)) \
+            if matrix.is_matrix(self) else None
 
     @property
     def send(self):

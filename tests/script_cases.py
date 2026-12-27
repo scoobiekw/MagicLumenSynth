@@ -266,19 +266,19 @@ case("NEST_BUTTON", "/loops feedback makes it held, with its ring and mark",
          release(), hear(OUT1 + "/loops"), expect({"ctl_ring.visible": False, "ctl_loop.visible": False}),
          press(), expect(sent=[[OUT1, [2]]])],
      around=NEST_AROUND)
-case("NEST_BUTTON", "a Filter grid place packs the checked, wired inputs",
+case("NEST_BUTTON", "a grid place takes its turn of what the output offers, but for the row's",
      node("ctl", tag=f"{OUT1} 1 0 0.1,0.2,0.3 2:4", messages=(True, True, True)), [
          init(), hear(LABELS, "A", "B", "3", "D", "E"), expect({"ctl_label.text": "A"}),
-         hear(OUT1 + "/filtered"), expect({"ctl_label.text": "B"}, took=[True]),
-         hear(OUT1 + "/filtered", 2), expect({"ctl_label.text": "E"}),
+         hear(OUT1 + "/offered", 1, 2, 3, 4, 5), expect({"ctl_label.text": "B"}, took=[True]),
+         hear(OUT1 + "/offered", 1, 4, 5), expect({"ctl_label.text": "E"}),
          press(), expect(sent=[[OUT1, [5]]]), release(),
-         hear(OUT1 + "/filtered", 1, 2, 5), expect({"ctl_label.text": ""}, interactive=False, color=EMPTY),
+         hear(OUT1 + "/offered", 4), expect({"ctl_label.text": ""}, interactive=False, color=EMPTY),
          press(), expect(sent=[])],
      around=NEST_AROUND)
-case("NEST_BUTTON", "a Filter row place is empty while unchecked",
+case("NEST_BUTTON", "a row place is empty while the output doesn't offer it",
      node("ctl", tag=f"{OUT1} 4 0 0.1,0.2,0.3 row:4", messages=(True, True, True)), [
-         init(), hear(LABELS, "A", "B", "C", "D"), hear(OUT1 + "/filtered"), expect({"ctl_label.text": "D"}, interactive=True),
-         hear(OUT1 + "/filtered", 4), expect({"ctl_label.text": ""}, interactive=False)],
+         init(), hear(LABELS, "A", "B", "C", "D"), hear(OUT1 + "/offered", 1, 2, 3, 4), expect({"ctl_label.text": "D"}, interactive=True),
+         hear(OUT1 + "/offered", 1, 2, 3), expect({"ctl_label.text": ""}, interactive=False)],
      around=NEST_AROUND)
 case("NEST_BUTTON", "the tag's names until feedback; a tab's input 0 is empty",
      node("ctl", tag=f"{OUT1}|{OUT2} 2|0 0 0.1,0.2,0.3\n2=Cam B", messages=(True, False)), [

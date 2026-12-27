@@ -199,6 +199,7 @@
   .matrix th.spare { outline: 1px dashed var(--dim); outline-offset: -1px; } .matrix td.spare { border-style: dashed; }
   /* the Filter mode (#640): a cell is a check box, ticked where the output's panel offers that Source */
   .matrix.filtering td.checked { background: #2e5d3a; } .matrix.filtering td.checked::after { content: "✓"; color: #cfe8d4; }
+  .matrix td.left-out { cursor: default; opacity: .35; } .matrix td.left-out::after { content: "–"; }
   .matrix.filtering td { text-align: center; font-size: 11px; line-height: 1; }
   .matrix.filtering td.live { box-shadow: inset 0 0 0 2px var(--accent); }
   .matrix-head label.filter-mode { color: var(--text); }

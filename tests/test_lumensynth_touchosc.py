@@ -733,7 +733,7 @@ def test_the_nest_grid_is_the_rigs_5x5_named_after_the_sources_and_follows_the_c
         assert words[:3] == ["|".join(crosspoints), "|".join([str(n)] * 9), "|".join(["0"] * 9)]   # a Source never feeds back
         assert words[4] == f"{n}:26,27,28,29,30"            # grid place n, packed past the Re-entries (#640)
         assert paths(b) == (crosspoints + ["/lumensynth/sources/inputs/labels"] + [a + "/loops" for a in crosspoints]
-                            + [a + "/filtered" for a in crosspoints])
+                            + [a + "/offered" for a in crosspoints])
         assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1"] + ["0"] * 8 + ["1"] * 19
         assert prop(b, "script") == touchosc_export.NEST_BUTTON_SCRIPT and prop(b, "interactive") == ("1" if n < 20 else "0")
         assert f"{page}_in{n}_label" in kids                # unwired (20-25): live, dim, unnamed (#651)
@@ -1343,8 +1343,9 @@ def test_the_destinations_page_is_a_modal_xy_router_panel(instrument):
     fed = dict(instrument.controls())["/lumensynth/destinations/inputs/labels"]
     assert [text_of(s_[prop(b, "name") + "_label"]) for b in srcs] == [fed[n - 1] for n in wired]
     for b in srcs:
-        assert prop(b, "tag").split()[0] == "|".join(crosspoints) and paths(b) == crosspoints
-        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1", "0", "0", "0"]
+        assert prop(b, "tag").split()[0] == "|".join(crosspoints)
+        assert paths(b) == crosspoints + [a + "/offered" for a in crosspoints]      # dim where it isn't offered (#941)
+        assert [m.findtext("enabled") for m in b.findall("messages/osc")] == ["1", "0", "0", "0"] + ["1"] * 4
         assert prop(b, "script").count('self.parent:notify("back")') == 2          # a punch, held or not: back
     assert 'notify("back")' in prop(s_[f"{name}_sources_back"], "script")
     assert all(frame(n)[3] >= 2 * touchosc_export.BUTTON for n in buttons + srcs)
@@ -3428,34 +3429,79 @@ def press(c):
 LABELS = ["Cam 1", "Cam 2", "PTZ", "Deck", "5", "Clip"] + [str(n) for n in range(7, 26)] + ["Side A", "Side B", "Clip 2"]
 
 
-def test_a_nest_grid_place_packs_the_tabs_checked_sources_from_feedback():
-    """Grid place 3 (row: inputs 26 and 27): with no Filter on a tab it routes input 3, as the
-    rig's; with one, the tab's third checked, wired input outside the row, so inputs left off and
-    unwired ones close up, and an input past 25 that isn't the row's (28) fills in; each tab its own."""
+def test_a_nest_grid_place_takes_its_turn_of_what_the_tabs_output_offers():
+    """Grid place 3 (row: inputs 26 and 27): it routes the third input its tab's output offers
+    (/offered, the Matrix's Filter's work: #941) but for the row's, so what is left out closes up, and
+    an input past 25 that isn't the row's (28) fills in; each tab its own."""
     c = nest_button("/m/output1|/m/output2 3 0 0.5,0.5,0.5 3:26,27")
     receive(c, "/m/inputs/labels", *LABELS)
-    assert press(c) == [("/m/output1", [3])]                       # no Filter feedback yet: the tag's
-    receive(c, "/m/output1/filtered")
-    assert press(c) == [("/m/output1", [3])]                       # none unchecked: input 3 in place 3
-    receive(c, "/m/output1/filtered", 2)
-    assert press(c) == [("/m/output1", [4])]                       # 1, 3, 4 (5 unwired)
-    receive(c, "/m/output2/filtered", *range(1, 26))               # tab 2 offers only what's past 25
+    assert press(c) == [("/m/output1", [3])]                       # none heard yet: the tag's
+    receive(c, "/m/output1/offered", *range(1, 29))
+    assert press(c) == [("/m/output1", [3])]                       # all of them: input 3 in place 3
+    receive(c, "/m/output1/offered", 1, 3, 4, 6)
+    assert press(c) == [("/m/output1", [4])]
+    receive(c, "/m/output2/offered", 26, 27, 28)                   # tab 2 offers only what's past 25
     c.g.onReceiveNotify("target", c.lua.table(2, 2))
     assert press(c) == []                                          # 28 alone: place 3 is empty there
-    receive(c, "/m/output2/filtered", *range(3, 26))
+    receive(c, "/m/output2/offered", 1, 2, 26, 27, 28)
     assert press(c) == [("/m/output2", [28])]                      # 1, 2, then 28 (26, 27: the row's)
     c.g.onReceiveNotify("target", c.lua.table(1, 2))
     assert press(c) == [("/m/output1", [4])]
 
 
-def test_a_re_entry_place_is_empty_on_a_tab_that_unchecks_it():
+def test_a_re_entry_place_is_empty_on_a_tab_that_doesnt_offer_it():
     c = nest_button("/m/output1|/m/output2 26 0 0.5,0.5,0.5 row:26")
     receive(c, "/m/inputs/labels", *LABELS)
-    receive(c, "/m/output1/filtered", 26)
+    receive(c, "/m/output1/offered", 1, 2)
     assert press(c) == []
     assert c.self.interactive is False
-    receive(c, "/m/output1/filtered")
+    receive(c, "/m/output1/offered", 1, 2, 26)
     assert press(c) == [("/m/output1", [26])]
+
+
+def test_a_destinations_source_is_dead_for_a_destination_that_doesnt_offer_it(instrument):
+    """The Destinations page's sources each keep their place; one the destination picked doesn't
+    offer is dim there and routes nothing (#941)."""
+    assert instrument.apply_control_message("/lumensynth/destinations/filter/output1", [2, 0])
+    blob, _ = instrument_layout(instrument)
+    places = [n for n in tree(blob).iter("node") if prop(n, "script") == touchosc_export.XY_SOURCE_SCRIPT]
+    second = next(n for n in places if prop(n, "tag").split()[4] == "row:2")
+    outputs = prop(second, "tag").split()[0].split("|")
+    assert paths(second) == outputs + [a + "/offered" for a in outputs]
+    c = Control(NEST_LUA_PRELUDE.replace("return nil end}", "return nil end, notify = function() end}")
+                + touchosc_export.XY_SOURCE_SCRIPT, prop(second, "tag"), (True,) * len(paths(second)))
+    c.g.init()
+    fed = dict(instrument.controls())
+    for a in outputs:
+        receive(c, a + "/offered", *fed[a + "/offered"])
+    c.g.onReceiveNotify("target", c.lua.table(1, len(outputs)))
+    assert press(c) == [] and c.self.interactive is False
+    c.g.onReceiveNotify("target", c.lua.table(2, len(outputs)))
+    assert press(c) == [(outputs[1], [2])] and c.self.interactive is True
+
+
+def test_a_groups_row_of_a_matrix_output_lists_only_what_it_offers(host):
+    """A Matrix output played as a Group's Control: with a Filter on it, a button per input it offers,
+    each routing its own (#941); without one, the row of every input as before."""
+    wired_matrix(host)
+    for n in (1, 2, 3):
+        host.add_instance({"id": f"src{n}", "module": "pattern"})
+        host.apply_edits([{"op": "add_wire", "from": [f"src{n}", "picture"], "to": ["matrix1", f"input{n}"]}])
+    patch = host.patch()
+    patch["groups"] = [{"id": "g", "name": "Sends", "members": ["matrix1"], "ports": [],
+                        "controls": [{"id": "deck", "name": "Deck", "param": ["matrix1", "output1"]}]}]
+    host.load_patch(patch)
+    address = "/lumensynth/matrix1/output1"
+
+    def played():
+        blob, _ = patch_layout(host)
+        return ([n for n in tree(blob).iter("node") if n.get("type") == "RADIO" and address in (prop(n, "tag") or "")],
+                sorted(int(prop(n, "tag").split()[1]) for n in tree(blob).iter("node")
+                       if prop(n, "script") == touchosc_export.CROSSPOINT_SCRIPT and prop(n, "tag").split()[0] == address))
+    rows, buttons = played()
+    assert len(rows) == 1 and buttons == []
+    assert host.apply_control_message("/lumensynth/matrix1/filter/output1", [2, 0])
+    assert played() == ([], [1, 3])
 
 
 def test_the_export_packs_each_tabs_filtered_sources_into_its_grid(instrument):
@@ -3476,7 +3522,9 @@ def test_the_export_packs_each_tabs_filtered_sources_into_its_grid(instrument):
     assert text_of(kids[f"{page}_in2_label"]) == "Clip 1"
     sets = [n for n in kids if n.startswith(f"{page}_filterset")]
     assert sets and text_of(kids[f"{page}_filterset1_label"]) == "Split"
-    assert dict(instrument.controls())["/lumensynth/sources/output1/filtered"] == [2, 3, 4, 5]
+    fed = dict(instrument.controls())
+    assert fed["/lumensynth/sources/output1/filtered"] == [2, 3, 4, 5]
+    assert fed["/lumensynth/sources/output1/offered"] == [1, *range(6, 20), *range(26, 31)]    # the Re-entries too
 
 
 def test_a_packed_nest_place_names_each_tabs_source_before_feedback():

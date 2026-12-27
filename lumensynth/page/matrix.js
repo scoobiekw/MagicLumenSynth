@@ -177,8 +177,14 @@ const matrixPane = (() => {
           const checked = !o.filtered.includes(i.number);
           td.classList.toggle("checked", checked);
           td.classList.remove("loop");
-          td.title = `${inName(i)} on ${o.label}'s panel: ${checked ? "shown (click to leave it off)" : "left off (click to show it)"}`;
+          td.title = `${inName(i)} on ${o.label}: ${checked ? "offered (click to leave it out)" : "left out (click to offer it)"}`;
           td.onclick = () => send(CFG.control.filter.replace("{instance}", inst.id).replace("{output}", o.id), i.number, checked ? 0 : 1);
+          return;
+        }
+        if (o.refused.includes(i.number) && to !== i.number) {       // the Matrix wouldn't take it (#941)
+          td.classList.add("left-out");
+          td.classList.remove("loop");
+          td.title = `${o.label}'s Filter leaves ${inName(i)} out: check it with Filter on to route it here`;
           return;
         }
         td.onclick = () => {

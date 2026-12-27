@@ -115,9 +115,12 @@ def selected(inst, values=None):
     (graph.Instance). `values`: its parameter values now (else its targets)."""
     values = inst.values.targets if values is None else values
     inputs = inst.manifest.input_ids
+    filtered = matrix.is_matrix(inst) and bool(inst.extra.get(matrix.FILTER))
     out = {}
     for port in inst.manifest.outputs:
         n = int(round(values.get(port.id, 0)))
+        if filtered:                                # a modulator over an input it doesn't offer
+            n = int(round(matrix.served(inst, port.id, n)))
         name = input_port(n) if n >= 1 else None
         out[port.id] = name if name in inputs else None
     return out

@@ -254,6 +254,7 @@ class Values:
         ranges: {float id: [min, max]}, the Ranges the patch narrows (others, and ones that
         aren't one, are ignored)."""
         self.manifest = manifest
+        self.refuses = None             # (parameter id, value) -> whether it isn't taken now (graph.Instance.play)
         params, glide, depth, mods, ranges = (manifest.current_ids(d) for d in (params, glide, depth, mods, ranges))
         self.ranges = {}                # float id -> its Range (lo, hi), where the patch narrows it
         for k, v in (ranges or {}).items():
@@ -428,8 +429,9 @@ class Values:
             return None
         return None
 
-    def set(self, pid, args, norm=False, now=False):
-        """Apply a control value; True if it was one. Triggers fire on any message. `now`: a float
+    def set(self, pid, args, norm=False, now=False, regardless=False):
+        """Apply a control value; True if it was one, and one it takes (`refuses`; `regardless`: not
+        asked). Triggers fire on any message. `now`: a float
         is there at once, with no glide, and a weighed float without its mass's ease (/now, for a
         timeline's automation, which sends its own curve: #328)."""
         p = self.manifest.parameter(pid)
@@ -442,7 +444,7 @@ class Values:
         if norm and p.type not in ("float", "choice"):
             return False
         v = self.coerce(p, args, norm)
-        if v is None:
+        if v is None or (self.refuses is not None and not regardless and self.refuses(pid, v)):
             return False
         self.targets[pid] = v
         self.overrides.add(pid)

@@ -26,6 +26,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import on_air  # noqa: E402
 from lumensynth import page_source  # noqa: E402
+from lumensynth import routers  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
@@ -199,10 +200,10 @@ def test_the_host_reports_the_grid(host):
                                  "hidden": False}
     assert grid["outputs"][1] == {"id": "output2", "number": 2, "label": "Output 2", "named": False,
                                   "feeds": ["View 2"], "wired": True, "hidden": False, "live": 2, "pending": 3,
-                                  "held": None, "feedback": [], "filtered": []}
+                                  "held": None, "feedback": [], "filtered": [], "refused": []}
     assert grid["outputs"][3] == {"id": "output4", "number": 4, "label": "Output 4", "named": False, "feeds": [],
                                   "wired": False, "hidden": False, "live": 0, "pending": None, "held": None,
-                                  "feedback": [], "filtered": []}
+                                  "feedback": [], "filtered": [], "refused": []}
     shown(host, 2.05)
     assert host.matrix("matrix1")["outputs"][1]["pending"] is None
 
@@ -780,25 +781,155 @@ def filtered(host):
     return {o["id"]: o["filtered"] for o in host.matrix("matrix1")["outputs"] if o["filtered"]}
 
 
-def test_an_unchecked_source_is_kept_in_the_patch_and_routes_nothing_differently(host, ctx):
-    """Unchecking a Source for an output only says its panel leaves it out: routing is untouched,
-    and a crosspoint to it still lands. Checking it again takes it out of the Filter."""
-    assert check(host, "output1", 2, False) and check(host, "output1", 3, False) and check(host, "output2", 1, False)
-    assert filtered(host) == {"output1": [2, 3], "output2": [1]}
-    assert shown(host) == [1, 2, 3]
-    host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
-    cut(host, 1, 2)                                     # not refused
-    assert shown(host) == [2, 2, 3]
+def immediate(host):
+    assert host.apply_control_message("/lumensynth/matrix1/quantize", ["immediate"])
+
+
+def test_an_unchecked_source_is_kept_in_the_patch_and_what_is_live_stays(host, ctx):
+    """Unchecking a Source for an output cuts nothing: an output showing it goes on showing it.
+    The Filter is kept in the patch, and checking a Source again takes it out of it."""
+    assert check(host, "output1", 1, False) and check(host, "output1", 3, False) and check(host, "output2", 1, False)
+    assert filtered(host) == {"output1": [1, 3], "output2": [1]}
+    assert shown(host) == [1, 2, 3]                     # output 1 shows input 1, left off it since
     saved = host.patch()
-    assert next(i for i in saved["instances"] if i["id"] == "matrix1")["filter"] == {"output1": [2, 3], "output2": [1]}
+    assert next(i for i in saved["instances"] if i["id"] == "matrix1")["filter"] == {"output1": [1, 3], "output2": [1]}
     with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as again:
         again.load_patch(saved)
-        assert filtered(again) == {"output1": [2, 3], "output2": [1]}
+        assert filtered(again) == {"output1": [1, 3], "output2": [1]}
+        assert shown(again) == [1, 2, 3]                # and as the patch opens
     assert check(host, "output2", 1, True)
-    assert filtered(host) == {"output1": [2, 3]}
+    assert filtered(host) == {"output1": [1, 3]}
     assert host.apply_control_message("/lumensynth/matrix1/filter/clear", [])
     assert filtered(host) == {}
     assert "filter" not in next(i for i in host.patch()["instances"] if i["id"] == "matrix1")
+
+
+# --- The Matrix does its own filtering (#941): an output routes only what its Filter leaves in
+
+def test_an_output_refuses_a_source_its_filter_leaves_out(host):
+    """However it is picked (its number, or 0 to 1 as a knob sends), an output's left out Source is
+    refused and what it shows stays; another output still takes it, and nothing (0) always goes."""
+    immediate(host)
+    check(host, "output1", 2, False)
+    assert not host.apply_control_message("/lumensynth/matrix1/output1", [2])
+    assert not host.apply_control_message("/lumensynth/matrix1/output1/norm", [2 / 64])
+    assert not host.apply_control_message("/lumensynth/matrix1/output1", [2, "confirm"])
+    assert shown(host) == [1, 2, 3]
+    cut(host, 3, 2)
+    cut(host, 1, 3)
+    assert shown(host) == [3, 2, 2]
+    cut(host, 1, 0)
+    assert shown(host) == [0, 2, 2]
+    check(host, "output1", 2, True)
+    cut(host, 1, 2)
+    assert shown(host) == [2, 2, 2]
+
+
+def test_picking_again_the_left_out_source_an_output_still_shows_is_no_error(host):
+    """A left out Source an output still shows can be sent to it again (a pad pressed twice, a
+    controller that repeats itself); once something else is routed there, it can't come back."""
+    immediate(host)
+    check(host, "output1", 1, False)
+    cut(host, 1, 1)
+    assert shown(host)[0] == 1
+    cut(host, 1, 3)
+    assert shown(host)[0] == 3
+    assert not host.apply_control_message("/lumensynth/matrix1/output1", [1])
+
+
+def test_the_monitor_says_why_a_left_out_source_was_refused(host):
+    host.monitor.read()                                 # as its pane asking: watched
+    check(host, "output1", 2, False)
+    host.apply_control_message("/lumensynth/matrix1/output1", [2], source="OSC")
+    line = host.monitor.read()["entries"][0]
+    assert not line["ok"] and "Filter" in line["why"]
+
+
+@pytest.mark.parametrize("take", [False, True])
+def test_a_pick_left_out_while_it_waits_never_lands(host, take):
+    """A pick waiting for its bar, or held for Take, whose Source is left out meanwhile doesn't
+    land: what the output shows stays. The other outputs' picks land as they would."""
+    host.apply_control_message("/lumensynth/matrix1/quantize", ["next_bar"])
+    host.apply_control_message("/lumensynth/matrix1/use_take", [take])
+    shown(host, 0.5)
+    cut(host, 1, 2)
+    cut(host, 2, 3)
+    check(host, "output1", 2, False)
+    if take:
+        host.apply_control_message("/lumensynth/matrix1/take", [])
+    assert shown(host, 4.5) == [1, 3, 3]
+
+
+def test_a_salvo_passes_over_what_the_filter_leaves_out_but_a_safe_one_loads_whole(host):
+    """A Salvo routes the outputs that still offer what it holds; a Safe Salvo (the panic button)
+    routes all of it, with Use take on too."""
+    immediate(host)
+    for n in (1, 2, 3):
+        cut(host, n, 2)
+    assert shown(host) == [2, 2, 2]
+    for name in ("All two", "Safe: two"):
+        assert host.apply_control_message("/lumensynth/matrix1/salvo/save", [name])
+    for n in (1, 2, 3):
+        cut(host, n, 1)
+    assert shown(host) == [1, 1, 1]
+    check(host, "output1", 2, False)
+    assert host.apply_control_message("/lumensynth/matrix1/salvo/load", ["All two"])
+    assert shown(host) == [1, 2, 2]
+    assert host.apply_control_message("/lumensynth/matrix1/salvo/load", ["Safe: two"])
+    assert shown(host) == [2, 2, 2]
+    for n in (1, 2, 3):
+        cut(host, n, 1)
+    assert shown(host) == [1, 1, 1]
+    host.apply_control_message("/lumensynth/matrix1/use_take", [True])
+    assert host.apply_control_message("/lumensynth/matrix1/salvo/load", ["All two"])
+    held = {o["id"]: o["held"] for o in host.matrix("matrix1")["outputs"][:3]}
+    assert held == {"output1": None, "output2": 2, "output3": 2}
+    assert host.apply_control_message("/lumensynth/matrix1/salvo/load", ["Safe: two"])
+    host.apply_control_message("/lumensynth/matrix1/take", [])
+    assert shown(host) == [2, 2, 2]
+
+
+def test_a_preset_passes_over_what_the_filter_leaves_out(ctx, tmp_path):
+    with Host((4, 4), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES], folder=str(tmp_path)) as host:
+        host.load_patch(rig(params={"output1": 2, "output2": 2, "output3": 3}))
+        host.save_preset("matrix1", "Two")
+        immediate(host)
+        cut(host, 1, 1)
+        cut(host, 2, 1)
+        assert shown(host) == [1, 1, 3]
+        check(host, "output1", 2, False)
+        host.recall_preset("matrix1", "Two")
+        assert shown(host) == [1, 2, 3]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_filter_is_the_running_patchs_after_an_edit(host, monkeypatch, fails):
+    """After a live edit, one that failed too (its shader doesn't compile) and left the patch running
+    as it was, an output refuses what the running Matrix's Filter leaves out, not an older one's."""
+    immediate(host)
+    if fails:
+        with monkeypatch.context() as m:
+            def broken(*args):
+                raise RuntimeError("it doesn't compile")
+            m.setattr(type(host.graph), "warm_up", broken)
+            with pytest.raises(RuntimeError):
+                host.add_instance({"id": "flat9", "module": "flat"})
+    else:
+        host.add_instance({"id": "flat9", "module": "flat"})
+    check(host, "output1", 2, False)
+    host.graph.instances["matrix1"].values.set("output1", [2])
+    assert shown(host)[0] == 1
+    assert next(o for o in host.matrix("matrix1")["outputs"] if o["id"] == "output1")["refused"] == [2]
+
+
+def test_a_modulator_never_shows_what_the_filter_leaves_out(host):
+    """Modulating a crosspoint sweeps it over the inputs: over one left out, the output shows the
+    Source routed to it."""
+    inst = host.graph.instances["matrix1"]
+    check(host, "output1", 2, False)
+    now = {**inst.values.targets, "output1": 2.0}       # as an LFO at its top has it
+    assert routers.selected(inst, now)["output1"] == "input1"
+    assert routers.selected(inst, {**now, "output1": 3.0})["output1"] == "input3"
 
 
 def test_a_filter_message_for_an_input_or_output_it_lacks_is_refused(host):
@@ -808,9 +939,13 @@ def test_a_filter_message_for_an_input_or_output_it_lacks_is_refused(host):
     assert filtered(host) == {}
 
 
-def test_feedback_sends_each_outputs_unchecked_sources(host):
+def test_feedback_sends_what_each_output_offers(host):
+    """With no Filter an output offers every input in its place, the unwired spare too; with one,
+    its checked, wired inputs (#941). The inputs left out go out too, for layouts exported before."""
     check(host, "output3", 1, False)
     sent = dict(host.controls())
+    assert sent["/lumensynth/matrix1/output3/offered"] == [2, 3]
+    assert sent["/lumensynth/matrix1/output1/offered"] == [1, 2, 3, 4]
     assert sent["/lumensynth/matrix1/output3/filtered"] == [1]
     assert sent["/lumensynth/matrix1/output1/filtered"] == []
 

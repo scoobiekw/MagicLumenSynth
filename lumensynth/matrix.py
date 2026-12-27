@@ -45,15 +45,19 @@ page asks first (Route / Cancel), and an exported TouchOSC button needs a hold
 (touchosc_export.feedback_button). Recalls apply without asking, a Salvo's load or a Preset's
 recall: one was confirmed when it was made. Modulating a crosspoint (its depth) is not asked either.
 
-Its Filter (#640) says which Sources each output's own panel offers: kept in the patch with the
-Matrix ("filter": {output port: [the input numbers left unchecked]}), an output with none
-unchecked offering every input, as before. It routes nothing and refuses no crosspoint: a
-controller's single-destination panel (the TouchOSC layout's Source panel) lists only an output's
-checked Sources, packed from its first button, so 25 buttons serve a bigger Matrix and each slot
-tab offers its own set. The page's Matrix pane edits it (its Filter mode: a cell checks or unchecks
-instead of routing), over OSC /lumensynth/<matrix>/filter/<output> <input> <1 checked | 0>, and
-/lumensynth/<matrix>/filter/clear checks every one again; each output's unchecked inputs go out as
-feedback (/lumensynth/<matrix>/<output>/filtered <n> ...). A Filter set is a named copy of the
+Its Filter (#640) says which Sources each output offers: kept in the patch with the Matrix
+("filter": {output port: [the input numbers left unchecked]}), an output with none unchecked
+offering every input. The Matrix does the filtering, no panel does (#941): `offered` is each
+output's list, which goes out as feedback (/lumensynth/<matrix>/<output>/offered <n> ...) for a
+panel to draw as it comes, so 25 buttons serve a bigger Matrix and each slot tab offers its own
+set; and an output routes nothing it doesn't offer (`offers`), whatever asks: a message, a change
+landing at its point or on Take, a Salvo, a Preset (Values.refuses, graph.Instance.play), a
+modulator (`served`). It cuts nothing: an input already on an output when it is left out stays
+until another is routed there, and a patch opens as it was saved. A Safe Salvo (`is_safe`: the
+panic button) loads whole. The page's Matrix pane edits the Filter (its Filter mode: a cell checks
+or unchecks instead of routing), over OSC /lumensynth/<matrix>/filter/<output> <input> <1 checked |
+0>, and /lumensynth/<matrix>/filter/clear checks every one again; each output's unchecked inputs go
+out too (/lumensynth/<matrix>/<output>/filtered <n> ...), for layouts exported before /offered. A Filter set is a named copy of the
 whole Filter, kept beside the Salvos ("filter_sets": {name: {output port: [numbers]}}) and saved,
 loaded (replacing the Filter) and removed as they are (/lumensynth/<matrix>/filterset/save|load|
 remove <name>; feedback /lumensynth/<matrix>/filterset/loaded <name>, the one loaded last).
@@ -137,11 +141,47 @@ def filter_set_names(inst):
     return sorted(filter_sets(inst), key=str.casefold)
 
 
-def shown_inputs(inst, port, numbers):
-    """Of input `numbers` (in order), those output `port` of a Matrix instance offers: its checked
-    ones (filtered)."""
-    off = set(filtered(inst).get(port, ()))
-    return [n for n in numbers if n not in off]
+def _left_out(inst, port):
+    """The input numbers a Matrix instance's Filter leaves out of output `port`: filtered's for it
+    alone (asked every frame, and for each output as feedback is listed)."""
+    raw = inst.extra.get(FILTER)
+    return _numbers(raw.get(port)) if isinstance(raw, dict) else []
+
+
+def offered(inst, port):
+    """The input numbers output `port` of a Matrix instance offers, in order: with no Filter on it
+    every input, wired or not, so each keeps its place on a panel; with one, its checked, wired
+    ones."""
+    off = set(_left_out(inst, port))
+    return [p.number for p in inst.manifest.inputs if not off or (p.number not in off and p.id in inst.wires)]
+
+
+def offers(inst, port, n):
+    """Whether output `port` of a Matrix instance takes input number n now: any its Filter leaves
+    in, nothing (0), and the one it shows already, which stays though left out since."""
+    n = int(round(n))
+    return n < 1 or n == int(round(inst.values.targets.get(port, 0))) or n not in _left_out(inst, port)
+
+
+def served(inst, port, n):
+    """The input number output `port` of a Matrix instance shows when its crosspoint stands at n: n,
+    or over an input its Filter leaves out (a modulator sweeping there) the one routed to it."""
+    return n if offers(inst, port, n) else inst.values.targets[port]
+
+
+SAFE = re.compile(r"safe\b", re.IGNORECASE)
+
+
+def is_safe(name):
+    """Whether a Salvo is a Safe one (its name starts with the word Safe): the panic button, set
+    apart on a controller, held to load, and loaded whole whatever the Filter leaves out."""
+    return SAFE.match(name.strip()) is not None
+
+
+def safely_routed(inst, salvo, port, n):
+    """Whether input number n on output `port` of a Matrix instance is what `salvo` (its Salvo loaded
+    last, "": none) holds for it, and that a Safe one: it lands though the Filter leaves it out."""
+    return is_safe(salvo) and salvos(inst).get(salvo, {}).get(port) == int(round(n))
 
 
 def salvo_names(inst):
@@ -207,7 +247,8 @@ def grid(inst, instances, pending, held=None, groups=()):
                   "hidden", "live": the input number it shows now (0: none), "pending": the input
                   number waiting for the quantize point, or None, "held": the input number held for
                   Take, or None, "feedback": the numbers of the inputs that routed into it feed back
-                  into themselves (feedback), "filtered": the input numbers its Filter unchecks}],
+                  into themselves (feedback), "filtered": the input numbers its Filter unchecks,
+                  "refused": those of them it wouldn't take now (offers)}],
      "hidden_live": how many hidden outputs show an input, "use_take": whether it holds changes
      for Take, "salvos": its Salvos' names, "filter_sets": its Filter sets' names}
     `instances`: the patch's, {id: graph.Instance}, in patch order. `pending`: {output port: the
@@ -230,7 +271,8 @@ def grid(inst, instances, pending, held=None, groups=()):
                         "hidden": p.id in hide, "live": int(round(inst.values.targets[p.id])),
                         "pending": None if waiting is None else int(round(waiting)),
                         "held": None if kept is None else int(round(kept)),
-                        "feedback": loops.get(p.id, []), "filtered": off.get(p.id, [])})
+                        "feedback": loops.get(p.id, []), "filtered": off.get(p.id, []),
+                        "refused": [n for n in off.get(p.id, []) if not offers(inst, p.id, n)]})
     return {"inputs": inputs, "outputs": outputs,
             "hidden_live": sum(1 for o in outputs if o["hidden"] and o["live"]),
             "use_take": holds(inst), "salvos": salvo_names(inst), "filter_sets": filter_set_names(inst)}

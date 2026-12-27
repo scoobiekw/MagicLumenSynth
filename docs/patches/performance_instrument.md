@@ -339,11 +339,13 @@ the composition's level of the crossfader's picture (the logo stays over it).
   Matrix pane and the grid's cells become check boxes; untick, say, every generator in Cam 1's
   column and every camera in Deck 1's. In TouchOSC, Cam 1's tab now lists only what is left,
   packed from the first button, and Deck 1's its own list: so 25 buttons can serve more than 25
-  Sources (a Source wired past 25 that isn't a Re-entry joins the list). It only hides: every
-  Source still routes. Type a name and **Save filter set** to keep it in the patch; a button per
+  Sources (a Source wired past 25 that isn't a Re-entry joins the list). The Matrix refuses a
+  Source you unticked, wherever the pick comes from (the app, OSC, MIDI, a Salvo); one that is
+  already on that slot stays until you pick another, and a Safe Salvo always loads whole (#941).
+  Type a name and **Save filter set** to keep it in the patch; a button per
   Filter set appears on the Source panel, over the faders, and loads it (`/lumensynth/sources/filterset/load
-  <name>`); over OSC, `/lumensynth/sources/filter/output4 13 0` leaves Plasma off Deck 1's panel and
-  `.../filter/clear` shows everything again.
+  <name>`); over OSC, `/lumensynth/sources/filter/output4 13 0` leaves Plasma out of Deck 1 and
+  `.../filter/clear` offers everything again.
 
 ## With what's new
 
