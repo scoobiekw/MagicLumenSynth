@@ -151,7 +151,9 @@ class WindowApi:
                 if self._whole:
                     self._whole[self._panes[wid]] = False
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
-                self._drag.watch(wid, self._panes[wid])
+            opened = {str(w["id"]): self._panes[str(w["id"])] for w in new}
+        for wid, w in opened.items():
+            self._drag.watch(wid, w)                # not under the lock: it asks for the windows
         for _, w in gone:
             w.destroy()
 

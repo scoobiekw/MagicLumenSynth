@@ -292,6 +292,18 @@ def test_esc_a_click_and_another_window_over_this_one_move_nothing_here(followed
 
 @needs_browser
 @on_windows
+def test_a_finger_starts_no_drag_the_host_would_follow_by_the_mouse(followed):
+    press = """((kind) => { const b = document.querySelector('#tiles .tile[data-pane="clock"] .tile-bar'), r = b.getBoundingClientRect();
+      const send = (type, d) => b.dispatchEvent(new PointerEvent(type, {pointerId: 1, pointerType: kind, button: 0, buttons: 1,
+        bubbles: true, clientX: r.left + 20 + d, clientY: r.top + 6 + d}));
+      document.getElementById('tiles').setPointerCapture = () => {};
+      send('pointerdown', 0); send('pointermove', 30); send('pointerup', 30); return heard.splice(0).length; })(%r)"""
+    assert followed.evaluate(press % "touch") == 0
+    assert followed.evaluate(press % "pen") > 0
+
+
+@needs_browser
+@on_windows
 def test_a_window_dragged_over_this_one_shows_where_it_docks_and_docks(app):
     fresh(app)
     assert app.edit_layout({"op": "window", "pane": "clock", "window": None})["ok"]

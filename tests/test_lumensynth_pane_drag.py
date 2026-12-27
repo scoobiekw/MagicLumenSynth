@@ -8,6 +8,7 @@ import sys
 import textwrap
 import threading
 import time
+import types
 
 import pytest
 
@@ -127,6 +128,26 @@ def test_outside_every_window_the_one_a_pane_would_get_is_outlined_until_it_open
     follow.over("main", "clock", 600, 400, "Clock")
     bounds = follow.let_go("main", "clock", 600, 400)["bounds"]
     assert follow._outline.shown == (pane_drag.outline_frame(bounds, 1.5), "Clock")     # still there: the window opens in it
+
+
+def test_a_drag_whose_page_goes_away_leaves_nothing_on_the_screen(drag, monkeypatch):
+    monkeypatch.setattr(pane_drag, "MINDS", 0.02)
+    follow, windows, mouse = drag
+    follow.over("window3", "clock", 600, 400, "Clock")                   # and then its window closes: not a word more
+    time.sleep(0.2)
+    assert follow._outline.shown                                         # held still: the drag goes on
+    mouse["held"] = False
+    end = time.monotonic() + 5
+    while follow._outline.shown and time.monotonic() < end:
+        time.sleep(0.01)
+    assert follow._outline.shown is None
+    mouse["held"] = True
+    put(mouse, windows["window2"], 30, 40)
+    follow.over("window3", "clock", 600, 400, "Clock")                   # the same, marked in another window
+    mouse["held"] = False
+    while windows["window2"].told[-1] != "over(null, 0, 0)" and time.monotonic() < end:
+        time.sleep(0.01)
+    assert windows["window2"].told[-1] == "over(null, 0, 0)"
 
 
 def test_what_the_page_asks_never_raises_into_it(monkeypatch):
@@ -319,3 +340,29 @@ def test_the_real_outline_is_where_it_should_be_and_takes_neither_mouse_nor_focu
     assert after != outline and (after != main or before == main), said      # (someone at the PC may change windows meanwhile)
     assert said["drawn"]["edge"] == [0x7f, 0xb4, 0xff] and said["drawn"]["inside"] == [0x16, 0x29, 0x3f], said
     assert said["drawn"]["letters"] > 200, said                             # its name, in white
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only there is a pane window's move followed")
+def test_a_window_that_opens_where_it_was_outlined_never_waits_for_itself(monkeypatch):
+    class Shown(list):                          # pywebview's event, of a window that shows as it is made
+        def __iadd__(self, fn):
+            self.append(fn)
+            return self
+
+        def is_set(self):
+            return True
+
+    class Asks(FakeOutline):                    # the real one hides on the UI thread of a window it asks for
+        def __init__(self, owner):
+            self.hide = lambda: owner() and hidden.append(True)
+
+    form = types.SimpleNamespace(ResizeBegin=Shown(), ResizeEnd=Shown())
+    made = types.SimpleNamespace(native=form, events=types.SimpleNamespace(shown=Shown(), closed=Shown()))
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(create_window=lambda *a, **k: made))
+    monkeypatch.setattr(pane_drag, "Outline", Asks)
+    hidden, api = [], window.WindowApi("http://127.0.0.1:1")
+    opening = threading.Thread(target=api.sync_windows, args=([{"id": "window2"}],), daemon=True)
+    opening.start()
+    opening.join(5)
+    assert not opening.is_alive() and hidden and not api._lock.locked()
+    assert len(form.ResizeBegin) == 1           # and it is followed

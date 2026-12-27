@@ -158,7 +158,8 @@ const tiles = (() => {
     places.set(box, {id, members});
     bar.draggable = !follows;
     bar.onpointerdown = e => {
-      if (!follows || e.button || e.target.closest("button:not(.tab), select, input, a")) return;
+      // not a finger: the host goes by the mouse, which is somewhere else
+      if (!follows || e.button || e.pointerType === "touch" || e.target.closest("button:not(.tab), select, input, a")) return;
       const tab = e.target.closest(".tab");
       pull(e, tab ? tab.dataset.pane : id, box);
     };

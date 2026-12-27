@@ -4,9 +4,8 @@ page/tiles.js).
 A pane is dragged by its bar in the page, and a pane window by its title bar in the system. Either way
 the window under the mouse shows where it would go, as a drag inside one window does, and letting go
 puts it there; a pane let go outside every window gets one of its own, outlined there meanwhile
-(Outline). Only the host can see which
-window is under the mouse, so it reads the mouse (read_pointer) and tells that window's page
-(`paneDrag` in tiles.js) what is over it and where.
+(Outline). Only the host can see which window is under the mouse, so it reads the mouse
+(read_pointer) and tells that window's page (`paneDrag` in tiles.js) what is over it and where.
 
 Windows only, but for drop_frame and read_pointer: elsewhere the page drags as a browser does, and asks
 only whether a pane was let go outside (WindowApi.drop_bounds)."""
@@ -21,6 +20,7 @@ from ctypes import wintypes
 DROP_MIN = (480, 320)                   # the smallest window a pane dragged out gets
 DROP_GRAB = (40, 12)                    # where the pointer is in it, from its top left
 LOOKS = 1 / 30                          # seconds between two looks at the mouse while a window is dragged
+MINDS = 1                               # seconds between two looks at whether a pane is still being dragged
 OUTLINE_STAYS = 3                       # seconds an outline waits at most for the window that opens in it
 OURS = "ours"                           # read_pointer's "over": a window of the app's no pane goes in
 
@@ -275,6 +275,7 @@ class PaneDrag:
         self._windows, self._others = windows, others
         self._outline = Outline(lambda: next(iter(windows().values()), None))
         self._marked = None             # the window whose page shows where the drag would go
+        self._minding = None            # an Event that ends _mind, while a pane is dragged
         self._lock = threading.Lock()   # one look at a time: a drag's last word is the last one said
 
     def _look(self, skip=None):
@@ -303,6 +304,28 @@ class PaneDrag:
         if wid is not None:
             self._tell(wid, "over", what, *client)
 
+    def _mind(self, ended):
+        """What a pane's drag shows goes when no button is held any more, should its page never say it
+        is over: a patch opened meanwhile can close the window it was dragged from."""
+        up = 0
+        while not ended.wait(MINDS):
+            with self._lock:
+                try:
+                    found = read_pointer([])
+                except Exception:
+                    found = None
+                up = 0 if found and found["held"] else up + 1
+                if up == 2 and not ended.is_set():      # twice: its page may be about to say so
+                    self._minding = None
+                    self._mark(None)
+                    self._outline.hide()
+                    return
+
+    def _minded(self):
+        if self._minding is not None:
+            self._minding.set()
+            self._minding = None
+
     # -- a pane, by its bar: the page it is dragged from follows the mouse and asks
 
     def over(self, wid, pane, width=0, height=0, name=""):
@@ -312,9 +335,13 @@ class PaneDrag:
         the drag is over."""
         with self._lock:
             if pane is None:
+                self._minded()
                 self._mark(None)
                 self._outline.hide()
                 return None
+            if self._minding is None:
+                self._minding = threading.Event()
+                threading.Thread(target=self._mind, args=(self._minding,), daemon=True, name=f"drag {pane}").start()
             found, over = self._look()
             self._mark(over if over != wid else None, {"pane": pane}, found and found["client"])
             bounds = new_window({**found, "held": False}, width, height) if found and width else None
@@ -329,6 +356,7 @@ class PaneDrag:
         [x, y, width, height]} outside every window of the app's, {} otherwise: over another window (told,
         so it is there now) or one that takes none; None where the mouse can't be read."""
         with self._lock:
+            self._minded()
             found, over = self._look()
             self._mark(None)
             if found is None or found["over"] is not None or not width:
