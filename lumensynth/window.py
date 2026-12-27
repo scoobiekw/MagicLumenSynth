@@ -7,8 +7,8 @@ webview.start must run on the main thread (macOS); the app's frames run on their
 
 Panes can move into other windows (the pane layout, layout.py): the page in the main window asks
 WindowApi.sync_windows to open and close them as the layout has them; each shows the page with
-?window=<id>. Closing one sends its panes back to the main window. A pane dragged out of every
-window gets one where it was let go: the page asks WindowApi.drop_bounds where that is.
+?window=<id>. Closing one sends its panes back to the main window. Panes and pane windows are
+dragged between them, and out of them, by pane_drag.py.
 
 --self-test opens the window (and the pane windows its patch's layout has), waits for the page
 to start, the host to draw (its frame count, as the page reads it, moving on) and its Viewer
@@ -21,7 +21,6 @@ Adapted from Magic Moire Studio's app_window.py (copied, not imported).
 import faulthandler
 import functools
 import json
-import math
 import os
 import re
 import sys
@@ -31,6 +30,7 @@ import urllib.parse
 
 from . import layout
 from . import logfile
+from . import pane_drag
 
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
@@ -44,8 +44,6 @@ MEDIA_FILE_TYPES = ("Media (*.mov;*.avi;*.mp4;*.mkv;*.webm;*.mxf;*.m4v;*.wav;*.f
 SHADER_FILE_TYPES = ("Shaders (*.fs;*.json;*.milk;*.milk2)", "All files (*.*)")
 PLUGIN_FILE_TYPES = ("FFGL plugins (*.dll;*.bundle)", "All files (*.*)")
 NO_WINDOW_ENV = "LUMENSYNTH_NO_WINDOW"
-DROP_MIN = (480, 320)                   # the smallest window a pane dragged out gets
-DROP_GRAB = (40, 12)                    # where the pointer is in it, from its top left
 PATCHED = "_lumensynth_context_menus"
 
 
@@ -91,99 +89,6 @@ def _state(window):
     return str(getattr(getattr(window, "native", None), "WindowState", ""))
 
 
-def inside(point, frames):
-    """Whether a point (x, y) is in one of the frames [left, top, right, bottom]."""
-    x, y = point
-    return any(left <= x < right and top <= y < bottom for left, top, right, bottom in frames)
-
-
-def drop_frame(point, size, area):
-    """[x, y, width, height] of the window a pane let go at point gets: the pointer near its top
-    left, about `size` (the pane's, at least DROP_MIN), wholly inside `area` (a screen's working
-    area, [left, top, right, bottom])."""
-    left, top = math.ceil(area[0]), math.ceil(area[1])
-    right, bottom = math.floor(area[2]), math.floor(area[3])
-    width = int(min(max(size[0], DROP_MIN[0]), right - left))
-    height = int(min(max(size[1], DROP_MIN[1]), bottom - top))
-    x = int(min(max(point[0] - DROP_GRAB[0], left), right - width))
-    y = int(min(max(point[1] - DROP_GRAB[1], top), bottom - height))
-    return [x, y, width, height]
-
-
-def read_pointer(windows):
-    """The mouse, for a pane let go: {"at": (x, y), "held": a button is down, "area": its screen's
-    working area [left, top, right, bottom], "frames": the app's windows' (`windows`: pywebview's),
-    "scale": these units to one of pywebview's}, y down. None where it can't be read."""
-    if sys.platform == "win32":
-        return _read_pointer_windows(windows)
-    if sys.platform == "darwin":
-        return _read_pointer_mac()
-    return None
-
-
-def _read_pointer_windows(windows):
-    import ctypes
-    from ctypes import wintypes
-
-    class MonitorInfo(ctypes.Structure):
-        _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT),
-                    ("flags", wintypes.DWORD)]
-
-    user32 = ctypes.WinDLL("user32")        # one of its own: its argument types are set here alone
-    user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
-    user32.MonitorFromPoint.restype = wintypes.HMONITOR
-    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MonitorInfo)]
-    user32.WindowFromPoint.argtypes = [wintypes.POINT]
-    user32.WindowFromPoint.restype = wintypes.HWND
-    user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
-    user32.GetAncestor.restype = wintypes.HWND
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-    user32.GetDpiForWindow.argtypes = [wintypes.HWND]
-
-    point, info = wintypes.POINT(), MonitorInfo(size=ctypes.sizeof(MonitorInfo))
-    if not user32.GetCursorPos(ctypes.byref(point)):
-        return None
-    if not user32.GetMonitorInfoW(user32.MonitorFromPoint(point, 2), ctypes.byref(info)):   # 2: the nearest
-        return None
-    held = any(user32.GetAsyncKeyState(button) & 0x8000 for button in (1, 2))   # either: they can be swapped
-    frames, scale = [], None
-    for w in windows:
-        hwnd = w.native.Handle.ToInt64()
-        rect = wintypes.RECT()
-        if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-            frames.append([rect.left, rect.top, rect.right, rect.bottom])
-        scale = scale or user32.GetDpiForWindow(hwnd) / 96      # the first is the main window
-    # a window of the app's that pywebview didn't make (a Full Screen output) is under the mouse
-    under, owner = user32.GetAncestor(user32.WindowFromPoint(point), 2), wintypes.DWORD()    # 2: GA_ROOT
-    if under:
-        user32.GetWindowThreadProcessId(under, ctypes.byref(owner))
-    if owner.value == os.getpid():
-        frames.append([point.x, point.y, point.x + 1, point.y + 1])
-    work = info.work
-    return {"at": (point.x, point.y), "held": held, "frames": frames, "scale": scale or 1,
-            "area": [work.left, work.top, work.right, work.bottom]}
-
-
-def _read_pointer_mac():
-    import AppKit
-
-    # pywebview places a window from the top left of the main screen, y down (Cocoa's y goes up)
-    main = AppKit.NSScreen.mainScreen().frame()
-    left, top = main.origin.x, main.origin.y + main.size.height
-
-    def box(r):
-        x, y = r.origin.x - left, top - (r.origin.y + r.size.height)
-        return [x, y, x + r.size.width, y + r.size.height]
-
-    mouse = AppKit.NSEvent.mouseLocation()
-    screen = next((s for s in AppKit.NSScreen.screens()
-                   if AppKit.NSMouseInRect(mouse, s.frame(), False)), AppKit.NSScreen.mainScreen())
-    return {"at": (mouse.x - left, top - mouse.y), "held": bool(AppKit.NSEvent.pressedMouseButtons()),
-            "frames": [box(w.frame()) for w in AppKit.NSApp.windows() if w.isVisible()], "scale": 1,
-            "area": box(screen.visibleFrame())}
-
-
 class PageApi:
     """What a page of the web controller's in a window of the app's can ask of it: Fullscreen (F11, Esc)
     and nothing else, so a window that covers the main one has a way out."""
@@ -220,6 +125,7 @@ class WindowApi:
         self._whole = {}                # each window that is fullscreen by fullscreen() -> whether it was maximised before
         self._closed, self._stopped = closed, stopped
         self._lock = threading.Lock()
+        self._drag = pane_drag.PaneDrag(self._pane_takers, self._other_windows)
 
     def sync_windows(self, windows):
         """The pane layout's windows other than the main one ([{"id", "bounds"?}]): open those
@@ -245,6 +151,7 @@ class WindowApi:
                 if self._whole:
                     self._whole[self._panes[wid]] = False
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
+                self._drag.watch(wid, self._panes[wid])
         for _, w in gone:
             w.destroy()
 
@@ -260,6 +167,15 @@ class WindowApi:
         """{window id: pywebview window} of the pane windows open now."""
         with self._lock:
             return dict(self._panes)
+
+    def _pane_takers(self):
+        """{window id: pywebview window} of the windows a pane can go in, the main one first."""
+        return {**({"main": self._window} if self._window is not None else {}), **self._pane_windows()}
+
+    def _other_windows(self):
+        """The app's pywebview windows that take no pane."""
+        with self._lock:
+            return [w for w in (*(w for w, _ in self._pages.values()), self._full) if w is not None]
 
     def _window_of(self, wid):
         if wid in (None, "main"):
@@ -315,24 +231,32 @@ class WindowApi:
         w = self._pane_windows().get(str(wid))
         return None if w is None else [w.x, w.y, w.width, w.height]
 
+    def pane_drags(self):
+        """Whether the page follows a pane's drag itself, asking pane_over and pane_let_go: only there
+        does the host see the window under the mouse. Else it drags as a browser does (drop_bounds)."""
+        return sys.platform == "win32"
+
+    def pane_over(self, wid, pane):
+        """A pane of window wid's is being dragged (None: no longer): pane_drag.PaneDrag.over."""
+        return self._dragged(self._drag.over, wid, pane)
+
+    def pane_let_go(self, wid, pane, width, height):
+        """A pane width x height of window wid's was let go: pane_drag.PaneDrag.let_go."""
+        return self._dragged(self._drag.let_go, wid, pane, width, height)
+
     def drop_bounds(self, width, height):
         """Where a pane (or tab) width x height, whose drag ended with no pane taking it, gets a
         window of its own: [x, y, width, height] as sync_windows opens one, when it was let go
         outside every window of the app's. None over one of them, while a button is still held
         (Esc cancelled the drag), or where the mouse can't be read."""
+        return self._dragged(lambda: pane_drag.new_window(
+            pane_drag.read_pointer([*self._pane_takers().values(), *self._other_windows()]), width, height))
+
+    def _dragged(self, ask, *args):
         try:
-            size = float(width), float(height)
-            if not all(map(math.isfinite, size)):
-                return None
-            with self._lock:
-                every = [self._window, *self._panes.values(), *(w for w, _ in self._pages.values()), self._full]
-            found = read_pointer([w for w in every if w is not None])
-            if found is None or found["held"] or inside(found["at"], found["frames"]):
-                return None
-            scale = found["scale"]
-            return drop_frame([v / scale for v in found["at"]], size, [v / scale for v in found["area"]])
+            return ask(*args)
         except Exception as e:                      # never into the page: the pane stays where it is
-            print(f"Can't tell where the pane was dropped: {e}", flush=True)
+            print(f"Can't follow a pane's drag: {e}", flush=True)
             return None
 
     def screens(self):

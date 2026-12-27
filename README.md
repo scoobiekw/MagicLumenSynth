@@ -129,7 +129,8 @@ readback, so a lower rate leaves more of it to the show.
 workspaces in their preferences, MagicLumenSynth keeps the layout with the patch: the panes in the
 main window and in other windows (and which screen each is on), tab groups and hidden panes.
 Drag a pane or a tab out of the window to give it a window of its own where you let go (or use
-**View > Panes** or **Window > New window**).
+**View > Panes** or **Window > New window**). Drag that window by its title bar back over another one to
+dock it there; hold **Ctrl** to keep it a window.
 Saving a patch saves its layout, opening a patch restores it, and opening someone else's patch
 brings their layout; **View > Reset layout** goes back to the default. There are no layouts kept
 apart from patches (docs/adr/0008).

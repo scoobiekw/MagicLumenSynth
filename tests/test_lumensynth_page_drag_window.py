@@ -1,7 +1,7 @@
-"""A pane dragged out of its window gets one of its own where it was let go, in place of the window
-picker its bar had. The page, in a headless Edge or Chrome, is given real DragEvents (never the
-mouse); the host's side of "outside every window" is in test_lumensynth_window.py. Skips without
-Edge or Chrome."""
+"""A pane dragged out of its window gets one of its own where it was let go, and a pane window dragged
+onto another docks there. The page, in a headless Edge or Chrome, is given its own mouse (in the app,
+where it follows a drag itself) and real DragEvents (elsewhere), never the computer's; the host's side
+is in test_lumensynth_pane_drag.py. Skips without Edge or Chrome."""
 import os
 import socket
 import sys
@@ -189,4 +189,119 @@ def test_a_main_window_with_no_panes_left_takes_one_dropped_anywhere_in_it(app):
           return [taken, asked.splice(0)];
         })()""") == [True, [{"op": "window", "pane": "clock", "window": "main"}]]
         wait_for(page, on_screen("clock"))
-        assert page.evaluate("document.getElementById('tiles').ondrop === null")     # its panes take them now
+        
+
+# --- in the app on Windows the page follows the mouse itself (tiles.js pull), and the host says what is under it
+
+APP = """window.under = 'main'; window.answer = {window: 'main'}; window.heard = [];
+  window.pywebview = {api: {sync_windows: () => {}, pane_drags: async () => true,
+    pane_over: async (wid, pane) => { heard.push(pane); return pane && {window: under}; },
+    pane_let_go: async (wid, pane, w, h) => { heard.push(['let go', wid, pane, w > 100, h > 30]); return answer; }}};"""
+BAR = """(p => { const t = document.querySelector(`#tiles .tile[data-pane="${p}"]`);
+  const b = (t.querySelector(`.tab[data-pane="${p}"]`) || t.querySelector('.tile-bar')).getBoundingClientRect(),
+        r = t.getBoundingClientRect();
+  return {bar: [b.left + 20, b.top + 6], middle: [r.left + r.width / 2, r.top + r.height / 2],
+          left: [r.left + 12, r.top + r.height / 2]}; })(%r)"""
+MARK = "(m => m && [m.textContent, m.closest('.tile') ? m.closest('.tile').dataset.pane : 'all'])(document.querySelector('.drop span'))"
+
+
+class Mouse:
+    """The page's own mouse, pressed on a pane's bar and moved in steps."""
+
+    def __init__(self, page, at):
+        self.page, self.at = page, at
+        self.send("mouseMoved")
+        self.send("mousePressed", button="left", clickCount=1)
+
+    def send(self, kind, **more):
+        self.page.call("Input.dispatchMouseEvent", type=kind, x=self.at[0], y=self.at[1], **more)
+
+    def to(self, at, steps=6):
+        (x, y), (u, v) = self.at, at
+        for k in range(1, steps + 1):
+            self.at = (x + (u - x) * k / steps, y + (v - y) * k / steps)
+            self.send("mouseMoved", button="left", buttons=1)
+        self.page.evaluate("new Promise(r => setTimeout(r, 60))")
+
+    def up(self):
+        self.send("mouseReleased", button="left", clickCount=1)
+        self.page.evaluate("new Promise(r => setTimeout(r, 60))")
+
+
+@pytest.fixture
+def followed(app):
+    fresh(app)
+    with page_probe.Browser(app.url, size=(1400, 900), gpu=False) as page:
+        wait_for(page, f"typeof CFG !== 'undefined' && !!CFG && {on_screen('clock')}")
+        page.evaluate(SPY + APP)
+        wait_for(page, "!document.querySelector('#tiles [draggable=true]')")         # its own drag, not the browser's
+        yield page
+
+
+@needs_browser
+@on_windows
+def test_a_pane_the_page_follows_shows_where_it_goes_and_goes_there(followed):
+    clock, graph = followed.evaluate(BAR % "clock"), followed.evaluate(BAR % "graph")
+    mouse = Mouse(followed, clock["bar"])
+    mouse.to(graph["middle"])
+    assert followed.evaluate(MARK) == ["Add as a tab", "graph"]
+    assert followed.evaluate("getComputedStyle(document.querySelector('#graph') || document.body).cursor") == "grabbing"
+    mouse.to(graph["left"])
+    assert followed.evaluate(MARK) == ["Split left", "graph"] and followed.evaluate("asked.length") == 0
+    mouse.up()
+    assert followed.evaluate("asked.splice(0)") == [{"op": "move", "pane": "clock", "to": "graph", "side": "left"}]
+    assert followed.evaluate(MARK) is None and not followed.evaluate("document.documentElement.matches('.pulling')")
+
+
+@needs_browser
+@on_windows
+def test_a_pane_followed_outside_the_window_opens_one_where_the_host_says(followed):
+    mouse = Mouse(followed, followed.evaluate(BAR % "clock")["bar"])
+    followed.evaluate("under = null; answer = {bounds: [-1800, 50, 600, 400]}")
+    mouse.to((1500, 450))                                                # right of the page: its moves still come
+    assert followed.evaluate("heard.length") > 0 and followed.evaluate(MARK) is None
+    mouse.up()
+    assert followed.evaluate("heard.at(-1)") == ["let go", "main", "clock", True, True]
+    assert followed.evaluate("asked.splice(0)") == [{"op": "window", "pane": "clock", "window": None,
+                                                    "bounds": [-1800, 50, 600, 400]}]
+
+
+@needs_browser
+@on_windows
+def test_esc_a_click_and_another_window_over_this_one_move_nothing_here(followed):
+    clock, graph = followed.evaluate(BAR % "clock"), followed.evaluate(BAR % "graph")
+    mouse = Mouse(followed, clock["bar"])                                # a click: no drag
+    mouse.up()
+    assert followed.evaluate("[heard.length, asked.length]") == [0, 0]
+    mouse = Mouse(followed, clock["bar"])
+    mouse.to(graph["middle"])
+    followed.evaluate("window.left = 0; pywebview.api.leave_fullscreen = () => { left += 1; }")
+    followed.call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape", windowsVirtualKeyCode=27)
+    assert followed.evaluate(MARK) is None and followed.evaluate("heard.at(-1)") is None
+    assert followed.evaluate("left") == 0                                # Esc only cancelled the drag
+    mouse.up()
+    mouse = Mouse(followed, clock["bar"])
+    followed.evaluate("under = 'window2'; answer = {}")                  # a window on top of the graph took it
+    mouse.to(graph["middle"])
+    assert followed.evaluate(MARK) is None
+    mouse.up()
+    assert followed.evaluate("asked.splice(0)") == []
+
+
+@needs_browser
+@on_windows
+def test_a_window_dragged_over_this_one_shows_where_it_docks_and_docks(app):
+    fresh(app)
+    assert app.edit_layout({"op": "window", "pane": "clock", "window": None})["ok"]
+    with page_probe.Browser(app.url, size=(1400, 900), gpu=False) as page:
+        wait_for(page, f"typeof CFG !== 'undefined' && !!CFG && {on_screen('graph')} && !{on_screen('clock')}")
+        page.evaluate(SPY)
+        x, y = page.evaluate(BAR % "graph")["left"]
+        assert page.evaluate(f"paneDrag.over({{window: 'window2'}}, {x}, {y})") is True      # as the host says it
+        assert page.evaluate(MARK) == ["Split left (hold Ctrl to keep it a window)", "graph"]
+        assert page.evaluate("paneDrag.over(null, 0, 0)") is False and page.evaluate(MARK) is None
+        assert page.evaluate("paneDrag.over({window: 'main'}, %s, %s)" % (x, y)) is False
+        assert page.evaluate(f"paneDrag.drop({{window: 'window2'}}, {x}, {y})") is True
+        assert page.evaluate("asked.splice(0)") == [{"op": "dock", "window": "window2", "to": "graph", "side": "left"}]
+        wait_for(page, on_screen("clock"))
+        assert [w["id"] for w in app.state()["layout"]["windows"]] == ["main"]

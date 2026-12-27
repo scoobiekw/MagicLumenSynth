@@ -5,6 +5,7 @@ windows, saved in the patch.
 Through the headless Host: layout() is the patch's layout (a default one for a patch without
 one), edit_layout() rearranges it as the page asks, and patch() saves it, so a patch reopens with
 the panes where they were left."""
+import json
 import os
 import sys
 
@@ -575,3 +576,51 @@ def test_a_pane_dropped_on_a_pane_in_another_window_tabs_or_splits_there(ctx):
         found = host.layout()
     assert windows(found)["window2"] == ["viewer:viewer1", "clock", "groups"]
     assert not {"clock", "groups"} & set(windows(found)["main"])
+
+
+# --- A pane window dragged onto another window by its title bar: its panes dock there
+
+def two_panes_in_a_window():
+    panes = layout.panes_for(["view_a", "view_b"])
+    out = layout.apply(layout.default(panes), {"op": "window", "pane": "clock", "window": None}, panes)
+    return layout.apply(out, {"op": "move", "pane": "viewer:view_b", "to": "clock", "side": "bottom"}, panes), panes
+
+
+def test_a_window_docks_beside_a_pane_with_its_panes_arranged_as_they_were():
+    out, panes = two_panes_in_a_window()
+    out = layout.apply(out, {"op": "dock", "window": "window2", "to": "graph", "side": "left"}, panes)
+    assert [w["id"] for w in out["windows"]] == ["main"]
+    root = out["windows"][0]["root"]
+    row = layout._at(root, layout._find(root, "clock")[:-2])
+    column = row["children"][layout._find(root, "clock")[-2]]
+    assert column["split"] == "column" and layout._panes(column) == ["clock", "viewer:view_b"]
+    assert layout._find(root, "graph")[-1] == layout._find(root, "clock")[-2] + 1       # just right of it
+    assert sorted(layout.windows(out)["main"]) == sorted(layout.windows(layout.default(panes))["main"])
+
+
+def test_a_window_docked_on_a_panes_middle_joins_its_tabs():
+    out, panes = two_panes_in_a_window()
+    out = layout.apply(out, {"op": "dock", "window": "window2", "to": "graph", "side": "center"}, panes)
+    root = out["windows"][0]["root"]
+    assert layout._at(root, layout._find(root, "graph")) == {"tabs": ["graph", "clock", "viewer:view_b"], "active": "clock"}
+
+
+def test_a_window_docks_in_a_main_window_with_no_panes_and_its_hidden_panes_follow():
+    out, panes = two_panes_in_a_window()
+    out = layout.apply(out, {"op": "hide", "pane": "viewer:view_b"}, panes)
+    for pane in layout.windows(out)["main"]:
+        out = layout.apply(out, {"op": "hide", "pane": pane}, panes)
+    out = layout.apply(out, {"op": "dock", "window": "window2", "to": None, "side": "center"}, panes)
+    assert layout.windows(out) == {"main": ["clock"]}
+    assert {h["window"] for h in out["hidden"]} == {"main"}
+
+
+@pytest.mark.parametrize("op", [{"window": "main", "to": "graph", "side": "left"}, {"window": "window9", "to": "graph", "side": "left"},
+                                {"window": "window2", "to": "clock", "side": "left"}, {"window": "window2", "to": "nothing", "side": "left"},
+                                {"window": "window2", "to": None, "side": "center"}, {"window": "window2", "to": "graph", "side": "above"}])
+def test_a_window_that_cant_dock_there_stays_as_it_was(op):
+    out, panes = two_panes_in_a_window()
+    before = json.dumps(out)
+    with pytest.raises(layout.LayoutError):
+        layout.apply(out, {"op": "dock", **op}, panes)
+    assert json.dumps(out) == before
