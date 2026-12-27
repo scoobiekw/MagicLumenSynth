@@ -275,6 +275,17 @@ def test_the_real_outline_is_where_it_should_be_and_takes_neither_mouse_nor_focu
         import webview
         from lumensynth import pane_drag
         main = webview.create_window("main", html="main", x=-9000, y=-9000, width=300, height=200, focus=False)
+        def drawn(form):                                # its edge, its middle's lightest, and a corner of the inside
+            from System import Action
+            from System.Drawing import Bitmap, Rectangle
+            size, got = (form.Width, form.Height), {}
+            def look():
+                picture = Bitmap(*size)
+                form.DrawToBitmap(picture, Rectangle(0, 0, *size))
+                rgb = lambda x, y: [picture.GetPixel(x, y).R, picture.GetPixel(x, y).G, picture.GetPixel(x, y).B]
+                got.update(edge=rgb(1, 1), inside=rgb(12, 12), letters=max(rgb(x, y)[0] for x in range(200, 300) for y in range(150, 190)))
+            form.Invoke(Action(look))
+            return got
         def go():
             try:
                 main.events.loaded.wait(30)
@@ -287,8 +298,7 @@ def test_the_real_outline_is_where_it_should_be_and_takes_neither_mouse_nor_focu
                 hwnd = outline._form.Handle.ToInt64()
                 user32.GetWindowRect(hwnd, ctypes.byref(rect))
                 said = {"frame": [rect.left, rect.top, rect.right, rect.bottom], "shown": user32.IsWindowVisible(hwnd),
-                        "style": user32.GetWindowLongW(hwnd, -20), "name": outline._label.Text,
-                        "label": [outline._label.Width, outline._label.Height],
+                        "style": user32.GetWindowLongW(hwnd, -20), "drawn": drawn(outline._form),
                         "at": pane_drag._topmost_at(user32, wintypes.POINT(-7800, -7800), None) == hwnd,
                         "focus": [front, user32.GetForegroundWindow(), hwnd, main.native.Handle.ToInt64()]}
                 outline.hide_after(0.1); time.sleep(0.5)
@@ -307,4 +317,5 @@ def test_the_real_outline_is_where_it_should_be_and_takes_neither_mouse_nor_focu
     assert said["style"] & 0x080000A0 == 0x080000A0 and not said["at"], said     # the mouse goes through
     before, after, outline, main = said["focus"]
     assert after != outline and (after != main or before == main), said      # (someone at the PC may change windows meanwhile)
-    assert said["name"] == "Clock" and said["label"] == [492, 332], said
+    assert said["drawn"]["edge"] == [0x7f, 0xb4, 0xff] and said["drawn"]["inside"] == [0x16, 0x29, 0x3f], said
+    assert said["drawn"]["letters"] > 200, said                             # its name, in white

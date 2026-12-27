@@ -187,7 +187,8 @@ class Outline:
         """owner(): a pywebview window, whose UI thread this lives on, or None."""
         self._owner = owner
         self._want = None               # ([x, y, width, height], name) in screen pixels, or None: hidden
-        self._form = self._label = self._timer = None
+        self._drawn = None              # (width, height, name) as last drawn
+        self._form = self._timer = None
 
     def show(self, frame, name):
         self._cancel()
@@ -226,35 +227,43 @@ class Outline:
             (x, y, width, height), name = self._want
             if self._form is None:
                 self._make()
-            if self._label.Text != name:
-                self._label.Text = name
+            changed, self._drawn = self._drawn != (width, height, name), (width, height, name)
             # topmost (-1), shown (0x40) without the focus (0x10): losing it would end the drag
             _user32().SetWindowPos(self._form.Handle.ToInt64(), -1, x, y, width, height, 0x50)
+            if changed:
+                self._form.Invalidate()
         except Exception as e:          # an outline is never worth a drag
             print(f"Can't outline where a pane would go: {e}", flush=True)
 
     def _make(self):
+        from System.Drawing import Color  # noqa: PLC0415
         from System.Drawing import ColorTranslator  # noqa: PLC0415
-        from System.Drawing import ContentAlignment  # noqa: PLC0415
         from System.Drawing import Font  # noqa: PLC0415
-        from System.Windows.Forms import DockStyle  # noqa: PLC0415
+        from System.Drawing import Rectangle  # noqa: PLC0415
+        from System.Drawing import RectangleF  # noqa: PLC0415
+        from System.Drawing import SolidBrush  # noqa: PLC0415
+        from System.Drawing import StringAlignment  # noqa: PLC0415
+        from System.Drawing import StringFormat  # noqa: PLC0415
         from System.Windows.Forms import Form  # noqa: PLC0415
         from System.Windows.Forms import FormBorderStyle  # noqa: PLC0415
         from System.Windows.Forms import FormStartPosition  # noqa: PLC0415
-        from System.Windows.Forms import Label  # noqa: PLC0415
-        from System.Windows.Forms import Padding  # noqa: PLC0415
-        form, label = Form(), Label()
-        form.Text, form.ShowInTaskbar, form.StartPosition = "", False, FormStartPosition.Manual
+        form = Form()
+        form.ShowInTaskbar, form.StartPosition = False, FormStartPosition.Manual
         form.FormBorderStyle = getattr(FormBorderStyle, "None")
-        form.BackColor, form.Padding, form.Opacity = ColorTranslator.FromHtml("#7fb4ff"), Padding(4), 0.6
-        label.Dock, label.TextAlign = DockStyle.Fill, ContentAlignment.MiddleCenter
-        label.BackColor, label.ForeColor = ColorTranslator.FromHtml("#16293f"), ColorTranslator.FromHtml("#ffffff")
-        label.Font = Font("Segoe UI", 16.0)
-        form.Controls.Add(label)
+        form.BackColor, form.Opacity = ColorTranslator.FromHtml("#7fb4ff"), 0.65
+        fill, ink = SolidBrush(ColorTranslator.FromHtml("#16293f")), SolidBrush(Color.White)
+        font, middle = Font("Segoe UI", 18.0), StringFormat()
+        middle.Alignment = middle.LineAlignment = StringAlignment.Center
+
+        def paint(sender, args):        # a frame of the background's color round a dark pane, its name in the middle
+            width, height, edge = form.ClientSize.Width, form.ClientSize.Height, 4
+            args.Graphics.FillRectangle(fill, Rectangle(edge, edge, width - 2 * edge, height - 2 * edge))
+            args.Graphics.DrawString(self._drawn[2], font, ink, RectangleF(0.0, 0.0, float(width), float(height)), middle)
+        form.Paint += paint             # (a control in it would never show: the form isn't shown by .NET)
         hwnd, user32 = form.Handle.ToInt64(), _user32()
         # the mouse goes through it (0x20), it never takes the focus (0x08000000), not in Alt+Tab (0x80)
         user32.SetWindowLongW(hwnd, -20, user32.GetWindowLongW(hwnd, -20) | 0x080000A0)
-        self._form, self._label = form, label
+        self._form = form
 
 
 class PaneDrag:
