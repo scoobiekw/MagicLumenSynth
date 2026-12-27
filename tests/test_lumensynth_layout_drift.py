@@ -230,7 +230,7 @@ def test_the_tray_holds_what_an_edited_tab_alone_lacks():
 
 # --- the Performance instrument
 
-def test_a_side_that_loses_a_module_shows_it_unbound_on_its_tab_and_the_others_play_on(running):  # noqa: F811
+def test_a_side_that_loses_a_module_shows_it_unbound_on_its_tab_and_the_others_play_on(as_buttons, running):  # noqa: F811
     rig = Rig(*running)
     state = rig.builder.state()
     perform = page_of(state, "perform")

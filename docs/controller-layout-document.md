@@ -254,6 +254,10 @@ they show and where:
   panel there is its card and its controls as on its Setup page (a `container`, a `joystick`,
   `fader`s, `choice`s), each bound to the camera's own addresses and showing for the one input
   that plays the camera.
+  A widget the user added there has none stored: one that plays a source's module, or one of its
+  Group's, is shown for the input that source is wired to as the layout is drawn
+  (`layout_tree._sourced`), so rewiring the source keeps its controls. A control of a module that
+  is no one input's source is always shown.
 - `moves`: `{"<input>": [x, y, width, height]}`, its frame while that input is routed, where it
   isn't `frame`. Today's generator puts an input's XY pads and presets after that input's own
   faders, so they stand in a different place for each; a widget moved in the builder loses its
@@ -598,6 +602,8 @@ panel, with only what the control can play in it.
   kind that plays its type, a size to touch: a float a `fader`, a choice or a Router's inputs a
   `choice`, a toggle or a Trigger a `button`, a colour a `colour_pad`, a text a `text`, and a
   pair an `xy` or a camera's `joystick`. Kind… and Edit… then change it like any other.
+- A choice of three or fewer is added as a row of buttons; of four or more, as a dropdown
+  (`"popout": true`). Kind… changes either into the other (a dropdown needs three choices or more).
 - It shows on every tab of the page, or, one that follows the tabs, on those it has a parameter
   for; with **This tab** picked, on the tab shown alone, which plays its own parameter.
 - A copy (`"from"`: the generator's widget) of what follows its page's tabs or its output's

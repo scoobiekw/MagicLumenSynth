@@ -164,6 +164,7 @@ FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes
          ("Enter, Esc, Backspace", "Drawing a mask in the Mapping pane: finish it, drop it, take back its last point"),
          ("Up, Down, Enter, Ctrl+A", "In the Shader manager's list: the shader before or after, add the chosen one "
                                      "if it is marked, mark every one"),
+         ("Esc", "Leave Fullscreen, every window of the app's together, when nothing else here wants it"),
          ("Esc", "Close a projector window")]
 # Mouse navigation (#455; GLOSSARY.md): four choices for how the node graph answers the mouse, each
 # from a short list, its LumenSynth Profile's option first; the Mapping stage's Shift-click follows

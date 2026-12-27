@@ -169,6 +169,21 @@ def test_with_midi_learn_hidden_the_page_builds_no_learn_buttons_until_it_shows(
 
 @needs_browser
 @on_windows
+def test_escape_leaves_fullscreen_only_when_nothing_on_the_page_wants_it(app):
+    press = """(at => { window.left = 0; at.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", code: "Escape", bubbles: true, cancelable: true}));
+                       return window.left; })"""
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, len(app.state()["instances"]))
+        page.evaluate("window.left = 0; window.pywebview = {api: {leave_fullscreen: () => { window.left++; }}}; 1")
+        assert page.evaluate(f"{press}(document.body)") == 1
+        assert page.evaluate(f"{press}(document.body.appendChild(document.createElement('input')))") == 0
+        page.evaluate("document.body.appendChild(Object.assign(document.createElement('ul'), {className: 'menu', id: 'amenu'})); 1")
+        assert page.evaluate(f"{press}(document.body)") == 0
+        assert page.evaluate(f"(document.getElementById('amenu').remove(), {press}(document.body))") == 1
+
+
+@needs_browser
+@on_windows
 def test_only_the_cards_near_the_screen_have_their_bodies_built(app):
     # #580: the 104 cards' bodies were about 67,000 elements, restyled with every change to the
     # page. A card builds its body near the screen, parks it whole when it leaves (kept as it was),

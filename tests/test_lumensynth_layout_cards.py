@@ -162,9 +162,13 @@ def test_a_whole_module_is_served_as_a_card_its_bypass_dims_with_a_control_for_e
     x, y, _, _ = card["frame"]
     for w in card["widgets"]:
         control = nodes[w["id"]][0]
+        mine = list(nodes[w["id"]])                  # a dropdown's: its button, label and panel
+        for n in mine:
+            mine += n[5]
         for a in plays(w):
-            assert any(s.startswith(a) for s in hears(control)), w["id"]
-            assert a in " ".join(sends(control)) + layout_tree._prop(control, "tag"), w["id"]     # its tag: what its script sends
+            assert any(s.startswith(a) for n in (mine if w["kind"] == "choice" else [control]) for s in hears(n)), w["id"]
+            assert any(a in " ".join(sends(n)) + (layout_tree._prop(n, "tag") or "")        # its tag: what its script sends
+                       for n in (mine if w["kind"] == "choice" else [control])), w["id"]
     bypass = next(w for w in card["widgets"] if (w.get("settings") or {}).get("role") == "bypass")
     called = layout_tree._name(nodes[bypass["id"]][0])
     assert [layout_tree._name(n) for n in nodes[card["id"]]] == [called + part for part in ("_card", "_card_edge", "_card_shade")]

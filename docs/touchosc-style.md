@@ -27,7 +27,10 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    own tab bar, holds four labelled items 44 high: **Perform** at the left, one tap; **Inputs ▾**
    (the Source panel's slot tabs, and the Colours page), **Routing ▾** (each Router outside the Groups, a page of its own) and **Setup ▾**
    at the far right (Setup's tabs), each a menu of colour tiles (at least 44 either way) that
-   closes when a page is picked or the screen under the bar is pressed. While a menu's page shows,
+   closes when a page is picked or the screen under the bar is pressed. Any press in the bar also closes
+   whatever is open over a page (a dropdown, a popout, Timing, a menu) and does its own work, all in one
+   tap; so nothing that opens covers the bar, empty or not (TouchOSC gives a touch to the group on top).
+   What opens over a page has a light border all round, and a dropdown dims the page behind it. While a menu's page shows,
    its own tab shows in the bar too, and stays there after, so going back is one tap (the
    maintainer's default; were the slot pages used every few bars, Inputs would be tiles in the bar).
    An item with nothing to pick is left out. The master pager and Setup's tab row are hidden tab
@@ -110,12 +113,18 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    among its rows' steps, up to 80 each (#590). A row of choices that would stand alone on a line
    of its own (a blend mode) is a grid instead, two steps a line, at the page's right under the
    lines above it, and the groups take the height it would have had (the maintainer's choice);
-   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more. Where
-   a page with no tabs of its own would need two lines of choices or more, each choice of three
-   steps or more is a dropdown instead, if that saves a line (the maintainer, 2026-12-25): one
-   button in its module's card, saying what it is on, that opens its steps over the page and closes
-   on a pick; and a Compositor layer's level and blend stand on the card of the module that feeds
-   it. A
+   one grid a page, 150 px wide, and only where each of its lines stays 44 px tall or more.
+   A choice of three or fewer is plain buttons; a choice of four or more is a dropdown (the
+   maintainer): one button in its module's card, saying what it is on, that opens its choices over
+   the page and closes on a pick. So it is on every page and tab, a chain's panel, the Source
+   panel's popout and a camera's panel there, unless the page can't lay it out without leaving out
+   a control or taking another page. On a page several Groups share, the button follows the tab. A
+   Compositor layer's level and blend then stand on the card of the module that feeds it. These
+   stay buttons: a Router's inputs and source rows, Quantize, a Matrix's crosspoints, a
+   chain-picking Router's Program and Preview and the blend column beside its panel (rule 13),
+   Perform's strip, and the Timing popout. The grid above, and the rows below, are what a page has
+   where a choice stays buttons.
+   A
    group's own row of choices (Geometry's Mirror) is a grid as well, at the group's right end beside
    its last column, its name in the foot of the group's name row, so the group's pad and faders run
    its full height and Mirror sits between the Flips and the blend grid (the maintainer's choice).
@@ -124,6 +133,13 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
    folds, three lines of two), its lines as tall together as the group's faders (the maintainer's
    ask). The Bypass is lit while the choice is Off; pressed, it sends Off, and released, the
    choice last heard or picked for that tab (OFF_SCRIPT).
+   Where such a choice is a dropdown (Mirror's on the chain pages), its label is the Bypass (the
+   maintainer: "Make the label a mirror bypass, outside of picker"): a button that reads "Mirror",
+   44 px high, as wide as the dropdown and over it, no part of its panel. While bypassed it
+   has a white outline and still reads "Mirror", and the dropdown's button is dimmed and hatched, as a card is. The dropdown lists the
+   folds alone, so picking one while bypassed turns the mirror on with it, and its button goes on
+   showing the fold that would come back. Only the generator makes this pair: a dropdown added
+   from the Library has its Off step, having no Bypass beside it.
    An effect's Bypass sits right after its name, a 44 px button, its name's label as wide as its
    text, a gap under that row (the
    maintainer's choice over the rig's Bypass under the panel), so no row is kept under the group

@@ -227,6 +227,8 @@ class _Reader:
             key = next(_param(a) for a in addresses if a != "-")
             if kind == "off":                       # a choice's Off as its module's Bypass (rule 9)
                 w["kind"], settings = "button", {"role": "bypass", "off": True}
+                if named is not None and _name(named).endswith("_name"):     # a dropdown's label (rule 9): made so again
+                    settings["popout"] = True
             else:
                 w["kind"] = "choice"
                 choices = words[3:] if kind == "inputs" else words[2:]
@@ -288,8 +290,9 @@ class _Reader:
             key = f"{address.removeprefix('/lumensynth/')}/{number}"
         elif type_ == "BUTTON" and script == e.TIMING_SCRIPT and tag.endswith(e.PICKS):   # a picker: its panel's lines
             lines = [_words(r) for r in next(d for d in decor if _name(d) == tag)[5] if _TYPES[r[1]] == "RADIO"]
-            key = _param(lines[0][1])
-            w.update(kind="choice", bind={"address": key},
+            addresses = lines[0][1].split("|")              # one per tab on a shared page
+            key = next(_param(a) for a in addresses if a != "-")
+            w.update(kind="choice", bind={"address": self.per_tab(addresses, tabs)},
                      settings={"labels": "names", "choices": [c for words in lines for c in words[2:]], "popout": True})
         elif type_ == "BUTTON" and script == e.TIMING_SCRIPT:       # its panel is the renderers' and isn't read
             w.update(kind="popout", settings={"panel": _name(n)})
@@ -919,25 +922,64 @@ def _bypasses(group):
 
 
 def _offs(group):
-    """Have each grid's Off button in `group`, and the groups in it, find its grid (OFF_SCRIPT, by
-    the grid's name: <grid>_bypass, and the button's tag): a copy, or one made, is called after its
-    own widget, so it joins the grid beside it that plays the same."""
+    """Have each Off button in `group`, and the groups in it, find its grid or dropdown (OFF_SCRIPT,
+    by its name: <row>_bypass, and the button's tag): a copy, or one made, is called after its own
+    widget, so it joins the one beside it that plays the same and has no "off" of its own."""
     kids = {_name(n): n for n in group[5]}
+
+    def joins(address, button):                     # the row's name, with no Bypass but `button`
+        def free(name):
+            return kids.get(name + "_bypass", button) is button
+        for name, m in kids.items():
+            if (_TYPES[m[1]] == "RADIO" and _words(m)[:2] == ["grid", address] and not re.search(r"_line\d+$", name)
+                    and free(name)):
+                return name
+            if name.endswith("_picked") and (_prop(m, "script") or "") == touchosc_export.PICKED_SCRIPT:
+                addresses, *choices = (_prop(m, "tag") or "").split("\n")
+                base = name.removesuffix("_picked")
+                if (addresses == address and free(base)
+                        and not any(line.startswith(touchosc_export.OFF + "=") for line in choices)):
+                    return base
+        return None
     for n in group[5]:
         _offs(n)
         words = _words(n) if _TYPES[n[1]] == "BUTTON" else []
-        if words[:1] != [touchosc_export.OFF] or len(words) < 3 or words[2] in kids:
+        if words[:1] != [touchosc_export.OFF] or len(words) < 3 or words[2] in kids or words[2] + "_picker" in kids:
             continue
-        grid = next((name for name, m in kids.items() if _TYPES[m[1]] == "RADIO" and _words(m)[:2] == ["grid", words[1]]
-                     and not re.search(r"_line\d+$", name) and name + "_bypass" not in kids), None)
-        if grid is None:
+        row = joins(words[1], n)
+        if row is None:
             continue
-        was, now = _name(n), grid + "_bypass"
+        was, now = _name(n), row + "_bypass"
         for m in group[5]:                          # with its label, and its card's shade and hatch
             if _name(m) == was or _name(m).startswith(was + "_"):
                 _set(m, "name", now + _name(m)[len(was):])
-        _set(n, "tag", " ".join([*words[:2], grid, *words[3:]]))
+        _set(n, "tag", " ".join([*words[:2], row, *words[3:]]))
         kids = {_name(m): m for m in group[5]}
+    for n in list(group[5]):                        # a dropdown moved: its shade and hatch go with it
+        words = _words(n) if _TYPES[n[1]] == "BUTTON" else []
+        if words[:1] == [touchosc_export.OFF] and len(words) > 2 and words[2] + "_picker" in kids:
+            _shade_over(group, kids, _name(n) + "_card", kids[words[2] + "_picker"], kids.get(words[2] + "_picked"))
+
+
+def _shade_over(group, kids, card, button, text):
+    """Stand the shade and hatch of a dropdown's Bypass (`card`_shade, `card`_hatch) over the
+    dropdown's `button`, where that was moved or made another size, the hatch clear of its `text`."""
+    shade, hatch, frame = kids.get(card + "_shade"), kids.get(card + "_hatch"), _frame(button)
+    if shade is None or hatch is None or _frame(shade) == frame:
+        return
+    lines = []
+    if text is not None:
+        x, y, w, h = _frame(text)
+        tall = min(h, round(1.2 * int(_prop(text, "textSize", 14))))
+        lines = [(x, y + (h - tall) // 2, w, tall)]
+    made = touchosc_wire.node_of(touchosc_export._hatch(_name(hatch), frame, lines=lines))
+    made[0] = hatch[0]
+    for k, row in enumerate(made[5]):
+        row[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{hatch[0]}|{k}"))
+    _set(shade, "frame", list(frame))
+    group[5][:] = [c for c in group[5] if c is not shade and c is not hatch]
+    at = next(k for k, c in enumerate(group[5]) if c is button) + 1        # over the button, under its text
+    group[5][at:at] = [shade, made]
 
 
 def _card_named(card, entry, inside, nodes):
@@ -1256,6 +1298,8 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
     fresh, nodes = read.fresh, read.nodes(root)
     made = {p["source"]: p for p in fresh["pages"]}
     drawn = controller_layout.drawn(doc, fresh) if doc is not None else fresh
+    if doc is not None and maker is not None:
+        drawn = _sourced(drawn, made, maker)
     ids = {wid: _ids(ns) for wid, (_, _, ns) in nodes.items() if ns}
     if reading is not None:
         reading.update(fresh=fresh, doc=drawn, nodes=ids, pages=_shows(drawn, made, nodes), unbound={})
@@ -1298,6 +1342,8 @@ def arrange(root, section, palette=None, reading=None, maker=None, read=None):
             _apart_copy(root, unit)
         _offs(nodes[(PAGE, theirs["id"])][0])
         _bypasses(nodes[(PAGE, theirs["id"])][0])
+        if maker is not None:
+            _by_source(page, theirs, stand, [*tabbed, home, *(u.group for u in copies)], maker, colours)
         ids.update({wid: _ids(ns) for wid, ns in stand.items()})
     for group, stood in before.values():
         _roomy(group, stood, doc["canvas"])
@@ -1657,7 +1703,8 @@ def _barred(root, pages, made, nodes, colours, hidden=()):
         return
     setup = next((n for n in bar[5] if _name(n) == "bar_setup_box"), None)
     old = {_name(n): n for m in root[5] if _name(m).startswith("menu_") for n in m[5] if _TYPES[n[1]] == "LABEL"}
-    new, menus = e.bar_of(listed, tuple(_prop(setup, "color")[:3]) if setup is not None else tuple(colours["setup"][:3]))
+    paged = next((_prop(n, "tag") for n in bar[5] if _name(n) == "bar_tab_box"), None)
+    new, menus = e.bar_of(listed, tuple(_prop(setup, "color")[:3]) if setup is not None else tuple(colours["setup"][:3]), (paged or "").splitlines())
     new, menus = touchosc_wire.node_of(new), [touchosc_wire.node_of(m) for m in menus]
     if aliases:
         _set(new, "tag", "\n".join([_prop(new, "tag"), *(f"{go} {m} {e._hex(rgb)} {text}" for go, m, rgb, text in aliases)]))
@@ -2114,6 +2161,79 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
         stands(wid, made)
         if box is not None:
             _apart((home, corner, made), wid, box, nodes[(PAGE, theirs["id"])])
+
+
+# A control added to a Source panel. The page is one for every source,
+# its own faders each shown for the inputs that have them; so a control of one source's module, or a
+# card of its controls, is shown while the tab's output routes that source. Which one that is goes
+# by the patch's wires as they are now, not by anything stored: a rewired source keeps its controls.
+
+def _sourced(drawn, made, maker):
+    """`drawn` with "inputs" in the settings of each widget of a Source panel that the generator
+    doesn't make and that plays one source alone: the Matrix input it is shown for."""
+    pages = []
+    for page in drawn["pages"]:
+        theirs = made.get(controller_layout.original(page))
+        matrices = {t.get("matrix") for t in (theirs or {}).get("tabs", [])}
+        if theirs is None or not str(theirs["source"]).startswith("nest:") or len(matrices) != 1 or None in matrices:
+            pages.append(page)
+            continue
+        known = {w["id"] for w, _ in controller_layout.placed(theirs)}
+        feeding, widgets = None, []
+        for w in page.get("widgets", []):
+            played = [] if w["id"].rstrip("~") in known else [
+                a for part, _ in controller_layout.placed({"widgets": [w]}) for v in (part.get("bind") or {}).values()
+                for a in (v if isinstance(v, dict) else [v])]
+            if played and all(isinstance(a, str) and a.startswith("/lumensynth/") for a in played):
+                feeding = maker.feeding(*matrices) if feeding is None else feeding
+                fed = {tuple(feeding.get(a.split("/")[2], ())) for a in played}
+                if len(fed) == 1 and len(first := fed.pop()) == 1:
+                    w = copy.deepcopy(w)
+                    for part, _ in controller_layout.placed({"widgets": [w]}):
+                        part["settings"] = {**(part.get("settings") or {}), "inputs": list(first)}
+            widgets.append(w)
+        pages.append({**page, "widgets": widgets})
+    return {**drawn, "pages": pages}
+
+
+def _by_source(page, theirs, stand, groups, maker, colours):
+    """Put the nodes (`stand`'s) of each widget of `page` that _sourced says goes with a source in a
+    group shown for it, where they are in one of `groups`: no bigger than they are, so it takes no
+    other control's touches. A dropdown's panel stays outside, over the page."""
+    if not str(theirs.get("source")).startswith("nest:"):       # its Matrix may be gone from the patch: no source to go by
+        return
+    known = {w["id"] for w, _ in controller_layout.placed(theirs)}
+    tabs = theirs.get("tabs", [])
+    panels = []
+    for w in page.get("widgets", []):
+        inputs = (w.get("settings") or {}).get("inputs")
+        if w["id"].rstrip("~") in known or not isinstance(inputs, list) or len(inputs) != 1:
+            continue
+        mine = {id(n) for part, _ in controller_layout.placed({"widgets": [w]}) for n in stand.get(part["id"], [])}
+        for home in groups:
+            here = [n for n in home[5] if id(n) in mine]
+            over = [n for n in here if _name(n).endswith(touchosc_export.PICKS)]
+            shown = [n for n in here if not any(n is p for p in over)]
+            if not shown:
+                continue
+            taken = {id(n) for n in here}
+            home[5][:] = [n for n in home[5] if id(n) not in taken]
+            x, y, wide, high = _union([_rect(n) for n in shown])
+            x, y, right, bottom = math.floor(x), math.floor(y), math.ceil(x + wide), math.ceil(y + high)
+            name, key = _own("source", w["id"]), f"{w['id']}|{_name(home)}|source"
+            colour = _rgb({"role": "tab"}, page, colours, [tabs[0]["id"]])
+            for n in shown:
+                nx, ny, nw, nh = _rect(n)
+                _set(n, "frame", _placed([nx - x, ny - y, nw, nh]))
+            e = touchosc_export
+            group = touchosc_wire.node_of(e.node("GROUP", name, (x, y, right - x, bottom - y), [
+                e.prop("background", "b", False), e.prop("outline", "b", False), e.prop("interactive", "b", True), e.prop("visible", "b", False)]))
+            group[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, key))
+            group[5].extend(shown)
+            home[5] += [maker.routes(name, tabs[0]["matrix"], [t["output"] for t in tabs], inputs[0], (x, y), colour, key), group]
+            panels.append((home, over))
+    for home, over in panels:                       # over every group put here
+        home[5] += over
 
 
 def _bypassed(card, rig):

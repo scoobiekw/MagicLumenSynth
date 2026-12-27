@@ -24,6 +24,7 @@ if os.environ.get("LUMENSYNTH_COMPILED"):
 
 from lumensynth import quality  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from parts import in_part  # noqa: E402
 
 
@@ -33,6 +34,13 @@ def exact_quality(monkeypatch):
     tests' pictures are the numbers the modules give; a test of the default itself asks for it
     (settings.DEFAULT_QUALITY)."""
     monkeypatch.setattr(settings, "DEFAULT_QUALITY", {"level": quality.EXACT})
+
+
+@pytest.fixture
+def as_buttons(monkeypatch):
+    """Layouts generated with every choice as buttons: what a page has where a choice can't be a
+    dropdown (docs/touchosc-style.md rule 9), its grids and its rows, which these tests are of."""
+    monkeypatch.setattr(touchosc_export, "BUTTONS_MOST", 99)
 
 
 def pytest_collection_modifyitems(config, items):

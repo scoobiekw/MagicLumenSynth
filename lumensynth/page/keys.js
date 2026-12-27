@@ -127,6 +127,19 @@ const keyBindings = (() => {
   };
 })();
 
+// Esc brings the app's windows back from Fullscreen (F11 does both), once nothing else wants it: not
+// with a menu, a dialog, a text field or an armed MIDI Learn there as it is pressed, nor where the
+// page did something with it. A browser does so by itself.
+let escBusy = false;
+addEventListener("keydown", e => {
+  if (e.key === "Escape") escBusy = isTyping(e.target) || !!midiLearning || !!document.querySelector(".menu, dialog[open]");
+}, true);
+addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.repeat || escBusy || e.defaultPrevented) return;
+  const api = window.pywebview && window.pywebview.api;
+  if (api && api.leave_fullscreen) api.leave_fullscreen(WINDOW);
+});
+
 // The Performing keys (#399, keys.py's Performing scope): Space takes on a Bus router, 1-9 put an
 // input on its Preview, Shift+1-9 cut one to its Program (at its quantize point, as its buttons
 // do), T taps the tempo. Each sends what the page's own button (and OSC) sends; T not while the

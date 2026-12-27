@@ -82,6 +82,11 @@ def hand(key, v):
     return ("set", key, v)
 
 
+def turn(name, x):
+    """Another control of the scene, `name`, set to `x`."""
+    return ("turn", name, x)
+
+
 def press():
     return hand("x", 1)
 
@@ -675,6 +680,40 @@ case("PICKED", "what its choice is on, from the host and from a pick; nothing fo
          hear(FOLD, "quad"), expect(took=[True], text="Quad"), notify("picked", "LEFT"), expect(text="L→R"),
          hear(FOLD, "other"), expect(took=[True], text="L→R"), hear("/lumensynth/m/other", "quad"), expect(took=[False], text="L→R")])
 
+SHARED = node("fold_picker_panel", "GROUP", visible=True, children=[node("fold", "RADIO")])
+case("PICKED", "on a shared page: every tab's choice kept, the tab picked's shown, its panel closed and told; hidden for a Group without it",
+     label("fold_picked", tag="/a/fold|-|/c/fold\nleft=L\nquad=Quad", text="L"), [
+         init(), hear("/c/fold", "quad"), expect(took=[True], text="L"),
+         notify("target", [3, 3, *RED]), expect({"fold_picker.color": RED, "fold_picker_panel.visible": False,
+                                                 "fold.notified": [["target", [3, 3, *RED]]]}, text="Quad", visible=True),
+         notify("target", [2, 3, *RED]), expect({"fold_picker.visible": False, "fold_name.visible": False,
+                                                 "fold_opens.visible": False}, visible=False),
+         hear("/a/fold", "left"), notify("target", [1, 3, *RED]), expect({"fold_picker.visible": True}, text="L", visible=True),
+         notify("picked", "quad"), notify("target", [3, 3, *RED]), notify("target", [1, 3, *RED]), expect(text="Quad")],
+     around=[node("fold_picker"), label("fold_name"), label("fold_opens"), SHARED])
+
+FOLDS = "/a/mirror|/b/mirror\nleft=L\nquad=Quad"
+BESIDE = [node("m_picker"), node("m_bypass"), label("m_opens")]
+case("PICKED", "beside a Bypass: off leaves the fold that comes back; a pick and a tab tell the Bypass",
+     label("m_picked", tag=FOLDS, text="L"), [
+         init(), hear("/a/mirror", "quad"), expect(text="Quad"), hear("/a/mirror", "off"), expect(text="Quad"),
+         notify("picked", "left"), expect({"m_bypass.notified": [["picked", "left"]]}, text="L"),
+         hear("/b/mirror", "off"), notify("target", [2, 2, *RED]), expect({"m_bypass.notified": []}, text="L"),
+         notify("target", [1, 2, *RED]), expect({"m_bypass.notified": [["fold", "left"]]}, text="L"),
+         hear("/b/mirror", "quad"), notify("target", [2, 2, *RED]),
+         expect({"m_bypass.notified": [["fold", "quad"]]}, text="Quad")],
+     around=BESIDE)
+
+DROPPED = node("mirror_picker_panel", "GROUP", children=[node("mirror", "RADIO"), node("mirror_line2", "RADIO")])
+case("OFF", "beside a dropdown: press, press again, a pick while bypassed, off from the host, the tab changed",
+     node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror left", messages=(True, False)), [
+         init(), press(), expect({"mirror.notified": [["clear"]], "mirror_line2.notified": [["clear"]]}, sent=[["/a/mirror", ["off"]]]),
+         release(), expect({"mirror.notified": [["pick", "left"]]}, sent=[["/a/mirror", ["left"]]]),
+         press(), notify("picked", "quad"), expect(x=0, sent=[["/a/mirror", ["off"]]]),
+         hear("/a/mirror", "off"), expect(x=1, sent=[]), release(), expect(sent=[["/a/mirror", ["quad"]]]),
+         target(2, 2), expect({"mirror_bypass_name.visible": True}, visible=True),
+         notify("fold", "kaleido"), press(), release(), expect(sent=[["/b/mirror", ["off"]], ["/b/mirror", ["kaleido"]]])],
+     around=[DROPPED, label("mirror_bypass_name")])
 case("OFF", "lit while the host's choice is off; pressed, off; let go, the choice last heard",
      node("mirror_bypass", tag="off /a/mirror|/b/mirror mirror horizontal", messages=(True, False)), [
          init(), hear("/a/mirror", "off"), expect(took=[True], x=1, sent=[]),
@@ -748,6 +787,11 @@ case("BYPASS", "on, the fill goes, the label reads Bypassed outlined, the card d
                           "ctl_card_edge.alpha": 0.25, "ctl_card_shade.visible": True}, alpha=0, color=BASE),
          release(), expect({"ctl_label.text": "Bypass", "ctl_card.alpha": 0.13, "ctl_card_shade.visible": False}, alpha=1)],
      around=CARD_AROUND)
+case("BYPASS", "a dropdown's own label is the Bypass: outlined while on, its text kept", node("ctl", color=BASE), [
+         init(), expect({"ctl_name.outline": False}, alpha=1),
+         press(), expect({"ctl_name.text": "Mirror", "ctl_name.outline": True}, alpha=0),
+         release(), expect({"ctl_name.text": "Mirror", "ctl_name.outline": False}, alpha=1)],
+     around=[label("ctl_name", text="Mirror")])
 
 MENUS = [node("menu_inputs", "GROUP", visible=False), node("menu_setup", "GROUP"), node("master", "RADIO", steps=8),
          node("page_setup", "GROUP", children=[node("setup_tabs", "RADIO", steps=4)])]
@@ -783,6 +827,109 @@ control, around = bar(5, 1)
 case("BAR", "a page of a tab row inside the master's step", control, [
     init(), update(), expect({"bar_inputs_box.alpha": 0.5, "bar_tab_box.color": [0, 0, 1], "bar_tab_label.text": "Dest",
                               "bar_tab.tag": "go:5:setup_tabs:1"})], elsewhere=around)
+
+
+def bussed(tab=0, program=0, preview=1, master=0):
+    """A bar whose page button follows the picked tab's Bus router: tab 1 of a shared page's plays Cam 1, Cam 2, then no page."""
+    items = [node("bar_perform_box"), node("bar_inputs_box"), node("bar_tab_box", visible=False,
+             tag="bus page1:1 page1_program page1_preview page4:1 page4:2 -"), node("bar_tab", visible=False), label("bar_tab_label", visible=False)]
+    page = node("page1", "GROUP", children=[node("page1_program", "RADIO", steps=3, x=program), node("page1_preview", "RADIO", steps=3, x=preview)])
+    return (node("ctl", "GROUP", tag="0 perform ff0000 Perform\n1 inputs 00ff00 Cam 1\n2 inputs 0000ff Cam 2", children=items),
+            [node("master", "RADIO", steps=3, x=master, tag="tabs perform:1:1:ff0000 page4:1:2:00ff00 page4:2:2:0000ff"),
+             node("perform", "GROUP", children=[node("tabs", "RADIO", steps=2, x=tab, tag="tabs page1:1:2:ff0000 page2:1:1:00ff00"), page])])
+
+
+control, around = bussed()
+case("BAR", "on Perform: the page of what its Bus router has on Program, or on Preview once that is touched", control, [
+    init(), update(), expect({"bar_tab_label.text": "Cam 1", "bar_tab.tag": "go:1", "bar_tab_box.visible": True,
+                              "bar_tab_box.color": [0, 1, 0], "bar_tab_box.alpha": 0.5}),
+    notify("bus", "page1_preview"), update(), expect({"bar_tab_label.text": "Cam 2 (Preview)", "bar_tab.tag": "go:2"}),
+    notify("bus", "page1_program"), update(), expect({"bar_tab_label.text": "Cam 1", "bar_tab.tag": "go:1"})], elsewhere=around)
+control, around = bussed(program=2)
+case("BAR", "on Perform: hidden for a source without a page", control, [
+    init(), update(), expect({"bar_tab_box.visible": False, "bar_tab.visible": False}),
+    notify("bus", "page1_preview"), update(), expect({"bar_tab_label.text": "Cam 2 (Preview)", "bar_tab.visible": True})], elsewhere=around)
+control, around = bussed(program=1, preview=1)
+case("BAR", "on Perform: Preview on what Program has is Program's", control, [
+    init(), notify("bus", "page1_preview"), update(), expect({"bar_tab_label.text": "Cam 2"})], elsewhere=around)
+control, around = bussed(tab=1)
+case("BAR", "on Perform: hidden on a tab without a Bus router", control, [
+    init(), update(), expect({"bar_tab_box.visible": False, "bar_tab_label.visible": False})], elsewhere=around)
+control, around = bussed(master=2)
+case("BAR", "on a source's page: its tab goes back to Perform", control, [
+    init(), update(), expect({"bar_tab_label.text": "Cam 2", "bar_tab.tag": "go:0", "bar_tab_box.alpha": 1})], elsewhere=around)
+
+
+def popping(tab=0, open_=False):
+    """`bussed`'s bar, the Source panel's page4 popping out: its fader stands from 429 down, the pages' place is 56 to 400."""
+    control, around = bussed(tab)
+    control["children"][2]["tag"] += "\npop page4 64 400 450 page4_in"
+    control["children"].append(node("bar_pop_back", "GROUP", visible=False))
+    page = node("page4", "GROUP", tag="cam1|cam2", frame=(0, 26, 1024, 718), visible=False,
+                children=[node("page4_in1"), node("page4_in1_ring", visible=False), node("fader", frame=(0, 429, 23, 256)), node("page4_popout1", "GROUP", frame=(0, 24, 1024, 399), visible=open_)])
+    return control, [*around, node("pop_back", "GROUP", visible=False), page]
+
+
+SHUT = {"page4.visible": False, "page4.frame": [0, 26, 1024, 718], "pop_back.visible": False, "bar_pop_back.visible": False,
+        "page4_in1.visible": True, "page4_in1_ring.visible": False}
+control, around = popping()
+case("BAR", "the page button pops the source's page out over Perform, its faders under the bar, and puts it back", control, [
+    init(), update(), expect({"bar_tab.tag": "pop", "page4.visible": False}, sent=[]),
+    notify("pop"), expect({"page4.visible": True, "page4.frame": [0, -365, 1024, 765], "page4_in1.visible": False, "pop_back.visible": True, "bar_pop_back.visible": True,
+                           "fader.notified": [["target", [1, 2, 0, 1, 0]]]}, sent=[[SYNC, ["cam1"]]]),
+    update(), expect({"bar_tab_box.alpha": 1, "bar_tab.tag": "pop", "fader.notified": []}, sent=[]),
+    notify("bus", "page1_preview"), update(),
+    expect({"fader.notified": [["target", [2, 2, 0, 0, 1]]], "bar_tab_label.text": "Cam 2 (Preview)"}, sent=[[SYNC, ["cam2"]]]),
+    notify("pop"), expect(SHUT, sent=[]), update(), expect({"bar_tab_box.alpha": 0.5, "bar_tab.tag": "pop"})], elsewhere=around)
+control, around = popping()
+case("BAR", "another tab picked closes the popout, and the button follows that tab", control, [
+    init(), update(), notify("pop"), update(), expect({"page4.visible": True}),
+    turn("tabs", 1), update(), expect({**SHUT, "bar_tab.visible": False}),
+    turn("tabs", 0), update(), expect({"page4.visible": False, "bar_tab_label.text": "Cam 1"})], elsewhere=around)
+control, around = popping()
+case("BAR", "any page picked closes the popout", control, [
+    init(), update(), notify("pop"), update(), notify("close"), expect(SHUT)], elsewhere=around)
+control, around = popping(open_=True)
+case("BAR", "with a panel of its own open, the page popped out stands where it always does, cut at the panel's foot", control, [
+    init(), update(), notify("pop"), expect({"page4.frame": [0, 26, 1024, 423], "page4.visible": True})], elsewhere=around)
+control, around = popping()
+around[-1]["children"].append(node("made_picker_panel", "GROUP", frame=(0, 0, 1024, 344)))
+case("BAR", "with a dropdown open, the page popped out stands so its choices are just under the bar", control, [
+    init(), update(), notify("pop"), expect({"page4.frame": [0, 56, 1024, 344]})], elsewhere=around)
+control, around = popping()
+around[-1]["children"].append(node("added", frame=(200, 330, 60, 40)))
+case("BAR", "a control put up among the source buttons is in the popout too, which is as tall as it takes", control, [
+    init(), update(), notify("pop"), expect({"page4.frame": [0, -266, 1024, 685], "page4.visible": True})], elsewhere=around)
+control, around = popping()
+around[-1]["children"].append(node("added", frame=(200, 40, 60, 40)))
+case("BAR", "a source whose controls take more room than the popout has opens its full page", control, [
+    init(), update(), notify("pop"), expect({**SHUT, "master.x": 1}, sent=[])], elsewhere=around)
+control, around = popping(tab=1)
+case("BAR", "nothing pops out on a tab without a Bus router", control, [
+    init(), update(), notify("pop"), update(), expect({"page4.visible": False, "pop_back.visible": False}, sent=[])], elsewhere=around)
+case("MENU", "pop: closes the menus and has the bar pop the source out", node("ctl", tag="pop"), [
+    press(), expect({"menu_setup.visible": False, "master.x": 0, "bar.notified": [["pop"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
+case("MENU", "open: has the bar close what is open over a page", node("ctl", tag="open:menu_inputs"), [
+    press(), expect({"menu_inputs.visible": True, "bar.notified": [["close"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
+case("TIMING", "it tells the bar of the panel it opens, not of one it closes", node("ctl", tag="m_picker_panel"), [
+    press(), expect({"bar.notified": [["opened", "m_picker_panel"]]}), release(), press(), expect({"bar.notified": []})],
+     elsewhere=[node("m_picker_panel", "GROUP", visible=False), node("bar", "GROUP")])
+case("POPOUT", "it tells the bar of itself as it opens, not as it closes", node("pop", tag=POP_TAG, color=BASE), [
+    init(), press(), release(), expect({"bar.notified": [["opened", "pop"]]}), press(), release(), expect({"bar.notified": []})],
+     around=panels(), elsewhere=[node("bar", "GROUP")])
+for what, closing in (("a press in the bar", [notify("close")]), ("another tab", [turn("tabs", 1), update()]),
+                      ("another page", [turn("master", 1), update()])):
+    control, around = bussed()
+    case("BAR", f"{what} closes each panel opened over a page, once", control, [
+        init(), update(), notify("opened", "m_picker_panel"), notify("opened", "m_popout"), update(),
+        expect({"m_picker_panel.visible": True, "m_popout.notified": []}), *closing,
+        expect({"m_picker_panel.visible": False, "m_popout.notified": [["close"]]}), *closing, expect({"m_popout.notified": []})],
+         elsewhere=[*around, node("m_picker_panel", "GROUP"), node("m_popout")])
+case("MENU", "go: closes the popout", node("ctl", tag="go:3"), [
+    press(), expect({"master.x": 3, "bar.notified": [["close"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
+case("CHOICE+BUS", "a touch tells the bar which row, even on the choice it has", node("row", "RADIO", tag="inputs /a/program /a/inputs 1 2 3", steps=3), [
+    init(), hand("touch", True), expect({"bar.notified": [["bus", "row"]]}), hand("touch", False), expect({"bar.notified": []}, sent=[])],
+     elsewhere=[node("bar", "GROUP")])
 control, around = bar(5, 0)
 case("BAR", "a step none of its pages is: nothing changes", control, [
     init(), update(), expect({"bar_perform_box.alpha": 1, "bar_tab_box.visible": False})], elsewhere=around)

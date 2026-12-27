@@ -30,6 +30,11 @@ rocker for its zoom and one for its focus (tap **+** or **−** for a small step
 
 A fader's handle follows your finger. To reach exactly 0 or 1, touch anywhere within half a handle's length of that end.
 
+On Perform, the button in the middle of the top bar names the source the picked bus has on Program. Tap it and that
+source's controls pop out over Perform, with the level faders and crossfader still in reach; tap it again, another bus, **Perform** or a
+menu to close them. It shows the controls only, so pick sources on the Inputs page. Pick something on Preview and it follows
+that instead, marked **(Preview)**, until you pick another bus or Program changes. A bus with no such source has no button.
+
 To choose what appears, change the [Perform view](performing.md#the-perform-view) and the
 [Groups' Controls](user-guide.md#groups) in the app.
 
@@ -69,6 +74,10 @@ display or received over NDI or OMT: when one starts, editing stops at once, and
 | Go to another page or tab | **Play**, tap the page or tab, then **Arrange** |
 | Take back a step | **Undo** |
 
+**Choices.** A choice of three or fewer shows as buttons. A choice of four or more shows as a dropdown: one button that
+opens its choices over the page. **Kind…** changes either one. A layout you have edited keeps the kind it has.
+Over a mirror's dropdown, **Mirror** is its Bypass button: press it to turn the mirror off, and again to bring the fold back.
+
 **Add controls from the Library.** Press **Library**. It lists every control in the patch by where it is: open a Group, then a
 module. The buttons at the top show one type, such as **Faders**. The search looks in the place you have open. **Not on a page
 yet** shows what you haven't used. Drag a control onto the page, or tap it to put it in the middle. You can drag a whole
@@ -76,6 +85,9 @@ Group or module too. A tick means the control is on a page already: tap the tick
 
 **Make your own pages.** **Pages…** makes a new page or tab, copies a page, and changes a page's name, color and place in the
 menus.
+
+**Add a control to the Source panel.** A control of one source shows only while that source is chosen, so two sources'
+controls can stand in the same place: Pattern One's pattern menu and Pattern Two's, say.
 
 **Start from blank.** **Pages… > Start from blank** hides every page and gives you one empty page to fill from the Library. It
 takes Perform's place at the top left. The hidden pages are listed at the bottom of **Pages…**: tap one to show it again. What

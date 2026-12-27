@@ -13,6 +13,7 @@ import uuid
 from . import controller_flag
 from . import controller_layout
 from . import groups
+from . import matrix
 from . import touchosc_export
 from . import touchosc_wire
 from .manifest import BYPASS
@@ -160,6 +161,38 @@ class Maker:
             return None
         return played[0]
 
+    def feeding(self, matrix_id):
+        """{the id of an instance: the numbers of the inputs of Matrix `matrix_id` it plays into}: the
+        instance wired to one, and the other members of its Group, as the Source panel's own faders
+        go by. Not of an input the Matrix feeds back into (a Re-entry: the composition's, say)."""
+        inst = self.pp.instances.get(matrix_id)
+        if inst is None:
+            return {}
+        loops = {n for ns in matrix.feedback(inst, self.pp.instances, every_route=True).values() for n in ns}
+        out = {}
+        for p in inst.manifest.inputs:
+            source = inst.wires.get(p.id)
+            if source is None or p.number in loops or source[0] not in self.pp.instances:
+                continue
+            gid = self.pp.group_of.get(source[0])
+            for iid in self.pp.by_id[gid]["members"] if gid is not None and gid != self.pp.group_of.get(matrix_id) else [source[0]]:
+                out.setdefault(iid, []).append(p.number)
+        return out
+
+    def routes(self, name, matrix_id, outputs, number, at, colour, key):
+        """The node that shows group `name`, beside it, while the output of the tab picked (`outputs`,
+        a tab each) of Matrix `matrix_id` routes input `number`: a PTZ camera's panel's (CAMERA_SCRIPT)."""
+        e, targets = touchosc_export, self.pp.instances[matrix_id].values.targets
+        crosspoints = [e.PARAM_ADDRESS.format(instance=matrix_id, param=o) for o in outputs]
+        routed = " ".join(f"{a}={int(round(targets[o]))}" for a, o in zip(crosspoints, outputs))
+        n = touchosc_wire.node_of(e.node(
+            "BOX", name + "_routes", (*at, 1, 1),
+            [e.prop("color", "c", colour), e.prop("background", "b", False), e.prop("interactive", "b", False), e.prop("visible", "b", False),
+             e.prop("tag", "s", f"{routed}\ninput {number}"), e.prop("script", "s", e.CAMERA_SCRIPT)],
+            messages="".join(e.osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
+        n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+        return n
+
     def _params(self, kind, binds, field):
         """The (instance, parameter) that `field` of each of `binds` names, None where it is None or
         what it names is gone. Raises Unbound when all are, ValueError for one `kind` can't play."""
@@ -211,7 +244,10 @@ class Maker:
                 slot = e.Slot(slot.key, slot.text, slot.params[:1], slot.names)     # one crosspoint on every tab: its row holds to confirm a Feedback one
             if settings.get("popout"):
                 slot.popout = True
-                nodes = e._picker_nodes(self.pp, name, slot, frame, colour, text) + [e._picker_panel(self.pp, name, slot, frame, colour)]
+                told = settings.get("choices")
+                bare = e._offable(slot) and isinstance(told, list) and e.OFF not in told     # its Off a button of its own
+                nodes = (e._picker_nodes(self.pp, name, slot, frame, colour, None if bare else text)
+                         + [e._picker_panel(self.pp, name, slot, frame, colour, bare=bare)])
                 nodes = [touchosc_wire.node_of(n) for n in nodes]
                 for n in nodes:
                     n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
@@ -229,7 +265,8 @@ class Maker:
                             messages=e._blocks(slot.addresses(), lambda a, on: e.osc(a, "ANY", shown, receive=True, send=False, enabled=on))),
                      e._under(name, text, (x, y + h, w, e.LABEL_H), follow)]
         elif off:                                   # of no grid here: that one follows the host
-            nodes = e._off_nodes(name, "-", slot, e._steps(slot, True)[0][0], frame, colour)
+            nodes = e._off_nodes(name, "-", slot, e._steps(slot, True)[0][0], frame, colour,
+                                 text if settings.get("popout") else None)     # over a dropdown: its label
         else:
             nodes = self._button(name, slot, frame, colour, settings, text, follow, inside)
         nodes = [touchosc_wire.node_of(n) for n in nodes]

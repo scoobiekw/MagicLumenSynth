@@ -615,6 +615,8 @@ def test_one_set_of_controls_follows_the_tab_row_across_the_sides_chains(instrum
     page = pages(blob)[0]
     addresses = []
     for n in played(page):
+        if prop(n, "name").endswith("_picker"):         # a dropdown's button: its label and panel play
+            continue
         msgs = own_messages(n)
         assert len(msgs) % 4 == 0 and "onReceiveNotify" in prop(n, "script"), prop(n, "name")
         quarter = len(msgs) // 4
@@ -1018,7 +1020,9 @@ def test_the_ptz_inputs_nest_controls_are_its_setup_pages_head_without_the_name(
         return [(n.get("type"), tuple(paths(n))) for n in sorted(own, key=lambda n: (frame(n)[1] // 60, frame(n)[0]))]
     setup = {prop(p, "name"): p for p in setup_pages(blob)}[tab_row(blob, "setup_tabs")[2][1]]
     apart = {(f"{head}/preset/norm",), (f"{head}/recall",)}
-    assert controls(panel) == [c for c in controls(setup) if c[1] not in apart] and len(controls(panel)) == 9
+    assert controls(panel) == [c for c in controls(setup) if c[1] not in apart] and len(controls(panel)) == 8
+    for group in (panel, setup):                    # its four exposure modes: a dropdown, on both
+        assert any((prop(n, "name") or "").endswith("_exposure_picker") for n in group.findall("children/node"))
     assert {a.split("/")[2] for n in played(panel) for a in paths(n)} == {"ndi_ptz_head"}
     assert "Head" not in [text_of(n) for n in panel.findall("children/node") if n.get("type") == "LABEL"]
     pad = next(n for n in played(panel) if n.get("type") == "XY")
@@ -1519,17 +1523,18 @@ def test_layer_2s_blend_mode_sits_with_layer_2_as_the_rigs(instrument):
     and hidden on A1 and B1 (as A1 opens: hidden from the start, its names too), not on the FX page."""
     blob, _ = instrument_layout(instrument)
     chains, fx = (next(p for p in pages(blob) if prop(p, "name") == n) for n in ("page1", "page2"))
-    row = next(n for n in chains.findall("children/node") if prop(n, "name") == "page1_into_mode")
-    assert prop(row, "tag").split()[1] == "-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"
+    picked = next(n for n in chains.findall("children/node") if prop(n, "name") == "page1_into_mode_picked")
+    assert prop(picked, "tag").split("\n")[0] == "-|/lumensynth/side_a_blend/mode3|-|/lumensynth/side_b_blend/mode3"
     named = [n for n in chains.findall("children/node") if (prop(n, "name") or "").startswith("page1_into_mode")]
-    assert len(named) > 2 and all(prop(n, "visible") == "0" for n in named)
-    assert "show(address ~= nil)" in prop(row, "script")
+    mine = [n for n in named if re.fullmatch(r"page1_into_mode(_picker|_name|_picked|_opens|_picker_panel)", prop(n, "name"))]
+    assert len(mine) == 5 and all(prop(n, "visible") == "0" for n in mine)       # its button, texts and panel
+    assert "part.visible = has" in prop(picked, "script")
     assert not [n for n in fx.iter("node") if "/lumensynth/side_a_blend/mode3" in paths(n)]
     assert [t for t, *_ in tab_row(blob)][:4] == ["A1", "A2", "A FX", "A Kaleido"]
 
 
-def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(instrument):
-    """As the maintainer asked: A2's and B2's blend mode, alone on its line, is a grid of two steps
+def test_a_blend_mode_is_a_grid_at_the_pages_right_not_a_line_of_its_own(as_buttons, instrument):
+    """Where a blend mode stays buttons, as the maintainer asked: A2's and B2's blend mode, alone on its line, is a grid of two steps
     a line at the page's right, under the source row, the Colour and Geometry groups taking the
     height it freed; each line of it a row on the one address, showing the mode only on the line
     that holds it (CHOICE_SCRIPT selects none, -1, on the others, and each starts so)."""
@@ -1559,19 +1564,15 @@ def page_with(blob, name):
 
 def test_the_logo_blend_is_on_the_logo_page_and_the_composition_page_has_hue_rotate_and_saturation(instrument):
     """MagicLumenSynth#654: the Composition's Logo blend (comp's mode2, "touchosc_page": "logo") is
-    a grid at the Logo page's right, after the logo's own controls, which keep their places; it
+    a dropdown on the Logo page; it
     stays the Composition's Control, answering at /lumensynth/composition/logo_mode. In its place
     the Composition page has Hue rotate and Saturation for the whole composition, its colour
     between its Feedback and its Pan and zoom, as the signal runs."""
     blob, _ = instrument_layout(instrument)
     logo = page_with(blob, "logo_color_brightness")
     kids = {prop(n, "name"): n for n in logo.findall("children/node")}
-    lines = [kids["comp_mode2"]] + [kids[f"comp_mode2_line{k}"] for k in range(2, 5)]
-    assert {prop(n, "tag").split()[1] for n in lines} == {"/lumensynth/comp/mode2"}
-    x, y, w, h = frame(lines[0])
-    assert x + w == touchosc_export.SIZE[0] - touchosc_export.MARGIN
-    assert all(frame(n)[0] + frame(n)[2] < x for n in logo.findall("children/node")      # the logo's, left of it
-               if n.get("type") != "LABEL" and frame(n)[1] >= y and n not in lines)
+    assert prop(kids["comp_mode2_picked"], "tag").split("\n")[0] == "/lumensynth/comp/mode2"
+    assert "comp_mode2_picker" in kids and "comp_mode2" not in kids                 # one button, its choices in its panel
     comp = page_with(blob, "comp_geo_position_x")
     assert prop(comp, "name") != prop(logo, "name")
     assert not [n for n in comp.iter("node") if "/lumensynth/comp/mode2" in (prop(n, "tag") or "")]
@@ -1590,7 +1591,7 @@ def test_a_control_placed_on_a_page_that_isnt_a_groups_stays_on_its_own(instrume
     blend["touchosc_page"] = "nowhere"
     blob, info = touchosc_export.for_patch(patch, dict(instrument.graph.instances), "Performance instrument")
     assert info["left_out"] == []
-    assert prop(page_with(blob, "comp_mode2"), "name") == prop(page_with(blob, "comp_geo_position_x"), "name")
+    assert prop(page_with(blob, "comp_mode2_picker"), "name") == prop(page_with(blob, "comp_geo_position_x"), "name")
 
 
 def test_a_control_placed_on_one_copy_of_a_design_keeps_the_copies_one_design(instrument):
@@ -1605,7 +1606,7 @@ def test_a_control_placed_on_one_copy_of_a_design_keeps_the_copies_one_design(in
     assert len(shared) == 4 and set(shared.values()) == {"page1"}
 
 
-def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(instrument):
+def test_a_pick_on_a_grid_line_clears_its_other_lines_itself(as_buttons, instrument):
     """The host sends no value back to the controller that set it, so a grid's line can't wait
     for the feedback to clear: a pick on one line notifies its other lines "clear" (CHOICE_SCRIPT),
     which find each other by name, <row> and <row>_line2.., in their page, a blend mode's and
@@ -1637,24 +1638,28 @@ def test_each_mirror_is_one_card_with_one_switch(instrument_export):
     assert [n for n in kids if n.endswith("_bypass")] == ["mirror1_bypass", "mirror2_bypass", "mirror3_bypass"]
     for n, row in ((1, "mirror1_mirror"), (2, "mirror2_mirror"), (3, "mirror3_shape")):
         assert f"/lumensynth/mirror{n}_mix/bypass" in ET.tostring(kids[f"mirror{n}_bypass"], encoding="unicode")
-        panel = kids[row + "_picker_panel"]         # its folds, behind one button (the maintainer: rows take too much room)
-        lines = [k for k in panel.findall("children/node") if k.get("type") == "RADIO"]
-        assert prop(lines[0], "name") == row and prop(panel, "visible") == "0" and prop(kids[row + "_picker"], "tag") == row + "_picker_panel"
+        if n < 3:
+            panel = kids[row + "_picker_panel"]     # its folds, behind one button (the maintainer: rows take too much room)
+            lines = [k for k in panel.findall("children/node") if k.get("type") == "RADIO"]
+            assert prop(lines[0], "name") == row and prop(panel, "visible") == "0" and prop(kids[row + "_picker"], "tag") == row + "_picker_panel"
+        else:                                       # three shapes: plain buttons
+            lines = [kids[row]]
+            assert prop(kids[row], "steps") == "3" and row + "_picker" not in kids
         assert not any("off" in prop(k, "tag").split() for k in lines)
         assert all(f'SWITCH = "mirror{n}_bypass"' in prop(k, "script") for k in lines)
         assert f'ROW = "{row}"' in prop(kids[f"mirror{n}_bypass"], "script")
         card = frame(kids[f"mirror{n}_bypass_card"])
-        for c in (f"mirror{n}_mix_crossfade", f"mirror{n}_rotate", row + "_picker", f"mirror{n}_mix_mode_picker"):
+        for c in (f"mirror{n}_mix_crossfade", f"mirror{n}_rotate", row + "_picker" if n < 3 else row, f"mirror{n}_mix_mode_picker"):
             f = frame(kids[c])
             assert card[0] <= f[0] and f[0] + f[2] <= card[0] + card[2], c
 
 
-def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(instrument_export):
-    """On A1, A2, B1 and B2 (the maintainer's ask) Geometry's Mirror offers no Off step: its six
+def test_mirrors_off_is_a_bypass_beside_its_name_over_three_pairs(as_buttons, instrument):
+    """Where Mirror stays buttons: on A1, A2, B1 and B2 (the maintainer's ask) Geometry's Mirror offers no Off step: its six
     folds are three lines of two, as tall together as the group's faders, and Off is a Bypass in
     the group's name row, beside Mirror's name, over the grid's second column, as tall as the
     other Bypasses."""
-    blob, _ = instrument_export
+    blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
     row = "page1_m3_mirror"
     lines = [kids[row], kids[row + "_line2"], kids[row + "_line3"]]
@@ -1725,12 +1730,12 @@ class LuaPage:
             c.notify("target", c.rt.table(t, n))
 
 
-def test_mirrors_bypass_sends_off_and_puts_the_fold_back(instrument_export):
+def test_mirrors_bypass_sends_off_and_puts_the_fold_back(as_buttons, instrument):
     """The Bypass (OFF_SCRIPT) is lit while the host's Mirror is off. Pressed, it sends "off" and
     clears the grid; released, it sends the fold last heard or picked for that Group, the first if
     none, and the grid shows it, as the host sends nothing back to the controller that set it. A
     pick on the grid while bypassed puts the Mirror on air, so the Bypass goes out."""
-    blob, _ = instrument_export
+    blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
     row = "page1_m3_mirror"
     page = LuaPage([kids[n] for n in (row, row + "_line2", row + "_line3", row + "_bypass")])
@@ -1942,7 +1947,87 @@ def _one_group(ctx, folder, modules):
     return blob
 
 
-def test_choices_named_alike_with_no_card_to_tell_them_apart_say_whose_they_are(ctx, tmp_path):
+def _rows(blob):
+    """The rows of choice buttons a layout plays on the page, not in a dropdown's panel: [(name, steps)].
+    Not a Router's inputs, a Quantize, a chain-picking Router's blend column, a tab row or the
+    Timing popout's beats in a bar."""
+    out = []
+
+    def walk(n):
+        if (prop(n, "name") or "").endswith(("_picker_panel", f"{TIMING}_panel")):
+            return
+        words = (prop(n, "tag") or "").split()
+        if (n.get("type") == "RADIO" and words[:1] in (["names"], ["grid"], ["numbers"])
+                and words[2:] != list(touchosc_export.CHAIN_BLENDS) and "/quantize" not in words[1]):
+            out.append((prop(n, "name"), int(prop(n, "steps"))))
+        for c in n.findall("children/node"):
+            walk(c)
+    walk(tree(blob).find("node"))
+    return out
+
+
+def test_every_choice_of_more_than_three_is_a_dropdown(instrument):
+    blob, info = instrument_layout(instrument)
+    assert [r for r in _rows(blob) if r[1] > 3] == [] and info["left_out"] == []
+
+
+def test_a_made_up_groups_choices_of_four_or_more_are_dropdowns_and_of_three_rows(ctx, tmp_path):
+    """One choice alone on its page too: no line of buttons need be saved."""
+    blob = _one_group(ctx, tmp_path, [("kaleidoscope", ["mode"]), ("geometry", ["mirror"])])
+    rows = _rows(blob)
+    pickers = [n for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith("_picker")]
+    assert pickers and all(steps <= 3 for _, steps in rows)
+
+
+def test_a_shared_pages_dropdown_plays_the_tab_picked(instrument):
+    """The instrument's chain pages: a blend mode's button names every chain's address, "|" between
+    them, and listens to each."""
+    blob, _ = instrument_layout(instrument)
+    picked = next(n for n in tree(blob).iter("node") if (prop(n, "name") or "").endswith("into_mode_picked"))
+    addresses = prop(picked, "tag").split("\n")[0].split("|")
+    heard = ["".join(v.text or "" for v in m.findall("path/partial/value")) for m in picked.findall("messages/osc")]
+    assert len(addresses) == 4 and heard == [a for a in addresses if a != "-"]       # only A2 and B2 blend into the side
+
+
+def test_a_dropdown_whose_first_choice_is_off_has_its_label_as_the_bypass(instrument):
+    """The maintainer: "Make the label a mirror bypass, outside of picker". On the chain pages Mirror's
+    name is a button over its dropdown, which lists the folds alone; both play every tab's address."""
+    blob, _ = instrument_layout(instrument)
+    page = pages(blob)[0]
+    kids = {prop(n, "name"): n for n in page.findall("children/node")}
+    row = "page1_m3_mirror"
+    bypass, title, picker = kids[row + "_bypass"], kids[row + "_bypass_name"], kids[row + "_picker"]
+    assert text_of(title) == "Mirror" and row + "_name" not in kids and frame(title) == frame(bypass)
+    (x, y, w, h), (px, py, pw, ph) = frame(bypass), frame(picker)
+    assert min(w, h, pw, ph) >= touchosc_export.BUTTON and (x, w) == (px, pw) and y + h <= py
+    folds = [c for c, _ in (line.split("=") for line in prop(kids[row + "_picked"], "tag").split("\n")[1:])]
+    lines = [n for n in kids[row + "_picker_panel"].findall("children/node") if n.get("type") == "RADIO"]
+    assert "off" not in folds and [c for n in lines for c in prop(n, "tag").split()[2:]] == folds and len(folds) == 6
+    assert prop(bypass, "tag").split()[2:] == [row, folds[0]] and len(paths(bypass)) == 4
+    assert touchosc_export.OFF_SCRIPT in prop(bypass, "script") and touchosc_export.BYPASS_SCRIPT in prop(bypass, "script")
+    order = list(kids)
+    for part in ("_card_shade", "_card_hatch"):
+        assert frame(kids[row + "_bypass" + part]) == frame(picker) and order.index(row + "_bypass" + part) > order.index(row + "_picker")
+
+
+@pytest.mark.parametrize("patch", [p for p in bundled.names()])
+def test_no_bundled_patchs_dropdown_offers_off_without_its_bypass_and_nothing_overlaps(ctx, tmp_path, patch):
+    with Host((W, H), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path)) as h:
+        h.load_patch(bundled.read(patch))
+        h.set_time(0.1)
+        h.run_frame()
+        blob, _ = touchosc_export.for_patch(h.patch(), dict(h.graph.instances), "Rig")
+    assert _broken(blob) == []
+    for group in tree(blob).iter("node"):
+        kids = {prop(n, "name"): n for n in group.findall("children/node")}
+        for name, n in kids.items():
+            if (name or "").endswith("_picked") and "\noff=" in prop(n, "tag"):
+                assert "switches" in name or name.removesuffix("_picked") + "_bypass" not in kids
+            if (name or "").endswith("_picker"):
+                assert min(frame(n)[2:]) >= touchosc_export.BUTTON
+
+
+def test_choices_named_alike_with_no_card_to_tell_them_apart_say_whose_they_are(as_buttons, ctx, tmp_path):
     """The user, 2026-12-25: three mirrors' "Edge" beside each other, each named just that."""
     def said(modules):
         page = pages(_one_group(ctx, tmp_path, modules))[0]
@@ -2110,20 +2195,17 @@ def test_a_blend_mode_shows_eight_modes_short_each_50_right_of_its_full(instrume
     The crossfader, A2 and B2 have Reveal ("reveal" on their Controls) where the mirrors and the logo have Mask."""
     blob, _ = instrument_layout(instrument)
     texts = {prop(n, "name"): text_of(n) for n in tree(blob).iter("node") if n.get("type") == "LABEL"}
-    row = next(n for n in tree(blob).iter("node") if prop(n, "name") == "crossfader_mode")
-    assert prop(row, "tag").split()[2:] == ["alpha", "reveal", "add", "difference", "difference_inverted"]
+    def steps(name):                                # a row's, or all its lines'
+        return [w for n in tree(blob).iter("node") if n.get("type") == "RADIO"
+                and re.fullmatch(name + r"(_line\d+)?", prop(n, "name")) for w in prop(n, "tag").split()[2:]]
+    assert steps("crossfader_mode") == ["alpha", "reveal", "add", "difference", "difference_inverted"]
+    texts.update({re.sub(r"_line\d+_", "_", name): t for name, t in texts.items()})     # a panel's lines are named apart
     assert [texts[f"crossfader_mode_{c}"] for c in ("alpha", "reveal", "add", "difference", "difference_inverted")] == \
         ["Alpha", "Reveal", "Add", "Diff", "IDiff"]
-    mirrors = [prop(n, "tag").split()[2:] for n in tree(blob).iter("node") if (prop(n, "name") or "").startswith("mirror")
-               and "luma" not in (prop(n, "tag") or "") and "mask" in (prop(n, "tag") or "").split()]
-    assert mirrors and all("reveal" not in m for m in mirrors)
-    assert any((prop(n, "tag") or "").split()[2:] == ["alpha", "mask"] for n in tree(blob).iter("node")
-               if "mirror" not in (prop(n, "name") or ""))
-    chains = next(p for p in pages(blob) if prop(p, "name") == "page1")
-    kids = {prop(n, "name"): n for n in chains.findall("children/node")}
-    lines = [kids["page1_into_mode"]] + [kids[f"page1_into_mode_line{k}"] for k in range(2, 5)]
-    assert [prop(n, "tag").split()[2:] for n in lines] == [["alpha", "reveal"], ["add", "add_50"], ["difference", "difference_50"],
-                                                            ["difference_inverted", "difference_inverted_50"]]
+    mirrors = [steps(f"mirror{n}_mix_mode") for n in (1, 2, 3)]
+    assert all("mask" in m and "reveal" not in m for m in mirrors)
+    assert steps("page1_into_mode") == ["alpha", "reveal", "add", "add_50", "difference", "difference_50",
+                                        "difference_inverted", "difference_inverted_50"]
 
 
 def test_an_input_named_like_the_routing_stays_with_the_inputs(instrument):
@@ -2174,7 +2256,7 @@ def test_a_bus_row_is_its_program_over_its_preview_unnamed_then_take(instrument)
     assert room / 10 >= 70 and touchosc_export.FULL_STEPS > 10
 
 
-def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(instrument):
+def test_a_geometry_cluster_holds_its_rows_and_groups_follow_the_chain(as_buttons, instrument):
     """As the rig's layer page, the geometry (its XY pad, Zoom, Rotate, Flips and its Mirror) is one
     cluster, so the colour faders beside it stand taller than if Mirror took a line across the
     page; Mirror is a grid at its right, between the Flips and the blend grid (the maintainer's
@@ -2463,7 +2545,8 @@ def test_the_bar_s_menus_hold_a_tile_per_page_and_close(instrument, styled):
     for name, menu in menus.items():
         assert prop(menu, "visible") == "0"
         kids = {prop(n, "name"): n for n in menu.findall("children/node")}
-        assert prop(kids[f"{name}_close"], "tag") == "close" and frame(kids[f"{name}_close"])[1] == touchosc_export.TOP_H
+        assert prop(kids[f"{name}_close"], "tag") == "close"
+        assert frame(menu)[1] + frame(kids[f"{name}_close"])[1] == touchosc_export.TOP_H
         tiles = [n for k, n in kids.items() if k.endswith("_go")]
         assert tiles and all(frame(n)[2] >= 44 and frame(n)[3] >= 44 for n in tiles)
         assert all(prop(n, "script") == touchosc_export.MENU_SCRIPT for n in tiles)
@@ -2475,6 +2558,33 @@ def test_the_bar_s_menus_hold_a_tile_per_page_and_close(instrument, styled):
     lines = prop(bar, "tag").split("\n")
     assert prop(bar, "script") == touchosc_export.BAR_SCRIPT and lines[0].split()[1] == "perform"
     assert [ln.split()[1] for ln in lines].count("setup") == len(tab_row(blob, "setup_tabs"))
+
+
+def test_nothing_over_the_top_bar_takes_its_touches(instrument, styled):
+    """TouchOSC gives a touch to the group on top, empty there or not: a menu whose group covered the bar
+    left Perform dead while it was open (2026-12-26). The web page lets such a touch through, so only
+    the layout shows it."""
+    blob, _ = styled(instrument)
+    kids = tree(blob).find("node").findall("children/node")
+    names = [prop(n, "name") for n in kids]
+    over = kids[names.index("bar") + 1:]
+    assert {"menu_inputs", "menu_routing", "menu_setup"} <= {prop(n, "name") for n in over}
+    covering = [prop(n, "name") for n in over if prop(n, "interactive") != "0" and frame(n)[2] and frame(n)[3]
+                and frame(n)[1] < touchosc_export.TOP_H]
+    assert covering == []
+
+
+def test_what_opens_over_a_page_has_a_border_that_stands_out(instrument, styled):
+    """Each menu, dropdown, popout and the Timing panel is framed in one light colour, whatever the page under it."""
+    blob, _ = styled(instrument)
+    every = {prop(n, "name"): n for n in tree(blob).iter("node")}
+    panels = [n for n in every if re.search(r"^menu_[a-z]+$|_picker_panel$|_popout\d+$|^timing_panel$|^pop_back$", n or "")]
+    assert len(panels) > 8
+    for name in panels:
+        edge = every[name + "_edge"]
+        assert prop(edge, "outline") == "1" and prop(edge, "background") == "0" and prop(edge, "interactive") == "0"
+        behind = every.get(name + "_back") or every.get(name + "_box") or every.get(name + "_panel")
+        assert behind is None or frame(edge) == frame(behind)
 
 
 def test_each_module_stands_on_a_card_of_its_own(instrument, styled):
@@ -2544,7 +2654,10 @@ def test_a_tab_its_level_and_its_page_share_a_colour(instrument, styled):
         if t == 1:
             assert controls and all(near(colour_of(c), perform[k]) for c in controls), text
         else:                                                       # recoloured as the tab points them
-            assert all("Color(value[3], value[4], value[5])" in prop(c, "script") for c in controls), text
+            page_of = next(p for p in pages(blob) if prop(p, "name") == page)
+            picked = [n for n in page_of.findall("children/node") if (prop(n, "name") or "").endswith("_picked")]
+            assert all("Color(value[3], value[4], value[5])" in prop(c, "script") for c in picked
+                       + [c for c in controls if not prop(c, "name").endswith("_picker")]), text     # a picker's: its label recolors it
     assert "self.color = Color(c[1], c[2], c[3])" in prop(nodes["tabs"], "script")
 
 
@@ -3434,6 +3547,7 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
       inputs = make("menu_inputs", root, {visible = false}); setupm = make("menu_setup", root, {visible = false})
       opener = make("bar_inputs", bar, {tag = "open:menu_inputs"})
       tile = make("setup_tabs_3_go", setupm, {tag = "go:0:setup_tabs:2"})
+      bar.notify = function(self, key) told = key end
     """)
     menu, bar = te.MENU_SCRIPT, te.BAR_SCRIPT
     g = lua.globals()
@@ -3453,6 +3567,7 @@ def test_the_bar_s_menus_open_close_and_pick_a_page_in_lua():
     g.tile["values"]["x"] = 1
     tile.onValueChanged("x")
     assert (g.master["values"]["x"], g.setup_tabs["values"]["x"], g.inputs.visible) == (0, 2, False)
+    assert g.told == "close"                                         # what the bar had popped out goes too
     bar_env.update()
     assert g.bar.children[3].color.a == 1 and g.bar.children[1].color.a == touchosc_export.TAB_OFF
     assert (g.tab.visible, g.tab.tag, g.tab_label["values"]["text"]) == (True, "go:0:setup_tabs:2", "NDI PTZ")
@@ -3489,14 +3604,14 @@ def test_a_bypass_dims_its_card_and_says_bypassed_in_lua():
     assert (g.card.color.g, g.card.color.a) == (1.0, te.CARD_FILL)
 
 
-def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(instrument_export):
+def test_a_bypassed_card_is_hatched_and_mirrors_bypass_looks_like_the_others(as_buttons, instrument):
     """#736: each card with a Bypass has a hatch, rows of faint slashes over the card's controls,
     hidden till the Bypass is on (BYPASS_SCRIPT), touches passing through. No slash crosses a label's
     text, and the labels are drawn over the shade and the hatch, so a bypassed card still reads.
     Mirror's Off-as-Bypass is a Bypass as the others: the Bypass look in its script, "Bypassed" in an
     outline box, and while on, a shade and a hatch over its grid's lines (Mirror stands in
     Geometry's card, which its own Bypass dims)."""
-    blob, _ = instrument_export
+    blob, _ = instrument_layout(instrument)
     kids = {prop(n, "name"): n for n in pages(blob)[0].findall("children/node")}
     hatches = [n for name, n in kids.items() if name.endswith("_card_hatch") and name[:-len("_hatch")] in kids]
     assert len(hatches) == 3                                                    # Colour, Luma key, Geometry

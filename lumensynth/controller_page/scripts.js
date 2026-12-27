@@ -201,28 +201,77 @@ B.PICK = (self, env) => {             // a picker's line of choices: a pick show
   env.onValueChanged = key => {
     picking(key);
     if (key === "x" && self.values.x >= 0) {
-      const l = self.parent.parent.findByName(self.name.replace(/_line\d+$/, "") + "_picked");
+      const picked = self.name.replace(/_line\d+$/, "") + "_picked";
+      const l = self.parent.parent.findByName(picked) || root.findByName(picked, true);
       if (l) l.notify("picked", env.choice());
     } else if (key === "touch" && !self.values.touch) self.parent.visible = false;
   };
 };
 
+B.BUS = (self, env) => {              // a Bus router's Program or Preview row: a touch has the bar's page button follow it
+  const busing = env.onValueChanged;
+  env.onValueChanged = key => {
+    busing(key);
+    if (key !== "touch" || !self.values.touch) return;
+    const bar = root.findByName("bar");
+    if (bar) bar.notify("bus", self.name);
+  };
+};
+
 B.PICKED = (self, env) => {           // what a picker is on, on its button
-  let address = null, texts = null;
+  let addresses = null, texts = null, active = 1, first = null;
+  const heard = {};
+  const parse = () => {
+    if (texts !== null) return;
+    const [head, ...lines] = self.tag.split("\n");
+    addresses = head.split("|").map(lower);
+    first = lines.length ? lower(lines[0].slice(0, lines[0].indexOf("="))) : null;
+    texts = new Map(lines.map(l => [lower(l.slice(0, l.indexOf("="))), l.slice(l.indexOf("=") + 1)]));
+  };
   const show = choice => {
-    if (texts === null) {
-      const [first, ...lines] = self.tag.split("\n");
-      address = first;
-      texts = new Map(lines.map(l => [lower(l.slice(0, l.indexOf("="))), l.slice(l.indexOf("=") + 1)]));
-    }
     const t = choice === null || choice === undefined ? undefined : texts.get(lower(tostr(choice)));
     if (t !== undefined) self.values.text = t;
   };
-  env.onReceiveNotify = (key, value) => { if (key === "picked") show(value); };
+  function retarget(value) {
+    active = value[0];
+    const address = addresses[active - 1], has = address !== undefined && address !== "-";
+    const base = self.name.replace(/_picked$/, "");
+    for (const suffix of ["_picker", "_name", "_picked", "_opens"]) {
+      const part = self.parent.findByName(base + suffix);
+      if (!part) continue;
+      part.visible = has;
+      if (suffix === "_picker" && value[2] !== undefined) part.color = Color(value[2], value[3], value[4]);
+    }
+    const panel = self.parent.findByName(base + "_picker_panel");
+    if (panel) {
+      panel.visible = false;
+      for (const child of panel.children) child.notify("target", value);
+    }
+    if (!has) return;
+    const bypass = self.parent.findByName(base + "_bypass");     // its "off" a button: none of the choices
+    if (!bypass) show(heard[address]);
+    else {
+      if (heard[address] !== undefined) bypass.notify("fold", heard[address]);
+      show(heard[address] ?? first);
+    }
+  }
+  env.onReceiveNotify = (key, value) => {
+    parse();
+    if (key === "picked") {
+      if (addresses[active - 1] !== undefined) heard[addresses[active - 1]] = value;
+      show(value);
+      const bypass = self.parent.findByName(self.name.replace(/_picked$/, "_bypass"));
+      if (bypass) bypass.notify("picked", value);
+    } else if (key === "target") retarget(value);
+  };
   env.onReceiveOSC = message => {
-    show(null);
-    if (lower(message[0]) !== lower(address)) return false;
-    if (message[1][0] !== undefined) show(message[1][0].value);
+    parse();
+    const path = lower(message[0]);
+    if (!addresses.includes(path)) return false;
+    if (message[1][0] !== undefined && texts.has(lower(tostr(message[1][0].value)))) {
+      heard[path] = message[1][0].value;
+      if (addresses[active - 1] === path) show(heard[path]);
+    }
     return true;
   };
 };
@@ -252,8 +301,9 @@ B.OFF = (self, env) => {
   }
   function lit(on) { quiet = true; self.values.x = on ? 1 : 0; quiet = false; }
   function eachLine(key, value) {
+    const home = self.parent.findByName(row + "_picker_panel") || self.parent;     // a dropdown's: in its panel
     for (let k = 1; k <= 16; k++) {
-      const line = self.parent.findByName(k === 1 ? row : row + "_line" + k);
+      const line = home.findByName(k === 1 ? row : row + "_line" + k);
       if (line) line.notify(key, value);
     }
   }
@@ -261,6 +311,7 @@ B.OFF = (self, env) => {
   env.onReceiveNotify = (key, value) => {
     if (row === null) parse();
     if (key === "picked") { if (address !== null) last[lower(address)] = value; lit(false); return; }
+    if (key === "fold") { if (address !== null) last[lower(address)] = value; return; }     // the dropdown beside it shows it
     if (key !== "target") return;
     const t = value[0], n = value[1], msgs = self.messages.OSC, per = msgs.length / n;
     active = t;
@@ -269,8 +320,10 @@ B.OFF = (self, env) => {
     msgs.forEach((m, i) => { m.enabled = address !== null && Math.floor(i / per) + 1 === t; });
     self.visible = address !== null;
     if (address === null) lit(false);       // no Mirror on this tab: nothing bypassed to show
-    const l = self.parent.findByName(self.name + "_label");
-    if (l) l.visible = address !== null;
+    for (const suffix of ["_label", "_name"]) {
+      const l = self.parent.findByName(self.name + suffix);
+      if (l) l.visible = address !== null;
+    }
     if (env.retargeted) env.retargeted();   // BYPASS's look again, after the recolour (#736)
   };
   env.onReceiveOSC = message => {
@@ -492,6 +545,8 @@ B.BYPASS = (self, env, text) => {   // a module's Bypass (#727): shown by more t
     self.color = Color(c.r, c.g, c.b, on ? 0 : 1);
     const l = self.parent.findByName(self.name + "_label");
     if (l) { l.values.text = on ? "Bypassed" : "Bypass"; l.outline = on; }
+    const own = self.parent.findByName(self.name + "_name");     // a dropdown's label, itself the Bypass
+    if (own) own.outline = on;
     for (const [suffix, off, dim] of CARD) {
       const b = self.parent.findByName(self.name + suffix);
       if (b) { const k = b.color; b.color = Color(k.r, k.g, k.b, on ? dim : off); }
@@ -515,12 +570,14 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
     const open = param(self.tag, /open:(\S+)/, null);
     if (open !== null) {
       close(open);
-      const menu = root.findByName(open);
+      const menu = root.findByName(open), over = root.findByName("bar");
+      if (over) over.notify("close");
       if (menu) menu.visible = !menu.visible;
       return;
     }
     close(null);
-    const go = /go:(\d+)(\S*)/.exec(self.tag);
+    const go = /go:(\d+)(\S*)/.exec(self.tag), bar = root.findByName("bar");
+    if (bar && (go || self.tag === "pop")) bar.notify(go ? "close" : "pop");
     if (!go) return;
     const inner = /^:([^:]+):(\d+)$/.exec(go[2]);
     if (inner) { const row = root.findByName(inner[1], true); if (row) row.values.x = +inner[2]; }
@@ -531,11 +588,16 @@ B.MENU = (self, env) => {           // a top bar's button or a menu's tile (#727
 
 B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose page shows, and that page's own tab
   const DIM = +param(text, /local DIM = (\S+)/, 0.5);
-  let pages = [], master = null, shown = null;
+  let pages = [], master = null, shown = null, buses = new Map(), followed = null, back = null;
+  let tabs = null, at = null, bus = null, program = null, preview = null, was = null, told = null;
+  let pops = new Map(), popped = null, home = null, placed = null;
   function parse() {
-    pages = [];
+    pages = []; buses = new Map();
+    const box = self.findByName("bar_tab_box");
+    for (const l of lines((box && box.tag) || "")) { const w = words(l); if (w[0] === "bus" && w.length > 4) buses.set(w[1], w.slice(1)); if (w[0] === "pop") pops.set(w[1], [...w.slice(2, 5).map(Number), ...w.slice(5)]); }
     for (const line of lines(self.tag)) {
       const m = /^(\S+) (\S+) ([0-9a-fA-F]{6}) (.*)$/.exec(line);
+      if (m && m[2] === "perform" && back === null) back = m[1];
       if (m) pages.push([m[1], m[2], [0, 1, 2].map(i => parseInt(m[3].substr(2 * i, 2), 16) / 255), m[4]]);
     }
   }
@@ -552,23 +614,144 @@ B.BAR = (self, env, text) => {      // the top bar (#727): lights the item whose
     }
     return null;
   }
+  const picked = (row, step) => (/^([^:]+:\d+)/.exec(words(row.tag)[step + 1] || "") || [null, null])[1];    // "<page>:<t>"
+  const show = (name, on) => { const n = root.findByName(name, true); if (n) n.visible = on; };
+  let mine = [], picks = [], kept = new Set();     // the popped page's controls; its source buttons; those of them it showed
+  let opened = [];                   // the panels opened since they were last closed: a panel, or its button
+  function dismiss() {
+    for (const name of opened) {
+      const n = root.findByName(name, true);
+      if (!n) continue;
+      if (name.endsWith("_panel")) n.visible = false; else n.notify("close");
+    }
+    opened = [];
+  }
+  function place() {                 // the page popped out, its controls under the bar; false: they need more room than there is
+    for (const c of picks) if (c.visible) { kept.add(c); c.visible = false; }
+    let open = null, from = null, to = null, [top, foot, most] = pops.get(popped.name);
+    for (const c of mine) {
+      if (!c.visible) continue;
+      if (/_popout\d+$|_picker_panel$/.test(c.name)) open = c;
+      else if (c.frame.h > 1) { from = Math.min(from ?? c.frame.y, c.frame.y); to = Math.max(to ?? c.frame.y, c.frame.y + c.frame.h); }
+    }
+    let y = top - (from ?? 0);
+    if (open) {
+      const tall = open.frame.y + open.frame.h;
+      y = /_picker_panel$/.test(open.name) ? foot - tall : home[0]; foot = y + tall;
+    } else if (to !== null) {
+      foot = Math.max(foot, y + to);
+      if (foot > most) return false;
+    }
+    if (placed === `${y} ${foot}`) return true;
+    placed = `${y} ${foot}`;
+    popped.frame.y = y; popped.frame.h = foot - y;
+    const back = root.findByName("pop_back", true);
+    if (back) for (const n of [back, ...back.children]) n.frame.h = foot - back.frame.y;
+    return true;
+  }
+  const cut = (group, on) => { if (group.el) group.el.style.clipPath = on ? "inset(0)" : ""; };     // as TouchOSC cuts every group
+  function shut(hide) {
+    if (!popped) return;
+    popped.frame.y = home[0]; popped.frame.h = home[1];
+    cut(popped, false);
+    for (const c of kept) c.visible = true;
+    if (hide) popped.visible = false;
+    popped = home = placed = told = null;
+    mine = []; picks = []; kept = new Set();
+    show("pop_back", false); show("bar_pop_back", false);
+  }
+  function pop(page, want) {         // opens a tab of a source's page over Perform, or points the page open at it; false: no room
+    const [name, t] = want.split(":"), group = root.findByName(name, true);
+    if (!group) return true;
+    if (popped !== group) {
+      shut(true);
+      popped = group; home = [group.frame.y, group.frame.h];
+      const starts = pops.get(name).slice(3);
+      for (const c of group.children) (starts.some(s => c.name.startsWith(s)) ? picks : mine).push(c);
+    }
+    const n = +(words(master.tag)[+page[0] + 1].split(":")[2]);
+    for (const c of group.children) c.notify("target", [+t, n, page[2][0], page[2][1], page[2][2]]);
+    if (!place()) { shut(true); return false; }
+    const parts = split(group.tag || "");
+    sendOSC(SYNC, ...((parts[Math.min(+t, parts.length) - 1] || "").match(/[\w]+/g) || []));
+    cut(group, true); show("pop_back", true); show("bar_pop_back", true);
+    group.visible = true;
+    return true;
+  }
+  function source() {                // the page of the source the picked tab's Bus router has on the bus followed
+    const perform = root.findByName("perform");
+    if (!perform || !perform.visible) return [null, false];
+    if (!tabs) tabs = perform.findByName("tabs");
+    if (!tabs) return [null, false];
+    if (tabs.values.x !== at) {
+      at = tabs.values.x; bus = program = preview = was = followed = null;
+      const word = picked(tabs, Math.floor(at)), [page, t] = (word || ":").split(":");
+      if (word) bus = buses.get(`${page.replace(/_t\d+$/, "")}:${t}`) || null;
+      const group = bus && root.findByName(page, true);
+      if (group) {
+        program = group.findByName(bus[1], true); preview = group.findByName(bus[2], true);
+        was = program ? program.values.x : null;
+      }
+    }
+    if (!bus) return [null, false];
+    if (program && program.values.x !== was) { was = program.values.x; followed = null; }
+    const by = !!preview && followed === bus[2] && !(program && preview.values.x === program.values.x), row = by ? preview : program;
+    const want = row && row.values.x >= 0 ? bus[Math.floor(row.values.x) + 3] : undefined;
+    if (want === undefined || want === "-") return [null, false];
+    const page = pages.find(p => /^\d+$/.test(p[0]) && picked(master, +p[0]) === want);
+    return page ? [page, by, want] : [null, false];
+  }
+  function follow(box, button, label) {
+    const on = at, [page, by, want] = source();
+    if (at !== on) { dismiss(); shut(true); }     // another tab picked: that tab's own page
+    if (popped && !place()) shut(true);
+    const now = page ? page[0] + (by ? " preview" : "") : "";
+    if (now === told) return;
+    const first = told === null;
+    told = now;
+    if (popped && !page) { shut(true); told = now; } else if (popped && !first) { pop(page, want); told = now; }
+    if (page) {
+      box.color = Color(page[2][0], page[2][1], page[2][2], popped ? 1 : DIM);
+      label.values.text = page[3] + (by ? " (Preview)" : "");
+      button.tag = pops.has(want.split(":")[0]) ? "pop" : "go:" + page[0];
+    }
+    box.visible = button.visible = label.visible = !!page;
+  }
   env.init = () => parse();
+  env.onReceiveNotify = (key, value) => {
+    if (key === "bus") followed = value;
+    if (key === "opened") opened.push(value);
+    if (key === "close" || key === "pop") dismiss();
+    if (key === "close" || (key === "pop" && popped)) shut(true);
+    else if (key === "pop" && master) {
+      const [page, , want] = source();
+      if (page && pops.has(want.split(":")[0])) { if (!pop(page, want)) master.values.x = +page[0]; told = null; }
+    }
+  };
   env.update = () => {
     if (!master) master = root.findByName("master");
     if (!master) return;
     const page = current();
-    if (page === null || page === shown) return;
-    shown = page;
+    if (page === null) return;
+    const box = self.findByName("bar_tab_box"), button = self.findByName("bar_tab"), label = self.findByName("bar_tab_label");
+    if (page === shown) {
+      if (buses.size && page[1] === "perform" && box && button && label) follow(box, button, label);
+      return;
+    }
+    dismiss();
+    shut(false);                     // the pager has shown and hidden the pages itself
+    shown = page; told = null;
     for (const kid of self.children) {
       const item = param(kid.name, /^bar_(.+)_box$/, null);
       if (item !== null && item !== "tab") { const c = kid.color; kid.color = Color(c.r, c.g, c.b, item === page[1] ? 1 : DIM); }
     }
-    const box = self.findByName("bar_tab_box"), button = self.findByName("bar_tab"), label = self.findByName("bar_tab_label");
     if (!box || !button || !label) return;
+    if (page[1] === "perform") back = page[0];
+    if (page[1] === "perform" && buses.size) return follow(box, button, label);
     if (page[1] === "perform") { const c = box.color; box.color = Color(c.r, c.g, c.b, DIM); return; }
     box.color = Color(page[2][0], page[2][1], page[2][2], 1);
     label.values.text = page[3];
-    button.tag = "go:" + page[0];
+    button.tag = "go:" + (buses.size && back !== null ? back : page[0]);
     box.visible = button.visible = label.visible = true;
   };
 };
@@ -1502,6 +1685,8 @@ B.POPOUT = (self, env) => {        // a Source panel's button for the panel of w
     if (!crosspoints.length) parse();
     open = !open;
     show();
+    const bar = root.findByName("bar");
+    if (open && bar) bar.notify("opened", self.name);
   };
   env.onReceiveNotify = (key, value) => {
     if (!crosspoints.length) parse();
@@ -1541,8 +1726,10 @@ B.POPOUT_CLOSE = (self, env) => {
 B.TIMING = (self, env) => {        // the Timing popout's button and its Close
   env.onValueChanged = key => {
     if (key !== "x" || self.values.x < 0.5) return;
-    const p = self.parent.findByName(self.tag) || root.findByName(self.tag, true);
-    if (p) p.visible = !p.visible;
+    const p = self.parent.findByName(self.tag) || root.findByName(self.tag, true), bar = root.findByName("bar");
+    if (!p) return;
+    p.visible = !p.visible;
+    if (p.visible && bar) bar.notify("opened", self.tag);
   };
 };
 
@@ -1617,6 +1804,7 @@ const MARKERS = [
   ["SPARE", "-- A grid's last line of one choice for MagicLumenSynth"],
   ["SWITCH", "-- A row that switches its card on for MagicLumenSynth"],
   ["PICK", "-- A picker's line of choices for MagicLumenSynth"],
+  ["BUS", "-- A Bus router's Program or Preview row for MagicLumenSynth"],
   ["PICKED", "-- What a picker is on, on its button, for MagicLumenSynth"],
   ["SWITCHED", "-- A Bypass that a row of choices lifts for MagicLumenSynth"],
   ["OFF", "-- A grid's Bypass for MagicLumenSynth:"],

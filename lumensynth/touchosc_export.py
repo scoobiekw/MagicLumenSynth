@@ -59,6 +59,7 @@ from . import performance_marks
 from . import routers
 from . import saved_colours
 from . import short_labels
+from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .controller_layout import MADE
 from .controller_layout import TOUCH
@@ -356,7 +357,8 @@ local picking = onValueChanged
 function onValueChanged(key)
   picking(key)
   if key == "x" and self.values.x >= 0 then
-    local l = self.parent.parent:findByName(string.gsub(self.name, "_line%d+$", "") .. "_picked")
+    local picked = string.gsub(self.name, "_line%d+$", "") .. "_picked"
+    local l = self.parent.parent:findByName(picked) or root:findByName(picked, true)     -- in a group of its source's
     if l ~= nil then l:notify("picked", choices[math.floor(self.values.x) + 1]) end
   elseif key == "touch" and not self.values.touch then
     self.parent.visible = false
@@ -364,30 +366,99 @@ function onValueChanged(key)
 end
 """
 
+BUS_SCRIPT = """\
+-- A Bus router's Program or Preview row for MagicLumenSynth (after CHOICE_SCRIPT): a touch has the
+-- top bar's page button follow it (BAR_SCRIPT), even one on the source it had.
+local busing = onValueChanged
+
+function onValueChanged(key)
+  busing(key)
+  if key ~= "touch" or not self.values.touch then return end
+  local bar = root:findByName("bar")
+  if bar ~= nil then bar:notify("bus", self.name) end
+end
+"""
+
 PICKED_SCRIPT = """\
 -- What a picker is on, on its button, for MagicLumenSynth: the tag is its address, then a line for
 -- each choice, "<choice>=<text>"; the host's feedback names the choice, and so does a pick.
-local address, texts = nil, nil
+-- On a page shared by several Groups the address is one per Group, "a1|a2|...", "-" for a Group
+-- without it, and every one is heard and kept. The tab row notifies "target" {t, n, r, g, b}: the
+-- picker shows Group t's choice in tab t's colour, hidden for a Group without it, its panel closed
+-- and its panel's rows told. With a Bypass for "off" beside it (<row>_bypass, OFF_SCRIPT), "off"
+-- is no choice of its own: it goes on showing the choice that comes back, the first where none
+-- was heard, and tells the Bypass of a pick ("picked") and of a tab's choice ("fold").
+local addresses, texts, heard, active, first = {}, nil, {}, 1, nil
+
+local function parse()
+  if texts ~= nil then return end
+  texts = {}
+  for a in string.gmatch(string.match(self.tag, "^[^\\n]+"), "[^|]+") do addresses[#addresses + 1] = string.lower(a) end
+  for c, t in string.gmatch(self.tag, "\\n([^=\\n]+)=([^\\n]*)") do
+    first = first or string.lower(c)
+    texts[string.lower(c)] = t
+  end
+end
 
 local function show(choice)
-  if texts == nil then
-    texts = {}
-    address = string.match(self.tag, "^[^\\n]+")
-    for c, t in string.gmatch(self.tag, "\\n([^=\\n]+)=([^\\n]*)") do texts[string.lower(c)] = t end
-  end
   local t = choice ~= nil and texts[string.lower(tostring(choice))] or nil
   if t ~= nil then self.values.text = t end
 end
 
+local function retarget(value)
+  active = value[1]
+  local address = addresses[active]
+  local has = address ~= nil and address ~= "-"
+  local base = string.gsub(self.name, "_picked$", "")
+  for _, suffix in ipairs({"_picker", "_name", "_picked", "_opens"}) do
+    local part = self.parent:findByName(base .. suffix)
+    if part ~= nil then
+      part.visible = has
+      if suffix == "_picker" and value[3] ~= nil then part.color = Color(value[3], value[4], value[5]) end
+    end
+  end
+  local panel = self.parent:findByName(base .. "_picker_panel")
+  if panel ~= nil then
+    panel.visible = false
+    local children = panel.children
+    for i = 1, #children do children[i]:notify("target", value) end
+  end
+  if not has then return end
+  local bypass = self.parent:findByName(base .. "_bypass")
+  if bypass == nil then
+    show(heard[address])
+  else
+    if heard[address] ~= nil then bypass:notify("fold", heard[address]) end
+    show(heard[address] or first)
+  end
+end
+
 function onReceiveNotify(key, value)
-  if key == "picked" then show(value) end
+  parse()
+  if key == "picked" then
+    if addresses[active] ~= nil then heard[addresses[active]] = value end
+    show(value)
+    local bypass = self.parent:findByName((string.gsub(self.name, "_picked$", "_bypass")))
+    if bypass ~= nil then bypass:notify("picked", value) end
+  elseif key == "target" then
+    retarget(value)
+  end
 end
 
 function onReceiveOSC(message, connections)
-  show(nil)
-  if address == nil or string.lower(message[1]) ~= string.lower(address) then return false end
-  if message[2][1] ~= nil then show(message[2][1].value) end
-  return true
+  parse()
+  local path = string.lower(message[1])
+  for _, address in ipairs(addresses) do
+    if address == path then
+      local arg = message[2][1]
+      if arg ~= nil and texts[string.lower(tostring(arg.value))] ~= nil then      -- "off" with a Bypass: none of them
+        heard[path] = arg.value
+        if addresses[active] == path then show(heard[path]) end
+      end
+      return true
+    end
+  end
+  return false
 end
 """
 
@@ -419,7 +490,9 @@ OFF_SCRIPT = """\
 -- the choice last heard or picked for that address (the first, if none) and shows it on the
 -- lines, as the host sends no value back to the controller that set it. Its messages only
 -- receive, one block per Group: the tab row's "target" {t, n, r, g, b} enables Group t's and
--- picks the address it plays; the choice kept for each address stays.
+-- picks the address it plays; the choice kept for each address stays. Beside a dropdown (<row>
+-- its picker's name) the lines are in <row>_picker_panel, and its label tells it the choice it
+-- shows for the tab picked (notify "fold"), which letting go puts back.
 local addresses, active, address, row, first = {}, 1, nil, nil, nil
 local last = {}                         -- an address in lower case -> the choice last heard or picked
 local quiet = false
@@ -441,8 +514,9 @@ local function lit(on)
 end
 
 local function lines(key, value)
+  local home = self.parent:findByName(row .. "_picker_panel") or self.parent      -- a dropdown's: in its panel
   for k = 1, 16 do
-    local line = self.parent:findByName(k == 1 and row or row .. "_line" .. k)
+    local line = home:findByName(k == 1 and row or row .. "_line" .. k)
     if line ~= nil then line:notify(key, value) end
   end
 end
@@ -458,6 +532,10 @@ function onReceiveNotify(key, value)
     lit(false)
     return
   end
+  if key == "fold" then                 -- what the dropdown beside it shows: on air once let go
+    if address ~= nil then last[string.lower(address)] = value end
+    return
+  end
   if key ~= "target" then return end
   local t, n = value[1], value[2]
   local msgs = self.messages.OSC
@@ -468,8 +546,10 @@ function onReceiveNotify(key, value)
   for i = 1, #msgs do msgs[i].enabled = address ~= nil and math.floor((i - 1) / per) + 1 == t end
   self.visible = address ~= nil
   if address == nil then lit(false) end -- no Mirror on this tab: nothing bypassed to show
-  local l = self.parent:findByName(self.name .. "_label")
-  if l ~= nil then l.visible = address ~= nil end
+  for _, suffix in ipairs({"_label", "_name"}) do
+    local l = self.parent:findByName(self.name .. suffix)
+    if l ~= nil then l.visible = address ~= nil end
+  end
   if retargeted ~= nil then retargeted() end    -- BYPASS_SCRIPT's look again, after the recolour (#736)
 end
 
@@ -826,7 +906,7 @@ end
 BYPASS_SCRIPT = """\
 -- A module's Bypass for MagicLumenSynth (#727), shown by more than colour while it is on (the
 -- host's feedback): the button's fill goes and its label (<name>_label) reads "Bypassed" in a white
--- outline; its card dims (<name>_card, <name>_card_edge), a shade (<name>_card_shade) dims its
+-- outline (one named for its choice, <name>_name, keeps its text); its card dims (<name>_card, <name>_card_edge), a shade (<name>_card_shade) dims its
 -- controls and a hatch (<name>_card_hatch, #736) crosses them, clear of their names. After any other script of the
 -- button: theirs run first.
 local CARD = {{"_card", %(fill)s, %(dim_fill)s}, {"_card_edge", %(edge)s, %(dim_edge)s}}
@@ -841,6 +921,8 @@ local function show()
     if on then l.values.text = "Bypassed" else l.values.text = "Bypass" end
     l.outline = on
   end
+  local own = self.parent:findByName(self.name .. "_name")      -- a dropdown's label, itself the Bypass
+  if own ~= nil then own.outline = on end
   for i = 1, #CARD do
     local b = self.parent:findByName(self.name .. CARD[i][1])
     if b ~= nil then
@@ -874,7 +956,9 @@ MENU_SCRIPT = """\
 -- "open:<menu>" shows that menu (a hidden GROUP of the root's, "menu_..."), or hides it if shown;
 -- "go:<step>[:<row>:<step>]" picks a step of the master pager (the hidden tab row "master",
 -- TAB_SCRIPT), first that of a tab row inside its page (Setup's); "close", nothing more. Any press
--- closes the menus. The bar's own tab (BAR_SCRIPT) has its "go" set as a page is shown.
+-- closes the menus; "pop" opens or closes the source's popout over Perform (BAR_SCRIPT). "open" and
+-- "go" close it, and any panel open over a page. The bar's own tab (BAR_SCRIPT) has its "go" set as a
+-- page is shown.
 local function close(except)
   local kids = root.children
   for i = 1, #kids do
@@ -888,12 +972,15 @@ function onValueChanged(key)
   local open = string.match(self.tag, "open:(%S+)")
   if open ~= nil then
     close(open)
-    local m = root:findByName(open)
+    local m, over = root:findByName(open), root:findByName("bar")
+    if over ~= nil then over:notify("close") end
     if m ~= nil then m.visible = not m.visible end
     return
   end
   close(nil)
   local step, rest = string.match(self.tag, "go:(%d+)(%S*)")
+  local bar = root:findByName("bar")
+  if bar ~= nil and (step ~= nil or self.tag == "pop") then bar:notify(step ~= nil and "close" or "pop") end
   if step == nil then return end
   local row, at = string.match(rest, "^:([^:]+):(%d+)$")
   if row ~= nil then
@@ -911,17 +998,44 @@ BAR_SCRIPT = """\
 -- in the bar (bar_tab: its colour, its text, MENU_SCRIPT's "go"), kept there after, dim, so going
 -- back is one tap. Its tag: a line per page, "<go> <item> <rrggbb> <text>", <go> the master's step, or
 -- "<step>:<row>:<its step>" for a page of a tab row inside it (Setup's).
+-- On Perform the page button is instead the Source panel's tab of what the picked tab's Bus router
+-- has: its box's tag has a line "bus <page>:<t> <Program row> <Preview row> <page>:<t>|- ..." per such tab, a page for
+-- each of the Router's inputs ("-": none). It goes by Program, by Preview once that is touched
+-- (BUS_SCRIPT), till another tab is picked, Program changes (a Take) or is touched; a tab with no such
+-- page hides it. On that page it goes back to Perform. Where the box's tag has a line "pop <page>
+-- <top> <foot> <most> <start of a name> ...", a press on Perform opens instead the page itself over Perform's: the
+-- same controls in both places. It shows what the page has but its buttons for picking a source (the controls
+-- whose names start so), wherever the user put it: the topmost at y <top>, cut at <foot> or, where they stand
+-- further apart, their own foot, down to <most>; a source whose controls take more opens the full page.
+-- Picking another tab closes it. While one of its
+-- own panels is open (its colours, a dropdown's choices), that is what shows. Whatever opens a panel over
+-- a page tells the bar ("opened", its name: TIMING_SCRIPT, POPOUT_SCRIPT), and a press in the bar,
+-- another tab or another page closes it.
 local pages, master, shown = {}, nil, nil
+local buses, any, followed, back = {}, false, nil, nil
+local tabs, at, line, program, preview, was, told = nil, nil, nil, nil, nil, nil, nil
+local pops, popped, home, placed = {}, nil, nil, nil
+local mine, picks, kept = {}, {}, {}                    -- the popped page's controls; its source buttons; those of them it showed
+local opened = {}                                       -- the panels opened since they were last closed: a panel, or its button
 local DIM = %(dim)s
 
 local function parse()
-  pages = {}
-  for line in string.gmatch(self.tag, "[^\\n]+") do
-    local go, item, hex, text = string.match(line, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
+  local box = self:findByName("bar_tab_box")
+  pages, buses, any = {}, {}, false
+  for l in string.gmatch(box ~= nil and box.tag or "", "[^\\n]+") do
+    local words = {}
+    for w in string.gmatch(string.match(l, "^bus (.+)$") or "", "%%S+") do words[#words + 1] = w end
+    if #words > 3 then buses[words[1]], any = words, true end
+    local popping, top, foot, most, starts = string.match(l, "^pop (%%S+) (%%d+) (%%d+) (%%d+)(.*)$")
+    if popping ~= nil then pops[popping] = {tonumber(top), tonumber(foot), tonumber(most), starts} end
+  end
+  for l in string.gmatch(self.tag, "[^\\n]+") do
+    local go, item, hex, text = string.match(l, "^(%%S+) (%%S+) (%%x%%x%%x%%x%%x%%x) (.*)$")
     if go ~= nil then
       local c = {}
       for i = 1, 3 do c[i] = tonumber(string.sub(hex, 2 * i - 1, 2 * i), 16) / 255 end
       pages[#pages + 1] = {go, item, c, text}
+      if item == "perform" and back == nil then back = go end
     end
   end
 end
@@ -940,16 +1054,205 @@ local function current()
   return nil
 end
 
+-- the page and the tab of it that step `step` of tab row `row` shows
+local function picked(row, step)
+  local n = -1                                          -- its tag's first word is "tabs"
+  for word in string.gmatch(row.tag, "%%S+") do
+    if n == step then return string.match(word, "^([^:]+):(%%d+):(%%d+)") end
+    n = n + 1
+  end
+  return nil
+end
+
+-- the page of the source the picked tab's Bus router has on the bus followed, and whether that is Preview
+local function source()
+  local perform = root:findByName("perform")
+  if perform == nil or not perform.visible then return nil, false end
+  if tabs == nil then tabs = perform:findByName("tabs") end
+  if tabs == nil then return nil, false end
+  if tabs.values.x ~= at then
+    at, line, program, preview, followed = tabs.values.x, nil, nil, nil, nil
+    local page, t = picked(tabs, math.floor(at))
+    if page ~= nil then line = buses[string.gsub(page, "_t%%d+$", "") .. ":" .. t] end
+    local group = line ~= nil and root:findByName(page, true) or nil
+    if group ~= nil then
+      program, preview = group:findByName(line[2], true), group:findByName(line[3], true)
+      was = program ~= nil and program.values.x or nil
+    end
+  end
+  if line == nil then return nil, false end
+  if program ~= nil and program.values.x ~= was then was, followed = program.values.x, nil end
+  local by = preview ~= nil and followed == line[3] and (program == nil or preview.values.x ~= program.values.x)     -- the same: Program's
+  local row = by and preview or program
+  local want = row ~= nil and row.values.x >= 0 and line[math.floor(row.values.x) + 4] or nil
+  if want == nil or want == "-" then return nil, false end
+  for i = 1, #pages do
+    local step = string.match(pages[i][1], "^%%d+$")
+    if step ~= nil then
+      local page, t, n = picked(master, tonumber(step))
+      if page ~= nil and page .. ":" .. t == want then return pages[i], by, page, tonumber(t), tonumber(n) end
+    end
+  end
+  return nil, false
+end
+
+local function show(name, on)
+  local n = root:findByName(name, true)
+  if n ~= nil then n.visible = on end
+end
+
+local function dismiss()
+  for i = 1, #opened do
+    local n = root:findByName(opened[i], true)
+    if n ~= nil and string.find(opened[i], "_panel$") ~= nil then
+      n.visible = false
+    elseif n ~= nil then
+      n:notify("close")
+    end
+  end
+  opened = {}
+end
+
+-- puts the page popped out where its controls stand under the bar; false: they need more room than there is
+local function place()
+  local open, from, to = nil, nil, nil
+  for i = 1, #picks do
+    if picks[i].visible then kept[i], picks[i].visible = true, false end
+  end
+  for i = 1, #mine do
+    local c = mine[i]
+    if c.visible then
+      local y, h = c.frame.y, c.frame.h
+      if string.find(c.name, "_popout%%d+$") ~= nil or string.find(c.name, "_picker_panel$") ~= nil then
+        open = c
+      elseif h > 1 then
+        from, to = math.min(from or y, y), math.max(to or y, y + h)
+      end
+    end
+  end
+  local top, foot, most = pops[popped.name][1], pops[popped.name][2], pops[popped.name][3]
+  local y = top - (from or 0)
+  if open ~= nil then
+    local tall = open.frame.y + open.frame.h
+    y = string.find(open.name, "_picker_panel$") ~= nil and foot - tall or home[1]      -- as tall as the pages' place: just under the bar
+    foot = y + tall
+  elseif to ~= nil then
+    foot = math.max(foot, y + to)
+    if foot > most then return false end
+  end
+  if placed == y .. " " .. foot then return true end
+  placed = y .. " " .. foot
+  popped.frame.y, popped.frame.h = y, foot - y
+  local back = root:findByName("pop_back", true)
+  if back ~= nil then
+    back.frame.h = foot - back.frame.y
+    for i = 1, #back.children do back.children[i].frame.h = foot - back.frame.y end
+  end
+  return true
+end
+
+local function shut(hide)
+  if popped == nil then return end
+  popped.frame.y, popped.frame.h = home[1], home[2]
+  for i = 1, #picks do
+    if kept[i] then picks[i].visible = true end
+  end
+  if hide then popped.visible = false end
+  popped, home, placed, told = nil, nil, nil, nil
+  mine, picks, kept = {}, {}, {}
+  show("pop_back", false)
+  show("bar_pop_back", false)
+end
+
+-- opens tab t (of n) of page `name`, or points the page open at it, as its tab does (TAB_SCRIPT); false: no room
+local function pop(page, name, t, n)
+  local group = root:findByName(name, true)
+  if group == nil then return true end
+  if popped ~= group then
+    shut(true)
+    popped, home = group, {group.frame.y, group.frame.h}
+    for i = 1, #group.children do
+      local c, is = group.children[i], false
+      for start in string.gmatch(pops[name][4], "%%S+") do is = is or string.sub(c.name, 1, #start) == start end
+      if is then picks[#picks + 1] = c else mine[#mine + 1] = c end
+    end
+  end
+  local c, parts, ids = page[3], {}, {}
+  for i = 1, #group.children do group.children[i]:notify("target", {t, n, c[1], c[2], c[3]}) end
+  if not place() then
+    shut(true)
+    return false
+  end
+  for part in string.gmatch(group.tag or "", "[^|]+") do parts[#parts + 1] = part end
+  for id in string.gmatch(parts[math.min(t, #parts)] or "", "[%%w_]+") do ids[#ids + 1] = id end
+  sendOSC("/lumensynth/sync", (table.unpack or unpack)(ids))
+  show("pop_back", true)
+  show("bar_pop_back", true)
+  group.visible = true
+  return true
+end
+
 function init()
   parse()
+end
+
+function onReceiveNotify(key, value)
+  if key == "bus" then followed = value end
+  if key == "opened" then opened[#opened + 1] = value end
+  if key == "close" or key == "pop" then dismiss() end
+  if key == "close" or key == "pop" and popped ~= nil then
+    shut(true)
+  elseif key == "pop" and master ~= nil then
+    local page, _, name, t, n = source()
+    if page ~= nil and pops[name] ~= nil then
+      if not pop(page, name, t, n) then master.values.x = tonumber(page[1]) end
+      told = nil
+    end
+  end
+end
+
+local function follow(box, button, label)
+  local on = at
+  local page, by, name, t, n = source()
+  if at ~= on then                                      -- another tab picked: that tab's own page
+    dismiss()
+    if popped ~= nil then shut(true) end
+  end
+  if popped ~= nil and not place() then shut(true) end
+  local now = page ~= nil and page[1] .. (by and " preview" or "") or ""
+  if now == told then return end
+  local first = told == nil
+  told = now
+  if popped ~= nil and page == nil then
+    shut(true)
+    told = now
+  elseif popped ~= nil and not first then
+    pop(page, name, t, n)
+    told = now
+  end
+  if page ~= nil then
+    box.color = Color(page[3][1], page[3][2], page[3][3], popped ~= nil and 1 or DIM)
+    label.values.text = page[4] .. (by and " (Preview)" or "")
+    button.tag = pops[name] ~= nil and "pop" or "go:" .. page[1]
+  end
+  box.visible, button.visible, label.visible = page ~= nil, page ~= nil, page ~= nil
 end
 
 function update()
   if master == nil then master = root:findByName("master") end
   if master == nil then return end
   local page = current()
-  if page == nil or page == shown then return end
-  shown = page
+  if page == nil then return end
+  if page == shown then
+    if any and page[2] == "perform" then
+      local box, button, label = self:findByName("bar_tab_box"), self:findByName("bar_tab"), self:findByName("bar_tab_label")
+      if box ~= nil and button ~= nil and label ~= nil then follow(box, button, label) end
+    end
+    return
+  end
+  dismiss()
+  shut(false)                                           -- the pager has shown and hidden the pages itself
+  shown, told = page, nil
   local kids = self.children
   for i = 1, #kids do
     local name = kids[i].name
@@ -962,13 +1265,18 @@ function update()
   local box, button, label = self:findByName("bar_tab_box"), self:findByName("bar_tab"), self:findByName("bar_tab_label")
   if box == nil or button == nil or label == nil then return end
   if page[2] == "perform" then                          -- kept, dim, as an unpicked tab
+    back = page[1]
+    if any then
+      follow(box, button, label)
+      return
+    end
     local c = box.color
     box.color = Color(c.r, c.g, c.b, DIM)
     return
   end
   box.color = Color(page[3][1], page[3][2], page[3][3], 1)
   label.values.text = page[4]
-  button.tag = "go:" .. page[1]
+  button.tag = "go:" .. (any and back or page[1])
   box.visible, button.visible, label.visible = true, true, true
 end
 """ % {"dim": TAB_OFF}
@@ -2218,6 +2526,8 @@ function onValueChanged(key)
   if #crosspoints == 0 then parse() end
   open = not open
   show()
+  local bar = root:findByName("bar")
+  if open and bar ~= nil then bar:notify("opened", self.name) end
 end
 
 function onReceiveNotify(key, value)
@@ -2411,7 +2721,12 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
                  for i, (key, text, _) in enumerate(more[ns[0]])]
         body = h - BUTTON - GAP - 2 * MARGIN
         one = all(len({ip[0].id for _, _, ip in more[n]}) == 1 for n in ns)     # one module's: the heading names it, not
-        placed, _ = _arrange(slots, body + HEAD_H * one)                        # its card, whose name is the first's
+        placed, dropped = _arrange(slots, body + HEAD_H * one)                  # its card, whose name is the first's
+
+        def lay_out(own, height=body + HEAD_H * one):
+            items, left = _arrange(own, height)
+            return [items], left
+        placed = _popped(pp, slots, [placed], dropped, lay_out)[0][0]
         if one and not any(it[0] in ("bypass", "name_bar", "bypass_grid") for it, _ in placed):
             own = [(it, (x, y - HEAD_H, iw, ih)) for it, (x, y, iw, ih) in placed if it[0] not in ("card", "head")]
             placed = [_card([(("head", own[0][0][1]), own[0][1])] + own, None)] + own if own else []
@@ -2421,12 +2736,15 @@ def _nest_popout(pp, name, inst, crosspoints, routed, more, salvos, colour):
                       prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
                 node("BOX", f"{panel}_back", (0, 0, w, h), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
                                                             prop("background", "b", True), prop("outline", "b", False)]),
+                _edge(f"{panel}_edge", (0, 0, w, h)),
                 label(f"{panel}_heading", shown, (MARGIN, GAP, w - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16)]
         kids += [node("BUTTON", f"{panel}_close", (w - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON),
                       [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", button),
                        prop("script", "s", POPOUT_CLOSE_SCRIPT)], values=value("x", 0) + value("touch", "false")),
                  label(f"{panel}_close_label", "Close", (w - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
-        kids += [c for item, (x, y, iw, ih) in placed for c in _item_nodes(pp, name, item, (x, y + BUTTON + GAP, iw, ih), colour)]
+        low = [(item, (x, y + BUTTON + GAP, iw, ih)) for item, (x, y, iw, ih) in placed]
+        kids += [c for item, frame in low for c in _item_nodes(pp, name, item, frame, colour)]
+        kids += _picker_panels(pp, name, low, colour, (w, h))
         panels.append(node("GROUP", panel, (0, top, w, h), [prop("background", "b", False), prop("interactive", "b", True),
                                                             prop("visible", "b", False)], children=kids))
         for t, n in enumerate(ns, 1):
@@ -2486,6 +2804,12 @@ def nest_camera(pp, name, inst, port, camera, salvos):
             if more is not None:
                 placed = more
                 kept.add(id(s))
+        slots = [s for s in slots if id(s) in kept]
+
+    def lay_out(some):
+        items = fitted(some)
+        return ([], some) if items is None else ([items], [])
+    placed = _popped(pp, slots, [placed], [], lay_out)[0][0]
     own = [(it, f) for it, f in placed if it[0] not in ("card", "head", "bypass", "name_bar")]
     up = min((f[1] for _, f in own), default=0) - CARD_PAD              # over the room its name had
     own = [(it, (x, y - up, w, h)) for it, (x, y, w, h) in own]
@@ -2753,7 +3077,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
                         messages="".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)))
         out.append(node("GROUP", f"{name}_camera{n}", where,
                         [prop("background", "b", False), prop("interactive", "b", True), prop("visible", "b", False)],
-                        children=[c for item, frame in items for c in _item_nodes(pp, name, item, frame, colour)]))
+                        children=[c for item, frame in items for c in _item_nodes(pp, name, item, frame, colour)]
+                        + _picker_panels(pp, name, items, colour, where[2:])))
     shows = bool(routed) and routed[0] in cameras
     for k in range(NEST_PRESETS if cameras else 0):  # a PTZ camera's presets (#668): a tap recalls, a hold stores
         at, frame = shown_at({n: frames for n, (_, _, frames) in panels.items()}, k)
@@ -2901,16 +3226,20 @@ PICK_W, PICK_MIN, PICK_MAX = 128, 56, 92    # a picker's button: its width, its 
 PICK_SIZES = (12, 11, 10)               # what it is on, written so big at the most
 PICK_STEP_W, PICK_STEP_H = 152, 84      # a choice in its panel, at the most
 PICKS = "_picker_panel"                 # its panel: <row>_picker_panel
+BUTTONS_MOST = 3                        # the most choices that are plain buttons; more are a dropdown (rule 9)
 TIMING_W = 120
 TIMING_STEPS = (("immediate", "Now"), ("next_beat", "Beat"), ("next_bar", "Bar"))
 TIMING_BARS = range(2, 9)               # the beats in a bar it offers
 TIMING_NAME_W, TIMING_LINE_H = 150, 64  # its lines: their names' width, their height
 TIMING_SCRIPT = """\
--- Shows and hides a panel for MagicLumenSynth (the Timing popout's button and its Close, #903): its tag names the panel.
+-- Shows and hides a panel for MagicLumenSynth (the Timing popout's button and its Close, #903): its tag names the panel,
+-- which the top bar is told of as it opens, to close it (BAR_SCRIPT).
 function onValueChanged(key)
   if key ~= "x" or self.values.x < 0.5 then return end
-  local p = self.parent:findByName(self.tag) or root:findByName(self.tag, true)
-  if p ~= nil then p.visible = not p.visible end
+  local p, bar = self.parent:findByName(self.tag) or root:findByName(self.tag, true), root:findByName("bar")
+  if p == nil then return end
+  p.visible = not p.visible
+  if p.visible and bar ~= nil then bar:notify("opened", self.tag) end
 end
 """
 TAP_COLOUR = (0.45, 0.45, 0.5)
@@ -4130,6 +4459,17 @@ def _chain_panels(pp, g, slots, taken, rank, height=PAGE_H - 2 * MARGIN, width=S
     return placed, {"router": rid, "more": more, "frame": (0, top - MARGIN, width + 2 * MARGIN, room + 2 * MARGIN), "chains": panels}
 
 
+def _popped_panels(pp, g, slots, chosen, taken, rank):
+    """_chain_panels' `chosen` with its choices as dropdowns (_popped); its blend column's stays."""
+    blend = [s for _, items in [(0, chosen[0])] for item, _ in items if item[0] == "blend" for s in item[1:]]
+
+    def lay_out(own):
+        out = _chain_panels(pp, g, own, taken, rank)
+        return [out], out[1]["more"]
+    made, _ = _popped(pp, slots, [chosen], chosen[1]["more"], lay_out, keep=blend)
+    return made[0]
+
+
 def _every_item(page):
     """A planned page's items, those of its chains' panels (_chain_panels) with them."""
     return page["items"] + [x for _, items in page.get("panels", {}).get("chains", []) for x in items]
@@ -4564,13 +4904,16 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 rows_x = x
                 continue
             if it[0] == "picker":                   # its buttons first, one over another, as tall as they share
-                many = sum(1 for g in group if g[0] == "picker")
-                high = min(many, max(1, (gb + GAP) // (PICK_MIN + GAP)))
-                tall_each = min(PICK_MAX, (gb + GAP) // high - GAP)
-                if k % high == 0 and x + PICK_W + GAP > end:
+                if k == 0:
+                    stacks, tall_each = _pick_stacks([g for g in group if g[0] == "picker"], gb)
+                if id(it) not in stacks:            # no room for it under its Bypass
                     break
-                mine.append((it, (x, body_top + (k % high) * (tall_each + GAP), PICK_W, tall_each)))
-                if k % high == high - 1 or k == many - 1:
+                up, last = stacks[id(it)]
+                if up == 0 and x + PICK_W + GAP > end:
+                    break
+                under = _pick_under(it[1])
+                mine.append((it, (x, body_top + up, PICK_W, under + tall_each)))
+                if last:
                     x += PICK_W + GAP + GAP
                 continue
             if it[0] == "button" and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
@@ -4646,6 +4989,40 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     return placed, left, b + 1, short
 
 
+def _pick_under(slot):
+    """How far under its frame's top a dropdown's button stands: its Bypass's height and a gap where
+    it has one over it (_offable: its "off" no step of its own), else 0."""
+    return BYPASS_H + GAP if _offable(slot) else 0
+
+
+def _pick_stacks(pickers, height):
+    """A card's dropdowns (`pickers`, items) in columns `height` tall, as many a column as fit at
+    PICK_MIN, each button as tall as they can all be, up to PICK_MAX, a Bypass over one that has
+    it: ({id(item): (its top in the column, whether the column's last)}, a button's height);
+    one with no room for a button BUTTON tall under its Bypass is left out."""
+    columns, used = [], 0
+    for it in pickers:
+        need = _pick_under(it[1]) + PICK_MIN
+        if columns and used + GAP + need <= height:
+            columns[-1].append(it)
+            used += GAP + need
+        else:
+            columns.append([it])
+            used = need
+    full = max(len(c) for c in columns)
+    tall = min([PICK_MAX] + [(height - sum(_pick_under(it[1]) for it in c) - GAP * (len(c) - 1)) // len(c)
+                             for c in columns if len(c) == full or any(_pick_under(it[1]) for it in c)])
+    out = {}
+    for column in columns:
+        up = 0
+        for it in column:
+            if _pick_under(it[1]) and tall < BUTTON:
+                continue
+            out[id(it)] = up, it is column[-1]
+            up += _pick_under(it[1]) + tall + GAP
+    return out, tall
+
+
 def _beside_bypass(inner, group, width):
     """How wide the first of a group's own rows (`inner`) is in its name's row, beside its Bypass: a
     choice of HEAD_CHOICES steps at most over nothing but faders, with room for it in the group's
@@ -4676,39 +5053,50 @@ def _card(own, bypass):
                                     max(xs) - min(xs) + 2 * CARD_PAD, max(ys) - min(ys) + 2 * CARD_PAD)
 
 
-def _row_lines(made):
-    """How many lines of choices the fullest of the pages `made` has, those in its cards too."""
-    return max((len({f[1] for it, f in items if it[0] == "row"}) for items in made), default=0)
+def _picks(slot):
+    """Whether the generator draws `slot`'s choice as a dropdown: more than BUTTONS_MOST choices,
+    and not one the maintainer keeps as buttons (a Router's inputs, a Quantize, a Matrix's
+    crosspoint; a chain-picking Router's row and blend column are _chain_panels', the Perform
+    view's strip is the strip's)."""
+    return (slot.kind == "choice" and not _quantize(slot) and len(_steps(slot)) > BUTTONS_MOST
+            and not any(_crosspoint(*ip) for ip in slot.present))
 
 
-def _popped(pp, slots, made, dropped, lay_out):
-    """`slots` laid out with their choices as pickers, one button each that opens the choices
-    (_picker_nodes; the maintainer, 2026-12-25: wherever that saves a line of buttons), and a Compositor's
-    layer on the card of the module that feeds it, in its Group: (the pages, what didn't fit). As it
-    was (`made`, `dropped`) when that saves no line. A choice of two, a Router's inputs, a Quantize and
-    a Matrix's crosspoint stay rows."""
-    changed = [s for s in slots if s.kind == "choice" and not _quantize(s) and len(_steps(s)) > 2
-               and not any(_crosspoint(*ip) for ip in s.present)]
+def _popped(pp, slots, made, dropped, lay_out, keep=()):
+    """`slots`, laid out as rows (`made` pages, `dropped` what didn't fit), with each choice of more
+    than BUTTONS_MOST as a picker, one button that opens the choices (_picker_nodes), and a
+    Compositor's layer on the card of the module that feeds it, in its Group: (the pages, what
+    didn't fit). Each is one wherever the page lays it out leaving out no more and on no more
+    pages; `keep`: slots that stay as they are."""
+    changed = [s for s in slots if _picks(s) and s not in keep]
+    if not changed:
+        return made, dropped
     layers = {}
     for s in slots:
         inst, p = s.present[0]
         m = re.fullmatch(r"(?:opacity|mode)(\d+)", p.id) if inst.manifest.id == "compositor" else None
         fed = m and next((w["from"][0] for w in pp.wires if w["to"] == [inst.id, f"layer{m[1]}"]), None)
-        if fed and pp.group_of.get(fed) == pp.group_of.get(inst.id) is not None:
+        if fed and s.member is None and pp.group_of.get(fed) == pp.group_of.get(inst.id) is not None:
             layers[id(s)] = fed
-    before = [(s, s.popout, s.member, s.card) for s in slots]
+
+    def tried(picked, fed):
+        for s in slots:
+            s.popout = s in picked
+            if id(s) in layers:
+                s.member = s.card = layers[id(s)] if fed else None
+        pages, left = lay_out(sorted(slots, key=lambda s: fed and id(s) in layers))    # a card's own, then its layer's
+        return (pages, left) if len(left) <= len(dropped) and len(pages) <= len(made) else None
+    for fed in (True, False) if layers else (False,):
+        out = tried(changed, fed)
+        if out is not None:
+            return out
+    picked, out = [], (made, dropped)               # not all of them: each that still fits, in turn
     for s in changed:
-        s.popout = True
-    for s in slots:
-        if id(s) in layers and s.member is None:
-            s.member = s.card = layers[id(s)]
-    own = sorted(slots, key=lambda s: id(s) in layers)          # a card's own controls, then its layer's
-    pages, left = lay_out(own)
-    if len(left) <= len(dropped) and len(pages) <= len(made) and _row_lines(pages) < _row_lines(made):
-        return pages, left
-    for s, popout, member, card in before:
-        s.popout, s.member, s.card = popout, member, card
-    return made, dropped
+        more = tried([*picked, s], False)
+        if more is not None:
+            picked, out = [*picked, s], more
+    tried(picked, False)                            # the slots as `out` drew them
+    return out
 
 
 def _pages_of(slots, height=PAGE_H - 2 * MARGIN, taken=frozenset(), rank=None):
@@ -4855,9 +5243,10 @@ def plan(patch, instances):
         row): their indices."""
         start = len(pages)
         height = (SETUP_PAGE_H if full else PAGE_H) - 2 * MARGIN
+        for s in slots:                             # (one a chain's panel had no room for: a row again)
+            s.popout = False
         made, dropped = _pages_of(slots, height, frozenset(seen), rank)
-        if n == 1 and not full and _row_lines(made) > 1:
-            made, dropped = _popped(pp, slots, made, dropped, lambda s: _pages_of(s, height, frozenset(seen), rank))
+        made, dropped = _popped(pp, slots, made, dropped, lambda s: _pages_of(s, height, frozenset(seen), rank))
         for k, items in enumerate(made):              # more: a page continuing the one before (its colour)
             pages.append({"targets": n, "top": full, "items": items, "more": k > 0})
             seen.update((ip[0].id, ip[1].id) for item, _ in items if item[0] in ("bypass", "name_bar") for ip in item[1].present)
@@ -4931,7 +5320,8 @@ def plan(patch, instances):
         if g["id"] not in placed and g["id"] != master:
             slots = own(g)
             chosen = _chain_panels(pp, g, slots, frozenset(seen), rank) if slots else None
-            if chosen is not None:                  # the chain on Program's controls alone (#889)
+            if chosen is not None:
+                chosen = _popped_panels(pp, g, slots, chosen, frozenset(seen), rank)                  # the chain on Program's controls alone (#889)
                 pages.append({"targets": 1, "top": False, "items": chosen[0], "more": False, "panels": chosen[1]})
                 seen.update((ip[0].id, ip[1].id) for item, _ in _every_item(pages[-1])
                             if item[0] in ("bypass", "name_bar") for ip in item[1].present)
@@ -5267,7 +5657,8 @@ def _row_nodes(pp, name, slot, frame, colour, named=True, labelled=True, steps=N
                                                        prop("tag", "s", tag),
                                                        prop("script", "s", CHOICE_SCRIPT % {"max": MAX_INPUTS}
                                                             + (SWITCH_SCRIPT % {"bypass": f"{_member(slot)}_bypass"} if slot.switch else "")
-                                                            + (PICK_SCRIPT if slot.popout else ""))]
+                                                            + (PICK_SCRIPT if slot.popout else "")
+                                                            + (BUS_SCRIPT if _bus(slot) else ""))]
     if counts and pp.thumbs:                        # a Bus router's inputs: each tab's pictures (#768)
         pictures = "|".join("" if ip is None else thumb_word(ip[0], pp.instances) for ip in slot.params)
         if pictures.strip("|"):
@@ -5324,9 +5715,11 @@ def _grid_nodes(pp, name, slot, frame, colour, bypassed=False):
     return out
 
 
-def _off_nodes(name, row, slot, first, frame, colour):
-    """A grid's Bypass (_grid_nodes, OFF_SCRIPT): a toggle, lit while the host's choice is OFF, its
-    name inside it; a receive-only message per target (_blocks), the first target's on."""
+def _off_nodes(name, row, slot, first, frame, colour, title=None):
+    """A grid's or a dropdown's Bypass (_grid_nodes, _drawn, OFF_SCRIPT): a toggle, lit while the
+    host's choice is OFF, its name inside it; a receive-only message per target (_blocks), the first
+    target's on. `title`: a dropdown's, its label itself the button, as a name bar's Bypass is (the
+    title over it, <name>_name, not "Bypass"/"Bypassed")."""
     addrs = slot.addresses()
     tag = " ".join([OFF, "|".join(a or "-" for a in addrs), row, first])
     props = [prop("color", "c", colour), prop("tag", "s", tag), prop("buttonType", "i", 2),
@@ -5334,10 +5727,63 @@ def _off_nodes(name, row, slot, first, frame, colour):
     if slot.params[0] is None:
         props.append(prop("visible", "b", False))
     msgs = _blocks(addrs, lambda a, e: osc(a, "ANY", receive=True, send=False, enabled=e))
+    button = node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs)
+    if title is not None:
+        return [button, label(name + "_name", title, frame, _size_for(title, frame[2] - 8, (12, 10, 9)),
+                              visible=slot.params[0] is not None, follow=_follow([slot], [title])).replace(
+                                  prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))]
     text = "Bypass"
-    return [node("BUTTON", name, frame, props, values=value("x", 0) + value("touch", "false"), messages=msgs),
+    return [button,
             label(name + "_label", text, frame, 14 if frame[2] >= _fits(text) else 11).replace(
                 prop("outline", "b", False), prop("outline", "b", False) + prop("outlineStyle", "i", 0))]
+
+
+def _bus(slot):
+    """"program" or "preview" for the row of a Bus router's, else None."""
+    ids = {p.id for _, p in slot.present}
+    return next(iter(ids)) if slot.kind == "inputs" and len(ids) == 1 and ids <= set(BUSES) else None
+
+
+def _bus_lines(pp, pages, names, targets):
+    """BAR_SCRIPT's line for each tab of Perform (`targets`: _tab_targets') whose Bus router picks
+    between outputs of a Source panel's Matrix: its rows, and the panel's tab for each of its inputs."""
+    panel = {(mid, port): f"{names[i]}:{t}" for i, page in enumerate(pages) if "nest" in page
+             for mid, ports in [page["nest"]] for t, port in enumerate(ports, 1)}
+    out = []
+    for _, i, t, _ in targets:
+        rows = {_bus(s): s for item, _ in pages[i]["items"] for s in item[1:] if isinstance(s, Slot) and _bus(s) and s.params[t - 1]}
+        if set(rows) != set(BUSES) or len({s.params[t - 1][0].id for s in rows.values()}) != 1:
+            continue
+        inst = rows["program"].params[t - 1][0]
+        ports = {p.number: p.id for p in inst.manifest.inputs}
+        feeds = [tuple(inst.wires.get(ports.get(k)) or ()) for k in range(1, _inputs_in_use(inst) + 1)]
+        goes = [panel.get(f, "-") if len(f) == 2 and f[0] in pp.instances else "-" for f in feeds]
+        if set(goes) - {"-"}:
+            out.append(" ".join(["bus", f"{names[i]}:{t}", *(_slot_name(names[i], rows[b]) for b in ("program", "preview")), *goes]))
+    pops = {name for (_, _), go in panel.items() for name in [go.split(":")[0]] if any(f" {name}:" in line for line in out)}
+    for i, page in enumerate(pages):                # its popout, in the pages' place: all but what picks a source
+        if names[i] in pops:
+            starts = " ".join(f"{names[i]}_{kind}" for kind in ("in", "salvo", "filterset"))
+            out.append(f"pop {names[i]} {TOP_H + MARGIN} {TOP_H + PAGE_H} {LEVEL_Y - GAP} {starts}")
+    return out
+
+
+def _edge(name, frame):
+    """The border of what opens over a page: a light line all round, whatever the colours under it."""
+    return node("BOX", name, frame, [prop("color", "c", EDGE_COLOUR), prop("interactive", "b", False), prop("background", "b", False),
+                                     prop("outline", "b", True), prop("outlineStyle", "i", 0)])
+
+
+def _shielded(name, frame, edge=False):
+    """A dark box, hidden, that takes the touches meant for what is under it; `edge`: with a border."""
+    hidden = prop("visible", "b", False)
+    return [node("GROUP", name, frame, [prop("background", "b", False), prop("interactive", "b", True), hidden], children=[
+        node("BUTTON", f"{name}_shield", (0, 0, *frame[2:]), [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0),
+                                                              prop("background", "b", False), prop("outline", "b", False)],
+             values=value("x", 0) + value("touch", "false")),
+        node("BOX", f"{name}_box", (0, 0, *frame[2:]), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                        prop("background", "b", True), prop("outline", "b", False)]),
+        *([_edge(f"{name}_edge", (0, 0, *frame[2:]))] if edge else [])])]
 
 
 def _slot_name(page, slot):
@@ -5447,8 +5893,18 @@ def _drawn(pp, page, item, frame, colour):
         return _button_nodes(name, slot, frame, colour, extra=BYPASS_SCRIPT + (SWITCHED_SCRIPT % {"row": slot.row} if slot.row else ""))
     head = _head_text(pp, slot)
     text = _in_group(slot.text, head, slot.present[0][1])
-    if kind == "picker":
+    if kind == "picker" and not _offable(slot):
         return _picker_nodes(pp, name, slot, frame, colour, text)
+    if kind == "picker":                            # its label a Bypass over it, its choices all but "off"
+        under = _pick_under(slot)
+        button = (x, y + under, w, h - under)
+        out = [*_off_nodes(name + "_bypass", name, slot, _steps(slot, True)[0][0], (x, y, w, BYPASS_H), colour, text),
+               *_picker_nodes(pp, name, slot, button, colour, None)]
+        shade = node("BOX", name + "_bypass_card_shade", button,       # while bypassed, dimmed and hatched (BYPASS_SCRIPT)
+                     [prop("color", "c", SHADE), prop("background", "b", True), prop("outline", "b", False),
+                      prop("interactive", "b", False), prop("visible", "b", False)])
+        rest, texts = _texts_apart(out[2:], button)
+        return [*out[:2], *rest, shade, _hatch(name + "_bypass_card_hatch", button, texts), *texts]
     if kind == "fader":                             # half its column, up to PAGE_FADER_MAX (the rig's effect pages')
         fw = min(PAGE_FADER_MAX, round(w / 2))
         fx = x + (w - fw) // 2                      # its name inside its foot, as the levels', over its edges by
@@ -5486,13 +5942,14 @@ def _whose(slot):
     return out
 
 
-def _items_nodes(pp, page, items, colour):
-    """(the nodes of a page's `items` [(item, frame)], the (instance id, parameter id) they lay out)."""
+def _items_nodes(pp, page, items, colour, size=(SIZE[0], PAGE_H)):
+    """(the nodes of a page's `items` [(item, frame)], the (instance id, parameter id) they lay out);
+    `size`: of the group they go in, which a dropdown's panel is kept inside."""
     nodes, cards, laid = [], [], set()
     headed = {_member(item[1]) for item, _ in items if item[0] == "head"}
     for item, frame in _beside_names(pp, items):
-        if item[0] == "row" and item[1].whose and _member(item[1]) not in headed:
-            item = ("row", _whose(item[1]))
+        if item[0] in ("row", "picker") and item[1].whose and _member(item[1]) not in headed:
+            item = (item[0], _whose(item[1]))
         nodes += _item_nodes(pp, page, item, frame, colour)
         if item[0] == "card" and len(item) > 2:
             cards.append((item, frame))
@@ -5501,59 +5958,77 @@ def _items_nodes(pp, page, items, colour):
     for item, frame in cards:                       # over the controls: a bypassed card's shade and hatch (#727),
         nodes, texts = _texts_apart(nodes, _under_head(frame))                  # and its names over those
         nodes += [_card_shade(page, item, frame), _card_hatch(page, item, frame, texts), *texts]
-    nodes += [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour)      # over everything of the page's
-              for item, frame in items if item[0] == "picker"]
+    nodes += _picker_panels(pp, page, items, colour, size)      # over everything of the page's
     return nodes, laid
+
+
+def _picker_panels(pp, page, items, colour, size):
+    return [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour, size, _offable(item[1]))
+            for item, frame in items if item[0] == "picker"]
 
 
 def _picker_nodes(pp, name, slot, frame, colour, text):
     """A choice as one button (_popped): what it is over what it is on, and a mark that it opens; it
-    shows and hides its panel (_picker_panel), as the Timing popout's does."""
+    shows and hides its panel (_picker_panel), as the Timing popout's does. `text` None: under its
+    Bypass, which is its label, so it says what it is on alone, "off" none of its choices."""
     x, y, w, h = frame
-    inst, p = slot.params[0]
-    texts = dict(_steps(slot))
+    inst, p = slot.present[0]
+    bare = text is None
+    texts = dict(_steps(slot, bare))
     now = str(inst.values.targets.get(p.id, p.default))
-    address = slot.addresses()[0]
+    if bare and now not in texts:
+        now = next(iter(texts))
+    addresses = slot.addresses()
     size = min(_size_for(t, w - 24, PICK_SIZES) for t in texts.values())
-    tag = "\n".join([address] + [f"{c}={t}" for c, t in texts.items()])
+    tag = "\n".join(["|".join(a or "-" for a in addresses)] + [f"{c}={t}" for c, t in texts.items()])
+    hidden = [prop("visible", "b", False)] if slot.params[0] is None else []      # the first tab is without it
+    shown = slot.params[0] is not None
     return [node("BUTTON", name + "_picker", frame, [prop("color", "c", colour), prop("buttonType", "i", 0), prop("tag", "s", name + PICKS),
-                                                     prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
-            label(name + "_name", text, (x, y + 3, w, 18), _size_for(text, w - 8, (12, 10, 9)), follow=_follow([slot], [text])),
-            node("LABEL", name + "_picked", (x, y + 18, w - 18, h - 20),
+                                                     prop("script", "s", TIMING_SCRIPT), *hidden],
+                 values=value("x", 0) + value("touch", "false")),
+            *([] if bare else [label(name + "_name", text, (x, y + 3, w, 18), _size_for(text, w - 8, (12, 10, 9)), visible=shown,
+                                     follow=_follow([slot], [text]))]),
+            node("LABEL", name + "_picked", (x, y + 2, w - 18, h - 4) if bare else (x, y + 18, w - 18, h - 20),
                  [prop("outline", "b", False), prop("textSize", "i", size), prop("interactive", "b", False), prop("background", "b", False),
-                  prop("color", "c", COLOURS["text"]), prop("tag", "s", tag), prop("script", "s", PICKED_SCRIPT)],
-                 values=value("text", texts.get(now, "")), messages=osc(address, "ANY", receive=True, send=False)),
-            label(name + "_opens", "\u25be", (x + w - 22, y + 18, 18, h - 20), 14)]
+                  prop("color", "c", COLOURS["text"]), prop("tag", "s", tag), prop("script", "s", PICKED_SCRIPT), *hidden],
+                 values=value("text", texts.get(now, "")),
+                 messages="".join(osc(a, "ANY", receive=True, send=False) for a in dict.fromkeys(filter(None, addresses)))),
+            label(name + "_opens", "\u25be", (x + w - 22, y + 2 if bare else y + 18, 18, h - 4 if bare else h - 20), 14, visible=shown)]
 
 
-def _picker_panel(pp, name, slot, frame, colour):
+def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H), bare=False):
     """A picker's panel, hidden: its choices, big, a few a line, beside its button; a tap anywhere
-    else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for."""
+    else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for.
+    `size`: of the group it goes in, which it fills."""
     x, y, w, h = frame
-    steps = _steps(slot)
+    steps = _steps(slot, bare)
     across = max(3, -(-len(steps) // 4))
     lines = [steps[i:i + across] for i in range(0, len(steps), across)]
     if len(lines) > 1 and len(lines[-1]) == 1:      # TouchOSC draws a one-step radio as two
         lines[-2:] = [lines[-2] + lines[-1]]
-    pw = min(SIZE[0] - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
-    each = min(PICK_STEP_H, (PAGE_H - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
+    wide, high = size
+    pw = min(wide - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
+    each = min(PICK_STEP_H, (high - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
     ph = BUTTON - GAP + len(lines) * (each + GAP) + MARGIN
-    px = x + w + GAP if x + w + GAP + pw <= SIZE[0] - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (SIZE[0] - pw) // 2
-    py = max(MARGIN, min(y - BUTTON, PAGE_H - MARGIN - ph))
+    px = x + w + GAP if x + w + GAP + pw <= wide - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (wide - pw) // 2
+    py = max(MARGIN, min(y - BUTTON, high - MARGIN - ph))
     panel, head = name + PICKS, _head_text(pp, slot)
     heading = slot.text if slot.text.lower().startswith(head.lower()) else f"{head} · {slot.text}"     # which mirror's fold
-    kids = [node("BUTTON", f"{panel}_shield", (0, 0, SIZE[0], PAGE_H),
+    kids = [node("BUTTON", f"{panel}_shield", (0, 0, wide, high),
                  [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False), prop("outline", "b", False),
                   prop("tag", "s", panel), prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
+            node("BOX", f"{panel}_shade", (0, 0, wide, high), [prop("color", "c", SHADE), prop("interactive", "b", False),
+                                                               prop("background", "b", True), prop("outline", "b", False)]),
             node("BOX", f"{panel}_back", (px, py, pw, ph), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
-                                                            prop("background", "b", True), prop("outline", "b", True)]),
+                                                            prop("background", "b", True), prop("outline", "b", False)]),
+            _edge(f"{panel}_edge", (px, py, pw, ph)),
             label(f"{panel}_heading", heading, (px + MARGIN, py, pw - 2 * MARGIN, BUTTON - GAP), 16)]
     for k, part in enumerate(lines):
         made = _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
                           (px + MARGIN, py + BUTTON - GAP + k * (each + GAP), round((pw - 2 * MARGIN) * len(part) / max(map(len, lines))), each),
                           colour, named=False, steps=part)
         kids += made
-    return node("GROUP", panel, (0, 0, SIZE[0], PAGE_H), [prop("background", "b", False), prop("interactive", "b", True),
+    return node("GROUP", panel, (0, 0, wide, high), [prop("background", "b", False), prop("interactive", "b", True),
                                                           prop("visible", "b", False)], children=kids)
 
 
@@ -5573,7 +6048,7 @@ def _panel_nodes(pp, page, panels, colour):
     for n, items in panels["chains"]:
         if not items:
             continue
-        nodes, played = _items_nodes(pp, page, items, colour)      # an effect two chains share is in both groups, by one name:
+        nodes, played = _items_nodes(pp, page, items, colour, (w, h))      # an effect two chains share is in both groups, by one name:
                                                                     # a control's script looks for its parts in its own
         laid |= played
         inner.append(node("BOX", f"{page}_chain{n}_routes", (0, 0, 1, 1),
@@ -5649,13 +6124,13 @@ def _text_line(text):
     return x, y + (h - tall) // 2, w, tall
 
 
-def _hatch(name, frame, texts=()):
+def _hatch(name, frame, texts=(), lines=()):
     """A hatch (_card_hatch), hidden: a GROUP of rows of slashes, each a label (<name>_<k>) a line high
     (TouchOSC draws a label's text on one line alone), every other row shifted half a step, the last
-    clipped to the frame. A row stops short of the text lines of `texts` it would cross: a label for
-    each stretch between them."""
+    clipped to the frame. A row stops short of the text lines of `texts` it would cross (or `lines`,
+    as _text_line's): a label for each stretch between them."""
     x, y, w, h = frame
-    lines, rows = [_text_line(t) for t in texts], []
+    lines, rows = [*lines, *map(_text_line, texts)], []
     for k in range(-(-h // HATCH_LINE)):
         top, tall = k * HATCH_LINE, min(HATCH_LINE, h - k * HATCH_LINE)
         start, stretches = 0, []
@@ -5805,6 +6280,7 @@ def _timing(frame):
                   prop("outline", "b", False)], values=value("x", 0) + value("touch", "false")),
             node("BOX", f"{panel}_back", (0, 0, pw, PAGE_H), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
                                                               prop("background", "b", True), prop("outline", "b", False)]),
+            _edge(f"{panel}_edge", (0, 0, pw, PAGE_H)),
             label(f"{panel}_heading", "Timing", (MARGIN, GAP, pw - 2 * MARGIN - TAKE_W - GAP, BUTTON), 16),
             *opens(f"{panel}_close", "Close", (pw - MARGIN - TAKE_W, GAP, TAKE_W, BUTTON), 16)]
     x0, wide = MARGIN + TIMING_NAME_W, pw - 2 * MARGIN - TIMING_NAME_W
@@ -6183,14 +6659,16 @@ BAR_TAB_W = 160
 TILE_W, TILE_H, TILE_COLUMNS = 124, 58, 3               # a menu's tiles: a page each, in its tab's colour
 TILE_GAP = 8
 PANEL_COLOUR = (0.12, 0.12, 0.14)
+EDGE_COLOUR = (0.75, 0.75, 0.8)         # the border of a panel, a menu or a popout over a page (_edge)
 
 
-def _bar_item(name, text, frame, colour, tag, visible=True):
+def _bar_item(name, text, frame, colour, tag, visible=True, boxed=""):
     """A top bar's item: a BOX in its colour (bar_<name>_box, dim till its page shows: BAR_SCRIPT),
-    a button over it (MENU_SCRIPT) and its text."""
+    a button over it (MENU_SCRIPT) and its text. `boxed`: the box's tag."""
     shown = [] if visible else [prop("visible", "b", False)]
+    marked = [prop("tag", "s", boxed)] if boxed else []
     return [node("BOX", f"bar_{name}_box", frame, [prop("color", "c", (*colour[:3], TAB_OFF)), prop("interactive", "b", False),
-                                                   prop("background", "b", True), prop("outline", "b", False)] + shown),
+                                                   prop("background", "b", True), prop("outline", "b", False)] + marked + shown),
             node("BUTTON", f"bar_{name}", frame, [prop("color", "c", colour), prop("buttonType", "i", 0),
                                                   prop("background", "b", False), prop("outline", "b", False),
                                                   prop("tag", "s", tag), prop("script", "s", MENU_SCRIPT)] + shown,
@@ -6219,8 +6697,8 @@ def _menu(item, x, tiles):
     w = columns * (TILE_W + TILE_GAP) + TILE_GAP
     h = lines * (TILE_H + TILE_GAP) + TILE_GAP
     x = max(MARGIN, min(x, SIZE[0] - MARGIN - w))
-    y = TOP_H
-    under = (0, TOP_H, SIZE[0], SIZE[1] - TOP_H)
+    y = 0                                           # it starts under the bar: TouchOSC gives a touch to the group
+    under = (0, 0, SIZE[0], SIZE[1] - TOP_H)        # on top, empty there or not, so over the bar it would take the bar's
     kids = [node("BOX", f"menu_{item}_shade", under, [prop("color", "c", SHADE), prop("interactive", "b", False),
                                                       prop("background", "b", True), prop("outline", "b", False)]),
             node("BUTTON", f"menu_{item}_close", under, [prop("color", "c", SHADE), prop("buttonType", "i", 0),
@@ -6229,15 +6707,16 @@ def _menu(item, x, tiles):
                  values=value("x", 0) + value("touch", "false")),
             node("BOX", f"menu_{item}_panel", (x, y, w, h), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
                                                              prop("background", "b", True), prop("outline", "b", False)])]
+    kids.append(_edge(f"menu_{item}_edge", (x, y, w, h)))
     for k, (name, text, colour, tag) in enumerate(tiles):
         r, c = divmod(k, TILE_COLUMNS)
         kids += _tile(name, text, (x + TILE_GAP + c * (TILE_W + TILE_GAP), y + TILE_GAP + r * (TILE_H + TILE_GAP),
                                    TILE_W, TILE_H), colour, tag)
-    return node("GROUP", f"menu_{item}", (0, 0, *SIZE), [prop("background", "b", False), prop("interactive", "b", True),
+    return node("GROUP", f"menu_{item}", (0, TOP_H, SIZE[0], SIZE[1] - TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
                                                          prop("visible", "b", False)], children=kids)
 
 
-def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
+def _top_bar(steps, colours, kinds, setup_tabs, setup_colours, buses=()):
     """The top bar (#727), in place of the rig's master row along the bottom, as iPadOS puts its tab
     bar: Perform at its left, one tap; Inputs ▾ (the slot tabs' pages, Colours), Routing ▾ (each Router's own
     page) and Setup ▾ (Setup's tabs), at its right, each a menu of tiles; and, hidden till one of those
@@ -6249,7 +6728,7 @@ def _top_bar(steps, colours, kinds, setup_tabs, setup_colours):
     pages += [(str(k), MENU_KINDS[kind], colour, text) for k, ((text, _, _, _), colour, kind) in enumerate(zip(steps, colours, kinds))
               if kind in MENU_KINDS]
     pages += [(f"{setup}:setup_tabs:{j}", "setup", colour, text) for j, ((text, _, _, _), colour) in enumerate(zip(setup_tabs, setup_colours))]
-    return bar_of(pages, None if setup is None else colours[setup])
+    return bar_of(pages, None if setup is None else colours[setup], buses)
 
 
 def tile_name(go):
@@ -6258,15 +6737,16 @@ def tile_name(go):
     return f"{row}_{int(step) + 1}"
 
 
-def bar_of(pages, setup_colour):
+def bar_of(pages, setup_colour, buses=()):
     """The top bar of `pages`, [(its "go", the item it is under: "perform" or one of MENU_ITEMS, its
     colour, its text)] in the order the menus list them: (bar, [menus]). `setup_colour`: the Setup
-    item's own; Inputs and Routing have their first page's."""
+    item's own; Inputs and Routing have their first page's. `buses`: _bus_lines', on the page button's box."""
     lines = [f"{go} {item} {_hex(colour)} {text}" for go, item, colour, text in pages]
     tiles = {item: [(tile_name(go), text, colour, f"go:{go}") for go, i, colour, text in pages if i == item] for item, _ in MENU_ITEMS}
     go, _, main, called = next(p for p in pages if p[1] == "perform")
     y, h = BAR_Y, BAR_ITEM_H
-    kids = _bar_item("perform", called, (MARGIN, y, BAR_W, h), main, f"go:{go}")
+    kids = _shielded("bar_pop_back", (0, 0, SIZE[0], TOP_H)) if any(line.startswith("pop ") for line in buses) else []
+    kids += _bar_item("perform", called, (MARGIN, y, BAR_W, h), main, f"go:{go}")
     menus, x = [], MARGIN + BAR_W + MARGIN
     for item, text in MENU_ITEMS:
         if not tiles[item]:
@@ -6277,7 +6757,7 @@ def bar_of(pages, setup_colour):
         menus.append(_menu(item, at, tiles[item]))
         if item != "setup":
             x += BAR_W + MARGIN
-    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), main, "close", visible=False)
+    kids += _bar_item("tab", "", (x + MARGIN, y, BAR_TAB_W, h), main, "close", visible=False, boxed="\n".join(buses))
     bar = node("GROUP", "bar", (0, 0, SIZE[0], TOP_H), [prop("background", "b", False), prop("interactive", "b", True),
                                                         prop("tag", "s", "\n".join(lines)), prop("script", "s", BAR_SCRIPT)],
                children=kids)
@@ -6391,10 +6871,10 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
         kinds.insert(0, "setup")
     master_row = _tab_radio("master", master_steps, (0, 0, SIZE[0], BAR_ITEM_H), master_colours,
                             [s[1] for s in master_steps].index("perform"), hidden=True)
-    bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours)
+    bar, menus = _top_bar(master_steps, master_colours, kinds, setup_tabs, setup_colours, _bus_lines(pp, pages, names, targets))
     root = node("GROUP", title, (0, 0, *SIZE), [prop("color", "c", (0.08, 0.08, 0.09)), prop("background", "b", True),
                                                  prop("script", "s", ROOT_SCRIPT)],
-                children=[perform_node] + top_nodes + master_row + [bar] + menus + [tab_memory()])
+                children=[perform_node] + _shielded("pop_back", (0, TOP_H, SIZE[0], PAGE_H), edge=True) + top_nodes + master_row + [bar] + menus + [tab_memory()])
     xml = "<?xml version='1.0' encoding='UTF-8'?><lexml version='3'>" + root + "</lexml>"
     return xml, {"laid_out": len(laid), "left_out": left_out,
                  "pages": [t for t, _, _ in tabs], "master": [s[0] for s in master_steps],

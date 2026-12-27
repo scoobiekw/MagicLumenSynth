@@ -5,6 +5,7 @@ context (the Host that makes a layout)."""
 import copy
 import json
 import os
+import re
 import sys
 import types
 
@@ -40,18 +41,22 @@ def ctx():
     ctx.release()
 
 
-@pytest.fixture(scope="module")
-def rig(ctx, tmp_path_factory):
+def made_rig(ctx, folder):
     """The Performance instrument: its tree (`root`), its document (`fresh`), what it offers
     (`offered`) and what makes its controls (`maker`)."""
-    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(tmp_path_factory.mktemp("rig"))) as h:
+    with Host((32, 24), ctx=ctx, senders=Senders(), receivers=no_devices, platform="win32", folder=str(folder)) as h:
         h.load_patch(bundled.read(INSTRUMENT))
         h.set_time(0.1)
         h.run_frame()
         patch, instances = h.patch(), dict(h.graph.instances)
         root = touchosc_wire.tree(touchosc_export.xml_for_patch(patch, instances)[0])
-        yield types.SimpleNamespace(root=root, fresh=layout_tree.from_tree(root), maker=layout_controls.Maker(patch, instances),
+        return types.SimpleNamespace(root=root, fresh=layout_tree.from_tree(root), maker=layout_controls.Maker(patch, instances),
                                     offered=layout_builder.Offered(layout_controls.catalogue(patch, instances)))
+
+
+@pytest.fixture(scope="module")
+def rig(ctx, tmp_path_factory):
+    return made_rig(ctx, tmp_path_factory.mktemp("rig"))
 
 
 def do(rig, section, **op):
@@ -263,7 +268,8 @@ def test_a_widget_bound_to_what_the_patch_no_longer_has_is_a_grey_box_that_plays
     assert not hears(box) and not sends(box)
 
 
-def test_a_copy_of_any_grid_is_as_large_as_the_grid(rig):
+def test_a_copy_of_any_grid_is_as_large_as_the_grid(as_buttons, ctx, tmp_path):
+    rig = made_rig(ctx, tmp_path)
     page = rig.fresh["pages"][0]
     grids = [(w, f) for w, f in controller_layout.placed(page) if w["kind"] == "choice" and (w.get("settings") or {}).get("columns", 1) > 1]
     assert grids
@@ -360,6 +366,28 @@ def added(rig, section, page="perform"):
     """[(the widget, its frame)] of what the builder added to `page`."""
     found = next(p for p in controller_layout.drawn(controller_layout.check(section), rig.fresh)["pages"] if p["id"] == page)
     return [(w, frame) for w, frame in controller_layout.placed(found) if w["id"].startswith(layout_builder.ADDED)]
+
+
+@pytest.mark.parametrize("count", [2, 3, 4, 9])
+def test_a_choice_of_more_than_three_is_added_as_a_dropdown_and_fewer_as_a_row(count):
+    """The maintainer: three choices or fewer are plain buttons, four or more a dropdown; either way
+    Kind changes it."""
+    choices = [f"c{i}" for i in range(count)]
+    offered = layout_builder.Offered([{"id": "m1", "label": "Made up", "pads": [], "params": [
+        {"address": "/lumensynth/m1/pick", "name": "Pick", "type": "choice", "choices": choices}]}])
+    page = {"id": "p", "title": "P", "menu": "setup", "ownership": "generated", "source": "p", "widgets": []}
+    fresh = {"version": controller_layout.VERSION, "canvas": list(controller_layout.CANVAS), "grid": controller_layout.GRID,
+             "pages": [page], "unplaced": []}
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": "p", "bind": {"address": "/lumensynth/m1/pick"}, "at": [100, 100]}, offered)
+    (w, (_, _, width, height)), = added(types.SimpleNamespace(fresh=fresh), section, "p")
+    dropdown = count > 3
+    assert bool(w["settings"].get("popout")) is dropdown and "columns" not in w["settings"]
+    if dropdown:
+        assert (width, height) == (touchosc_export.PICK_W, touchosc_export.PICK_MIN)
+    assert any(f.get("popout") for f in layout_builder.forms(w)) is (count == 3)       # offered from three up
+    other = {"do": "kind", "page": "p", "id": w["id"], "kind": "choice", **({"columns": 1} if dropdown else {})}
+    if count != 2:
+        layout_builder.edit(section, fresh, other if dropdown else {**other, "popout": True}, offered)
 
 
 def test_every_parameter_is_added_as_a_kind_that_plays_it_on_the_canvas(rig):
@@ -538,3 +566,176 @@ def test_a_strip_edited_before_the_timing_popout_keeps_its_tempo_buttons_working
     for k, address in enumerate(("halve_tempo", "double_tempo", "resync")):
         w = shown[f"perform/button/{address}"]
         assert (w["kind"], w["bind"], w["frame"]) == ("button", {"address": f"/lumensynth/{address}"}, [794 + 76 * k, 696, 70, 52])
+
+
+# --- a control added to the Source panel goes with its source
+
+def shown_for(tree, node):
+    """The Matrix input the group `node` stands in is shown for, or None where it is on its page's own group."""
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        stack += n[5]
+        if any(c is node for c in n[5]):
+            boxes = [b for k in walked(tree) for b in k[5] if layout_tree._name(b) == layout_tree._name(n) + "_routes"]
+            return int(layout_tree._prop(boxes[0], "tag").rsplit("input ", 1)[1]) if boxes else None
+    raise AssertionError("not in the tree")
+
+
+def walked(tree):
+    out = [tree]
+    for n in out:
+        out += n[5]
+    return out
+
+
+def input_of(rig, iid):
+    (n,) = rig.maker.feeding("sources")[iid]
+    return n
+
+
+@pytest.mark.parametrize("dropdown", [True, False])
+def test_two_patterns_pickers_in_one_place_on_the_source_panel_each_show_for_their_own_source(rig, dropdown):
+    section, ids = None, {}
+    for iid in ("gen_spiral", "gen_circles"):
+        section, _ = do(rig, section, page=NEST, do="add", bind={"address": f"/lumensynth/{iid}/pattern"}, at=[880, 456])
+        ids[iid] = next(w["id"] for w, _ in added(rig, section, NEST) if w["id"] not in ids.values())
+        if not dropdown:                        # so many patterns are added as a dropdown: made a row
+            section, _ = do(rig, section, page=NEST, do="kind", id=ids[iid], kind="choice", popout=False)
+    assert "inputs" not in json.dumps([w for w, _ in added(rig, section, NEST)])     # by the wires, so nothing stored goes stale
+    tree, nodes, notes = serve(rig, section)
+    assert notes == [] and input_of(rig, "gen_spiral") != input_of(rig, "gen_circles")
+    for iid, wid in ids.items():
+        panels = [n for n in nodes[wid] if layout_tree._name(n).endswith(touchosc_export.PICKS)]
+        assert len(panels) == dropdown and all(shown_for(tree, n) is None for n in panels)      # over the whole page
+        others = [n for n in nodes[wid] if n not in panels]
+        assert others and {shown_for(tree, n) for n in others} == {input_of(rig, iid)}
+
+
+def test_a_float_and_a_pad_go_with_their_source_and_other_modules_controls_stay(rig):
+    section, _ = do(rig, None, page=NEST, do="add", bind={"address": "/lumensynth/gen_circles/zoom"}, at=[600, 400])
+    section, _ = do(rig, section, page=NEST, do="add", bind={k: f"/lumensynth/gen_circles/offset_{k}" for k in "xy"}, at=[700, 400])
+    section, _ = do(rig, section, page=NEST, do="add", bind={"address": HUE}, at=[100, 400])     # of a Group that is a source
+    section, _ = do(rig, section, page=NEST, do="add", bind={"address": "/lumensynth/crossfader/crossfade"}, at=[300, 400])
+    tree, nodes, notes = serve(rig, section)
+    got = {json.dumps(w["bind"]): {shown_for(tree, n) for n in nodes[w["id"]]} for w, _ in added(rig, section, NEST)}
+    assert notes == [] and sorted(map(str, got.values())) == sorted(
+        map(str, [{input_of(rig, "gen_circles")}] * 2 + [{input_of(rig, "uvc1_color")}] + [{None}]))
+
+
+def test_the_same_controls_on_another_page_are_always_shown(rig):
+    section, _ = do(rig, None, do="add", bind={"address": "/lumensynth/gen_circles/pattern"}, at=[400, 300])
+    tree, nodes, _ = serve(rig, section)
+    (w, _), = added(rig, section)
+    assert {shown_for(tree, n) for n in nodes[w["id"]]} == {None}
+
+
+def test_a_whole_card_added_goes_with_its_source_in_one_piece(rig):
+    pp = rig.maker.pp
+    offered = layout_builder.offers(pp.patch, pp.instances)
+    whole = next(w["id"] for w in offered.wholes if w["kind"] == "module" and w["id"] == "gen_circles")
+    section, _ = layout_builder.edit(None, rig.fresh, {"page": NEST, "do": "add", "whole": whole, "at": [40, 400]}, offered)
+    tree, nodes, notes = serve(rig, section)
+    every = [n for w, _ in added(rig, section, NEST) for n in nodes[w["id"]] if not layout_tree._name(n).endswith(touchosc_export.PICKS)]
+    homes = {id(k) for k in walked(tree) for c in k[5] if any(c is n for n in every)}
+    assert notes == [] and len(every) > 10 and len(homes) == 1       # its Bypass finds its card beside it
+    assert {shown_for(tree, n) for n in every} == {input_of(rig, "gen_circles")}
+
+
+# --- the top bar's page button goes by the picked bus
+
+def test_each_tab_with_a_bus_router_names_the_source_panels_tab_of_each_of_its_inputs(rig):
+    box = next(n for n in walked(rig.root) if layout_tree._name(n) == "bar_tab_box")
+    lines = {line.split(" ")[1]: line.split(" ")[2:] for line in layout_tree._prop(box, "tag").split("\n") if line.startswith("bus ")}
+    names = {layout_tree._name(n) for n in walked(rig.root)}
+    assert len(lines) == 4                                  # A1, A2, B1, B2: the effects' and the composition's tabs have none
+    master = layout_tree._prop(next(n for n in rig.root[5] if layout_tree._name(n) == "master"), "tag")
+    for program, preview, *goes in lines.values():
+        assert {program, preview} <= names and program.endswith("_program") and preview.endswith("_preview")
+        assert len(goes) > 5 and all(g == "-" or f" {g}:" in master for g in goes) and set(goes) != {"-"}
+
+
+def test_an_edited_layouts_bar_keeps_following_the_buses(rig):
+    def followed(tree):
+        return layout_tree._prop(next(n for n in walked(tree) if layout_tree._name(n) == "bar_tab_box"), "tag")
+    section, _ = do(rig, None, do="new_page", menu="inputs")
+    tree, _, _ = serve(rig, section)
+    assert len(layout_tree._prop(next(n for n in tree[5] if layout_tree._name(n) == "bar"), "tag").split("\n")) > len(
+        layout_tree._prop(next(n for n in rig.root[5] if layout_tree._name(n) == "bar"), "tag").split("\n"))
+    assert followed(tree) == followed(rig.root)
+
+
+# --- the Source panel popped out over Perform
+
+def popped_out(tree):
+    """(the page the bar's "pop" line names, a child of the root; the line's top, foot and most; how its source buttons' names start)."""
+    box = next(n for n in walked(tree) if layout_tree._name(n) == "bar_tab_box")
+    (line,) = [line for line in layout_tree._prop(box, "tag").split("\n") if line.startswith("pop ")]
+    _, name, top, foot, most, *starts = line.split(" ")
+    (page,) = [n for n in tree[5] if layout_tree._name(n) == name]
+    return page, int(top), int(foot), int(most), tuple(starts)
+
+
+def test_the_popout_has_a_hidden_shield_over_perform_and_one_over_the_bar(rig):
+    page, _, foot, _, _ = popped_out(rig.root)
+    names = [layout_tree._name(n) for n in rig.root[5]]
+    assert names.index("perform") < names.index("pop_back") < names.index(layout_tree._name(page))
+    back = rig.root[5][names.index("pop_back")]
+    assert layout_tree._prop(back, "visible") is False
+    assert layout_tree._rect(back) == [0, touchosc_export.TOP_H, touchosc_export.SIZE[0], foot - touchosc_export.TOP_H]
+    first = rig.root[5][names.index("bar")][5][0]
+    assert layout_tree._name(first) == "bar_pop_back" and layout_tree._prop(first, "visible") is False
+
+
+def test_the_popout_leaves_out_what_picks_a_source_and_nothing_else(rig):
+    page, *_, starts = popped_out(rig.root)
+    picks = (touchosc_export.NEST_BUTTON_SCRIPT, touchosc_export.SALVO_SCRIPT)
+    for n in page[5]:
+        script = layout_tree._prop(n, "script") or ""
+        if script:
+            assert layout_tree._name(n).startswith(starts) == any(p in script for p in picks), layout_tree._name(n)
+
+
+def test_the_generated_source_panels_controls_have_room_over_the_levels(rig):
+    page, top, _, most, starts = popped_out(rig.root)
+    spans = [(y, y + h) for n in page[5] if not layout_tree._name(n).startswith(starts)
+             and not layout_tree._name(n).endswith(touchosc_export.PICKS) and not re.search(r"_popout\d+$", layout_tree._name(n))
+             for _, y, _, h in [layout_tree._rect(n)] if h > 1]
+    assert spans and top + max(b for _, b in spans) - min(a for a, _ in spans) <= most
+
+
+def test_an_edited_layout_keeps_the_popout(rig):
+    section, _ = do(rig, None, do="new_page", menu="inputs")
+    tree, _, _ = serve(rig, section)
+    assert popped_out(tree)[1:] == popped_out(rig.root)[1:]
+    names = [layout_tree._name(n) for n in walked(tree)]
+    assert names.count("pop_back") == names.count("bar_pop_back") == 1
+
+
+def test_mirrors_dropdown_and_its_label_bypass_stay_a_pair_edited_and_one_copied_alone_keeps_off(rig):
+    """The generator's dropdown has no Off step, its Bypass over it saying Mirror: moved and remade,
+    both stay so; a copy of the dropdown alone has no Bypass, so it gets its Off back."""
+    widgets = drawn(rig, rig.fresh)
+    off = next(i for i, (w, _) in widgets.items() if (w.get("settings") or {}).get("off") and w["settings"].get("popout"))
+    picker = next(i for i, (w, _) in widgets.items() if w["kind"] == "choice" and w["bind"] == widgets[off][0]["bind"]
+                  and w["settings"].get("popout"))
+    assert "off" not in widgets[picker][0]["settings"]["choices"]
+    section, _ = do(rig, None, do="move", id=off, frame=[600, 300, 140, 60])
+    section, _ = do(rig, section, do="move", id=picker, frame=[600, 370, 140, 100])
+    _, nodes, notes = serve(rig, section)
+    names = [layout_tree._name(n) for n in nodes[off] + nodes[picker]]
+    assert notes == [] and any(n.endswith("_name") for n in [layout_tree._name(n) for n in nodes[off]]), names
+    picked = next(n for n in nodes[picker] if layout_tree._name(n).endswith("_picked"))
+    button = next(n for n in nodes[off] if layout_tree._name(n).endswith("_bypass"))
+    assert "\noff=" not in layout_tree._prop(picked, "tag")
+    assert layout_tree._prop(button, "tag").split()[2] == layout_tree._name(picked).removesuffix("_picked")
+    root, _, _ = serve(rig, section)                        # and what shades it while bypassed goes with it
+    group = next(g for g in layout_tree._every(root) if any(n is not None and layout_tree._name(n) == layout_tree._name(button) for n in g[5]))
+    order = [layout_tree._name(n) for n in group[5]]
+    at = {layout_tree._name(n): layout_tree._frame(n) for n in group[5]}
+    row, shade = layout_tree._name(picked).removesuffix("_picked"), layout_tree._name(button) + "_card_shade"
+    assert at[shade] == at[layout_tree._name(button) + "_card_hatch"] == at[row + "_picker"]
+    assert order.index(row + "_picker") < order.index(shade) < order.index(row + "_picked")
+    section, _ = do(rig, None, do="add", **{"from": picker}, at=[600, 500])
+    (w, _), = added(rig, section)
+    assert w["settings"]["choices"][0] == "off"
