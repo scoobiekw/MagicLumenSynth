@@ -5,6 +5,7 @@ windows, saved in the patch.
 Through the headless Host: layout() is the patch's layout (a default one for a patch without
 one), edit_layout() rearranges it as the page asks, and patch() saves it, so a patch reopens with
 the panes where they were left."""
+import json
 import os
 import sys
 
@@ -540,3 +541,86 @@ def test_a_canvas_gained_hidden_and_shown_first_goes_where_the_mapping_pane_was(
     row = next(n for n in all_nodes(shown["windows"][0]["root"]) if {"pane": "canvas"} in n.get("children", []))
     i = row["children"].index({"pane": "canvas"})
     assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # beside them, as it was
+
+
+# --- A pane dragged out of every window: a new one, where it was let go
+
+def test_a_new_window_can_be_given_where_it_opens_and_reopens_there(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "clock", "window": None, "bounds": [-1900, 40.6, 700, 500]})
+        made = host.layout()
+        saved = host.patch()
+    assert made["windows"][1] == {"id": "window2", "root": {"pane": "clock"}, "bounds": [-1900, 40, 700, 500]}
+    with make_host(ctx) as reopened:
+        reopened.load_patch(saved)
+        assert reopened.layout() == made
+
+
+@pytest.mark.parametrize("bad", [[1, 2, 3], [0, 0, 0, 100], "there", [0, 0, float("nan"), 5], [True, 0, 5, 5]])
+def test_a_new_window_with_bad_bounds_is_refused_and_nothing_moves(ctx, bad):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        before = host.layout()
+        with pytest.raises(layout.LayoutError):
+            host.edit_layout({"op": "window", "pane": "clock", "window": None, "bounds": bad})
+        assert host.layout() == before
+
+
+def test_a_pane_dropped_on_a_pane_in_another_window_tabs_or_splits_there(ctx):
+    with make_host(ctx) as host:
+        host.load_patch(OLD)
+        host.edit_layout({"op": "window", "pane": "viewer:viewer1", "window": None})
+        host.edit_layout({"op": "tab", "pane": "clock", "to": "viewer:viewer1"})
+        host.edit_layout({"op": "move", "pane": "groups", "to": "viewer:viewer1", "side": "bottom"})
+        found = host.layout()
+    assert windows(found)["window2"] == ["viewer:viewer1", "clock", "groups"]
+    assert not {"clock", "groups"} & set(windows(found)["main"])
+
+
+# --- A pane window dragged onto another window by its title bar: its panes dock there
+
+def two_panes_in_a_window():
+    panes = layout.panes_for(["view_a", "view_b"])
+    out = layout.apply(layout.default(panes), {"op": "window", "pane": "clock", "window": None}, panes)
+    return layout.apply(out, {"op": "move", "pane": "viewer:view_b", "to": "clock", "side": "bottom"}, panes), panes
+
+
+def test_a_window_docks_beside_a_pane_with_its_panes_arranged_as_they_were():
+    out, panes = two_panes_in_a_window()
+    out = layout.apply(out, {"op": "dock", "window": "window2", "to": "graph", "side": "left"}, panes)
+    assert [w["id"] for w in out["windows"]] == ["main"]
+    root = out["windows"][0]["root"]
+    row = layout._at(root, layout._find(root, "clock")[:-2])
+    column = row["children"][layout._find(root, "clock")[-2]]
+    assert column["split"] == "column" and layout._panes(column) == ["clock", "viewer:view_b"]
+    assert layout._find(root, "graph")[-1] == layout._find(root, "clock")[-2] + 1       # just right of it
+    assert sorted(layout.windows(out)["main"]) == sorted(layout.windows(layout.default(panes))["main"])
+
+
+def test_a_window_docked_on_a_panes_middle_joins_its_tabs():
+    out, panes = two_panes_in_a_window()
+    out = layout.apply(out, {"op": "dock", "window": "window2", "to": "graph", "side": "center"}, panes)
+    root = out["windows"][0]["root"]
+    assert layout._at(root, layout._find(root, "graph")) == {"tabs": ["graph", "clock", "viewer:view_b"], "active": "clock"}
+
+
+def test_a_window_docks_in_a_main_window_with_no_panes_and_its_hidden_panes_follow():
+    out, panes = two_panes_in_a_window()
+    out = layout.apply(out, {"op": "hide", "pane": "viewer:view_b"}, panes)
+    for pane in layout.windows(out)["main"]:
+        out = layout.apply(out, {"op": "hide", "pane": pane}, panes)
+    out = layout.apply(out, {"op": "dock", "window": "window2", "to": None, "side": "center"}, panes)
+    assert layout.windows(out) == {"main": ["clock"]}
+    assert {h["window"] for h in out["hidden"]} == {"main"}
+
+
+@pytest.mark.parametrize("op", [{"window": "main", "to": "graph", "side": "left"}, {"window": "window9", "to": "graph", "side": "left"},
+                                {"window": "window2", "to": "clock", "side": "left"}, {"window": "window2", "to": "nothing", "side": "left"},
+                                {"window": "window2", "to": None, "side": "center"}, {"window": "window2", "to": "graph", "side": "above"}])
+def test_a_window_that_cant_dock_there_stays_as_it_was(op):
+    out, panes = two_panes_in_a_window()
+    before = json.dumps(out)
+    with pytest.raises(layout.LayoutError):
+        layout.apply(out, {"op": "dock", **op}, panes)
+    assert json.dumps(out) == before

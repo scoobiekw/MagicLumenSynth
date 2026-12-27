@@ -293,7 +293,7 @@
   }
   .instance.last-preview { border-color: var(--accent); }
   /* the tiled panes (#76): splits of panes with shared gutters */
-  #tiles { flex: 1; min-height: 0; display: flex; padding: 6px; }
+  #tiles { position: relative; flex: 1; min-height: 0; display: flex; padding: 6px; }
   #tiles .empty { margin: auto; color: var(--dim); }
   .split { display: flex; flex: 1; min-width: 0; min-height: 0; }
   .split.row { flex-direction: row; } .split.column { flex-direction: column; }
@@ -309,7 +309,8 @@
   /* a Viewer's: what it shows (#406), on a line of its own under its name and buttons */
   .tile-bar .caption { order: 1; flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
                        text-transform: none; letter-spacing: normal; }
-  .tile-bar select { font-size: 11px; padding: 0 2px; width: 1.9em; }      /* its arrow: the list says where */
+  .tile-bar { user-select: none; }
+  .pulling, .pulling * { cursor: grabbing !important; }      /* a pane being dragged, outside the window too */
   .tile-body { flex: 1; min-height: 0; overflow: auto; }
   .tile-body > .box { border: 0; border-radius: 0; background: none; }
   .tile-body > .box > h2 { display: none; }
@@ -324,7 +325,6 @@
   .drop span { background: var(--accent); color: #000; padding: 2px 8px; border-radius: 3px; }
   .drop.as-split { background: #7fb4ff55; border: 2px solid var(--accent); }
   .drop.as-tab { background: #7fb4ff22; border: 2px dashed var(--accent); }
-  .drop[hidden] { display: none; }
   #parked { display: none; }
   /* the node graph (#77) */
   #graph { display: flex; flex-direction: column; height: 100%; }

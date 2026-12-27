@@ -7,7 +7,8 @@ webview.start must run on the main thread (macOS); the app's frames run on their
 
 Panes can move into other windows (the pane layout, layout.py): the page in the main window asks
 WindowApi.sync_windows to open and close them as the layout has them; each shows the page with
-?window=<id>. Closing one sends its panes back to the main window.
+?window=<id>. Closing one sends its panes back to the main window. Panes and pane windows are
+dragged between them, and out of them, by pane_drag.py.
 
 --self-test opens the window (and the pane windows its patch's layout has), waits for the page
 to start, the host to draw (its frame count, as the page reads it, moving on) and its Viewer
@@ -22,12 +23,14 @@ import functools
 import json
 import os
 import re
+import sys
 import threading
 import time
 import urllib.parse
 
 from . import layout
 from . import logfile
+from . import pane_drag
 
 TITLE = "Magic LumenSynth"
 PATCH_FILE_TYPES = ("Patches (*.json)", "All files (*.*)")
@@ -122,6 +125,7 @@ class WindowApi:
         self._whole = {}                # each window that is fullscreen by fullscreen() -> whether it was maximised before
         self._closed, self._stopped = closed, stopped
         self._lock = threading.Lock()
+        self._drag = pane_drag.PaneDrag(self._pane_takers, self._other_windows)
 
     def sync_windows(self, windows):
         """The pane layout's windows other than the main one ([{"id", "bounds"?}]): open those
@@ -147,6 +151,9 @@ class WindowApi:
                 if self._whole:
                     self._whole[self._panes[wid]] = False
                 self._panes[wid].events.closed += functools.partial(self._pane_closed, wid)
+            opened = {str(w["id"]): self._panes[str(w["id"])] for w in new}
+        for wid, w in opened.items():
+            self._drag.watch(wid, w)                # not under the lock: it asks for the windows
         for _, w in gone:
             w.destroy()
 
@@ -162,6 +169,15 @@ class WindowApi:
         """{window id: pywebview window} of the pane windows open now."""
         with self._lock:
             return dict(self._panes)
+
+    def _pane_takers(self):
+        """{window id: pywebview window} of the windows a pane can go in, the main one first."""
+        return {**({"main": self._window} if self._window is not None else {}), **self._pane_windows()}
+
+    def _other_windows(self):
+        """The app's pywebview windows that take no pane."""
+        with self._lock:
+            return [w for w in (*(w for w, _ in self._pages.values()), self._full) if w is not None]
 
     def _window_of(self, wid):
         if wid in (None, "main"):
@@ -216,6 +232,34 @@ class WindowApi:
         None."""
         w = self._pane_windows().get(str(wid))
         return None if w is None else [w.x, w.y, w.width, w.height]
+
+    def pane_drags(self):
+        """Whether the page follows a pane's drag itself, asking pane_over and pane_let_go: only there
+        does the host see the window under the mouse. Else it drags as a browser does (drop_bounds)."""
+        return sys.platform == "win32"
+
+    def pane_over(self, wid, pane, width=0, height=0, name=""):
+        """A pane of window wid's is being dragged (None: no longer): pane_drag.PaneDrag.over."""
+        return self._dragged(self._drag.over, wid, pane, width, height, name)
+
+    def pane_let_go(self, wid, pane, width, height):
+        """A pane width x height of window wid's was let go: pane_drag.PaneDrag.let_go."""
+        return self._dragged(self._drag.let_go, wid, pane, width, height)
+
+    def drop_bounds(self, width, height):
+        """Where a pane (or tab) width x height, whose drag ended with no pane taking it, gets a
+        window of its own: [x, y, width, height] as sync_windows opens one, when it was let go
+        outside every window of the app's. None over one of them, while a button is still held
+        (Esc cancelled the drag), or where the mouse can't be read."""
+        return self._dragged(lambda: pane_drag.new_window(
+            pane_drag.read_pointer([*self._pane_takers().values(), *self._other_windows()]), width, height))
+
+    def _dragged(self, ask, *args):
+        try:
+            return ask(*args)
+        except Exception as e:                      # never into the page: the pane stays where it is
+            print(f"Can't follow a pane's drag: {e}", flush=True)
+            return None
 
     def screens(self):
         """[[width, height]] of the screens, in pywebview's order (the menu's "screen n")."""

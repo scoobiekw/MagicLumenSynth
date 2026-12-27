@@ -71,8 +71,8 @@ WINDOW_WIDTH = 1400                 # the main window's width as it opens (windo
                                     # joining beside another is fitted to (MagicLumenSynth#409)
 MIN_WIDTH = {"parameters": 300, "mapping": 320, "canvas": 320}     # a pane narrower than this (pixels) is too narrow to use
 DEFAULT_MIN_WIDTH = 160                             # ... for one not named there
-OPS = ("move", "tab", "untab", "activate", "hide", "show", "hide_window", "show_window", "window", "close_window",
-       "resize", "bounds", "reset")
+OPS = ("move", "tab", "untab", "activate", "hide", "show", "hide_window", "show_window", "window", "dock",
+       "close_window", "resize", "bounds", "reset")
 
 
 class LayoutError(ValueError):
@@ -350,6 +350,10 @@ def _move(layout, pane, to, side):
 
 def _beside(layout, pane, to, side):
     """Put a pane (in no window now) left, right, top or bottom of another (or of its tab group)."""
+    _node_beside(layout, _pane(pane), to, side)
+
+
+def _node_beside(layout, node, to, side):
     direction, after = SIDES[side]
     for w in layout["windows"]:
         path = _find(w["root"], to)
@@ -359,12 +363,12 @@ def _beside(layout, pane, to, side):
             parent = _at(w["root"], path[:-1])
             if parent["split"] == direction:            # a new child beside it, taking half its share
                 i, share = path[-1], parent["sizes"][path[-1]] / 2
-                parent["children"].insert(i + after, _pane(pane))
+                parent["children"].insert(i + after, node)
                 parent["sizes"][i] = share
                 parent["sizes"].insert(i + after, share)
                 return
         there = copy.deepcopy(_at(w["root"], path))
-        pair = [there, _pane(pane)] if after else [_pane(pane), there]
+        pair = [there, node] if after else [node, there]
         w["root"] = _replace(w["root"], list(path), _split(direction, pair, [0.5, 0.5]))
         return
 
@@ -564,15 +568,20 @@ def _swap(node, a, b):
     return {**node, "children": [_swap(c, a, b) for c in node["children"]]}
 
 
-def _to_window(layout, pane, wid):
+def _to_window(layout, pane, wid, bounds=None):
     if _find_any(layout, pane) is None:
         raise LayoutError(f"no pane {pane!r}")
     if wid is None:                                     # a new window
         ids = {w["id"] for w in layout["windows"]}
         ids |= {h["window"] for h in layout.get("hidden", [])}      # a hidden window's comes back
         wid = next(f"window{n}" for n in range(2, len(ids) + 3) if f"window{n}" not in ids)
+        made = {"id": wid, "root": _pane(pane)}
+        if bounds is not None:
+            made["bounds"] = _bounds(bounds)
+            if made["bounds"] is None:
+                raise LayoutError("a new window's bounds are [x, y, width, height]")
         _take(layout, pane)
-        layout["windows"].append({"id": wid, "root": _pane(pane)})
+        layout["windows"].append(made)
         return
     w = _window(layout, wid)
     if w is None:
@@ -581,6 +590,38 @@ def _to_window(layout, pane, wid):
         return
     _take(layout, pane)
     w["root"] = _add(w["root"], _pane(pane), "row")
+
+
+def _dock(layout, wid, to, side):
+    """A pane window's panes, as they are arranged in it, beside a pane in another window, or in
+    that pane's tab group (side "center"); to None: into the main window, which has none."""
+    w = _window(layout, wid)
+    if w is None or wid == MAIN:
+        raise LayoutError(f"no pane window {wid!r}")
+    if side not in SIDES and side != "center":
+        raise LayoutError(f"a window docks left, right, top, bottom or center of a pane, not {side!r}")
+    home = _window(layout, MAIN) if to is None else _find_any(layout, to)
+    if home is None or home is w or (to is None and home["root"] is not None):
+        raise LayoutError(f"a window docks beside a pane in another window, not {to!r}")
+    layout["windows"].remove(w)
+    if to is None:
+        home["root"] = w["root"]
+    elif side == "center":
+        path = list(_find(home["root"], to))
+        panes = _panes(w["root"])
+        home["root"] = _replace(home["root"], path, _tabs(_panes(_at(home["root"], path)) + panes,
+                                                          w["root"].get("active", panes[0])))
+    else:
+        _node_beside(layout, w["root"], to, side)
+    _rehome(layout, wid, home["id"])
+
+
+def _rehome(layout, wid, home):
+    """A window is gone: its hidden panes come back in another."""
+    for h in layout.get("hidden", []):
+        if h["window"] == wid:
+            h["window"] = home
+            h.pop("bounds", None)
 
 
 def _resize(layout, wid, path, sizes):
@@ -615,7 +656,11 @@ def apply(layout, op, panes):
         {"op": "hide", "pane"} / {"op": "show", "pane"}    hide a pane / show it where it was (one
                                                shown: to the front of its tab group)
         {"op": "hide_window", "window"} / {"op": "show_window", "window"}   a pane window's panes
-        {"op": "window", "pane", "window"}     move a pane into a window (null: a new one)
+        {"op": "window", "pane", "window", "bounds"?}   move a pane into a window (null: a new
+                                               one, where "bounds" says when it is given)
+        {"op": "dock", "window", "to", "side"} a pane window's panes, as arranged, left, right, top or
+                                               bottom of a pane in another window, or in its tab
+                                               group ("center"); "to" null: the main window, empty
         {"op": "close_window", "window"}       its panes go back to the main window (an unknown
                                                one changes nothing: it has closed already)
         {"op": "resize", "window", "path", "sizes"}   a split's shares (path: child indexes from
@@ -654,17 +699,16 @@ def apply(layout, op, panes):
         for p in reversed(recs):
             _show(out, p)
     elif kind == "window":
-        _to_window(out, op.get("pane"), op.get("window"))
+        _to_window(out, op.get("pane"), op.get("window"), op.get("bounds"))
     elif kind == "close_window":
         if op.get("window") == MAIN:
             raise LayoutError("the main window's panes stay; closing it quits")
         w = _window(out, op.get("window"))
         if w is not None:
             out["windows"].remove(w)                    # normalize brings its panes home
-        for h in out.get("hidden", []):                 # and its hidden ones come back there
-            if h["window"] == op.get("window"):
-                h["window"] = MAIN
-                h.pop("bounds", None)
+        _rehome(out, op.get("window"), MAIN)            # and its hidden ones come back there
+    elif kind == "dock":
+        _dock(out, op.get("window"), op.get("to"), op.get("side"))
     elif kind == "resize":
         _resize(out, op.get("window"), op.get("path") or [], op.get("sizes"))
     elif kind == "bounds":

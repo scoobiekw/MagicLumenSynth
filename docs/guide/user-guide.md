@@ -9,9 +9,17 @@ Some words have an exact meaning in the app. They are in **bold** where they fir
 
 ## The window
 
-The window is made of **panes**. Drag a pane by its title to move it, or use the menu at its right to put
-it in a tab, in a window of its own or on another screen. **Window** lists every pane: choose one to show or
-hide it.
+The window is made of **panes**. Drag a pane by its title onto another pane to move it: onto its middle to
+make tabs, onto an edge to split the space. Drag it out of the window and let go to give it a window of its
+own there, on whichever screen that is (an outline shows where); drag it onto a pane in another window to move it there. **Esc** during
+a drag cancels it. The **–** at its right hides it. **Window** lists every pane: choose one to show or hide it.
+
+To put a window's panes back, drag it by its title bar over another LumenSynth window: that window shows
+where they would go, and letting go docks them there. Hold **Ctrl** to leave it a window of its own, floating
+above the other. (On a Mac, drag the pane by its title inside the window instead.)
+
+Without dragging (with the app fullscreen on one screen, say, or in a browser), use **View > Panes >** the
+pane **>** **Main window**, **Window 2** and so on or **New window**, or **Window > New window >** the pane.
 
 | Pane | What it is for |
 |---|---|
