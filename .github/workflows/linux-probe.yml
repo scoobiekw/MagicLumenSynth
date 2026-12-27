@@ -17,7 +17,7 @@ jobs:
       - name: System packages
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q python3-venv libportaudio2 libegl1 libxcb-cursor0 libxkbcommon-x11-0 avahi-daemon
+          sudo apt-get install -y -q python3-venv libportaudio2 libegl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 avahi-daemon
           echo "--- for this check only"; sudo apt-get install -y -q --no-install-recommends xvfb libgl1-mesa-dri imagemagick x11-utils
       - name: Install
         run: |
