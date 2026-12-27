@@ -50,6 +50,7 @@ from .screens import GLFW_LOCK
 from .screens import _app_windows
 from .screens import named
 from .screens import placement
+from .screens import video_mode
 
 LIST_EVERY = 1.0            # s between looks at the screens (plugged in, unplugged, moved)
 IDENTIFY_SECONDS = 3.0      # how long Identify shows the numbers
@@ -514,7 +515,9 @@ class _Glfw:
             for m in g.get_monitors() or []:
                 name = g.get_monitor_name(m)
                 name = name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
-                mode = g.get_video_mode(m)
+                mode = video_mode(g, m)
+                if mode is None:
+                    continue
                 x, y = g.get_monitor_pos(m)
                 out.append((name, m, x, y, mode.size.width, mode.size.height, mode.refresh_rate))
         return [(d.name, d.x, d.y, d.width, d.height) for d in named(out)]
@@ -538,8 +541,8 @@ class _Glfw:
         g = self.glfw
         for m in g.get_monitors() or []:
             x, y = g.get_monitor_pos(m)
-            mode = g.get_video_mode(m)
-            if (x, y, mode.size.width, mode.size.height) == (monitor.x, monitor.y, monitor.width, monitor.height):
+            mode = video_mode(g, m)
+            if mode is not None and (x, y, mode.size.width, mode.size.height) == (monitor.x, monitor.y, monitor.width, monitor.height):
                 return m, mode
         raise RuntimeError(f"{monitor.name} isn't connected")
 

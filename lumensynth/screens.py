@@ -18,10 +18,19 @@ A way out: Ctrl+Shift+D on a Full Screen window calls on_toggle (the host switch
 Full Screen off, and the next press back on; the page has the same key), and Ctrl+Shift+B
 calls on_blackout (the host's master Blackout, blackout.py, as the page's key). check() says whether a
 display is the one MagicLumenSynth's own window is on, so the page can ask before covering it.
+
+A display can drop out at any moment (an HDMI handshake, a cable, a projector switched off), and
+GLFW then fails halfway through a call. The windows' thread outlives that: a listing that fails
+leaves the last one standing, a window that fails is closed and opened again, anything else is
+logged and tried again, and a thread that ended all the same is started again (_start). A display
+keeps its name while others come and go (named), so a picture never moves to another display
+because one dropped out.
+
 At startup (guard_startup) nothing opens until the app's own window has been seen, or `seconds`
 pass with none (--no-window, --browser), and a Full Screen asked for on the app's display is not
 opened: on_blocked(owner) is called (the host switches its On off) and its status says why.
 """
+import logging
 import os
 import sys
 import threading
@@ -30,9 +39,13 @@ from collections import namedtuple
 
 from . import keys
 
+log = logging.getLogger(__name__)
+
 SCALINGS = ("fit", "fill", "stretch", "one_to_one")
 SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Screen shares its frame as
 LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
+AGAIN = 1.0             # s before a window that couldn't open or draw is opened again
+SAY_EVERY = 60.0        # s between log lines about the same failure
 STARTUP_GUARD = 10.0    # s at most that startup waits to see the app's own window
 
 Display = namedtuple("Display", "name label device x y width height")
@@ -63,13 +76,26 @@ def placement(src, dst, scaling):
     return (dw - w) // 2, (dh - h) // 2, w, h
 
 
-def named(displays):
+def named(displays, known=None):
     """The displays (name, label, device, x, y, width, height) as listed by the system, each
-    given its name (a second of the same name gets " 2") and a label for the page."""
-    out, seen = [], {}
+    given its name (a second of the same name gets " 2") and a label for the page. With `known`
+    ({device: (the system's name, the name given)}, kept by the caller between listings), a device
+    keeps the name it was given: when the first of two alike drops out, the second is still " 2",
+    and a new one takes the first name that no display listed now has."""
+    out, known = [], {} if known is None else known
+    taken = {known[d[1]][1] for d in displays if d[1] in known and known[d[1]][0] == d[0]}
     for i, (name, device, x, y, w, h, hz) in enumerate(displays, 1):
-        seen[name] = seen.get(name, 0) + 1
-        key = name if seen[name] == 1 else f"{name} {seen[name]}"
+        if known.get(device, ("",))[0] == name:
+            key = known[device][1]
+        else:
+            key, n = name, 1
+            while key in taken:
+                n += 1
+                key = f"{name} {n}"
+            for other in [d for d, (_, given) in known.items() if given == key]:
+                del known[other]                # one that dropped out: its name is this one's now
+            known[device] = (name, key)
+            taken.add(key)
         out.append(Display(key, f"{i}: {key} {w}×{h}" + (f" {hz} Hz" if hz else ""), device, x, y, w, h))
     return out
 
@@ -114,6 +140,12 @@ class Screens:
         self.on_blackout = lambda: None     # Ctrl+Shift+B on one
         self._guard = None              # (until, on_blocked) while startup is checking
         self._thread, self._running, self._error = None, False, None
+        # the windows' thread's own
+        self._listed, self._ours = 0.0, set()   # when it last listed the displays, and those the app's windows are on
+        self._names = {}                # the name each display (device) was given: see named
+        self._unlisted = None           # why the displays couldn't be listed, while none has been
+        self._again = {}                # owner: when to open its window again, after it failed
+        self._said = {}                 # a failure: when it was last logged
 
     def available(self):
         return self.platform == "win32" or self.backend is not None
@@ -158,7 +190,11 @@ class Screens:
             return {k: dict(v) for k, v in self.status.items()}
 
     def _start(self):
-        if self._thread is None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            if self._thread is not None:
+                log.error("the Full Screen windows' thread had ended: started again")
             self._running = True
             self._thread = threading.Thread(target=self._run, name="full screen", daemon=True)
             self._thread.start()
@@ -186,76 +222,128 @@ class Screens:
                     self._set(owner, want.display, False, self._error)
                 time.sleep(0.2)
             return
-        windows, listed, ours = {}, 0.0, set()
+        windows = {}
         blocked = set()                 # switched off at startup, until they stop asking
+        self._listed, self._again = 0.0, {}
         try:
             while self._running:
-                glfw.poll()
-                now = time.monotonic()
-                if now - listed >= LIST_EVERY:
-                    self.displays, listed = named(glfw.displays()), now
-                    ours = glfw.app_display_devices(exclude=[w.handle for w in windows.values()])
-                    self.ui_devices = set(ours)
-                with self._lock:
-                    wants = dict(self._wants)
-                blocked &= set(wants)                   # the host has switched them off
-                for owner in [o for o in windows if o not in wants or windows[o].sender != wants[o].sender]:
-                    windows.pop(owner).close()
-                with self._lock:                        # off, or off air: on no display now, whatever else it said
-                    for owner, status in self.status.items():
-                        if owner not in wants and status["showing"]:
-                            status.update(showing=False, warning=None)
-                guard = self._guard
-                if guard is not None and not ours and now < guard[0]:
+                try:
+                    self._turn(glfw, windows, blocked)
+                except Exception as e:          # the show goes on: the windows stay, and it tries again
+                    self._say("Full Screen windows", e)
+                    with self._lock:
+                        wants = dict(self._wants)
                     for owner, want in wants.items():
-                        self._set(owner, want.display, False, "Waiting for MagicLumenSynth's window")
-                    time.sleep(0.05)
-                    continue                            # startup: open nothing until it's seen
-                for owner, want in wants.items():
-                    if owner in blocked:
-                        continue
-                    d = find(self.displays, want.display)
-                    if d is None:
-                        if owner in windows:
-                            windows.pop(owner).close()
-                        self._set(owner, want.display, False,
-                                  "Choose a display" if not chosen(want.display)
-                                  else f"No display called {want.display!r} is connected")
-                        continue
-                    if guard is not None and d.device in ours:
-                        guard[1](owner)                 # the host switches its On off
-                        blocked.add(owner)
-                        self._set(owner, d.name, False, (
-                            f"switched off at startup: {d.name} is the display MagicLumenSynth's own "
-                            "window is on. Switch On to cover it anyway (Ctrl+Shift+D ends it)"))
-                        continue
-                    try:
                         if owner not in windows:
-                            windows[owner] = glfw.window(d, want.sender, lambda: self.on_toggle(),
-                                                         lambda: self.on_blackout())
-                        windows[owner].place(d)
-                        windows[owner].scaling = want.scaling
-                    except Exception as e:
-                        windows.pop(owner, None)
-                        self._set(owner, d.name, False, f"couldn't open a window on {d.name}: {e}")
-                        continue
-                    self._set(owner, d.name, True, warning=(
-                        f"{d.name} is the display MagicLumenSynth's own window is on: Ctrl+Shift+D "
-                        "switches Full Screen off") if d.device in ours else None)
-                if guard is not None:
-                    self._guard = None                  # startup's check is done
-                for i, w in enumerate(windows.values()):
-                    try:
-                        w.draw(vsync=i == 0)        # one window waits for the refresh, the rest don't
-                    except Exception as e:
-                        owner = next(o for o, x in windows.items() if x is w)
-                        self._set(owner, w.display, False, f"drawing failed: {e}")
-                if not windows:
+                            self._set(owner, want.display, False, f"Full Screen failed, trying again: {e}")
                     time.sleep(0.05)
         finally:
-            for w in windows.values():
-                w.close()
+            for owner in list(windows):
+                self._close(windows, owner)
             glfw.terminate()
+
+    def _say(self, what, error):
+        """Log a failure, the same one at most every SAY_EVERY."""
+        key, now = (what, type(error), str(error)), time.monotonic()
+        if now - self._said.get(key, -SAY_EVERY) >= SAY_EVERY:
+            self._said[key] = now
+            log.warning("%s: %s", what, error, exc_info=error)
+
+    def _close(self, windows, owner):
+        try:
+            windows.pop(owner).close()
+        except Exception as e:                  # its display or GL context went first
+            self._say(f"closing {owner}'s window", e)
+
+    def _failed(self, windows, owner, display, error):
+        """`owner`'s window couldn't open or draw: close it, say why, and open it again after AGAIN."""
+        self._say(f"{owner} on {display}", error)
+        if owner in windows:
+            self._close(windows, owner)
+        self._again[owner] = time.monotonic() + AGAIN
+        self._set(owner, display, False, f"couldn't show on {display}, trying again: {error}")
+
+    def _list(self, glfw, windows):
+        """The displays and the app's own windows, as they are now. One that fails (a display just
+        dropped out) leaves the last listing standing until the next."""
+        self._listed = time.monotonic()
+        try:
+            self.displays = named(glfw.displays(), self._names)
+            self._unlisted = None
+        except Exception as e:
+            self._say("listing the displays", e)
+            if not self.displays:
+                self._unlisted = f"The displays can't be listed, trying again: {e}"
+        try:
+            self._ours = glfw.app_display_devices(exclude=[w.handle for w in windows.values()])
+            self.ui_devices = set(self._ours)
+        except Exception as e:
+            self._say("finding MagicLumenSynth's own windows", e)
+
+    def _turn(self, glfw, windows, blocked):
+        """Once round: the events, the displays, and each window opened, moved, closed and drawn."""
+        glfw.poll()
+        now = time.monotonic()
+        if now - self._listed >= LIST_EVERY:
+            self._list(glfw, windows)
+        ours = self._ours
+        with self._lock:
+            wants = dict(self._wants)
+        blocked &= set(wants)                   # the host has switched them off
+        for owner in [o for o in windows if o not in wants or windows[o].sender != wants[o].sender]:
+            self._close(windows, owner)
+        for owner in [o for o in self._again if o not in wants]:
+            del self._again[owner]              # switched off and on again: at once
+        with self._lock:                        # off, or off air: on no display now, whatever else it said
+            for owner, status in self.status.items():
+                if owner not in wants and status["showing"]:
+                    status.update(showing=False, warning=None)
+        guard = self._guard
+        if guard is not None and not ours and now < guard[0]:
+            for owner, want in wants.items():
+                self._set(owner, want.display, False, "Waiting for MagicLumenSynth's window")
+            time.sleep(0.05)
+            return                              # startup: open nothing until it's seen
+        for owner, want in wants.items():
+            if owner in blocked or now < self._again.get(owner, now):
+                continue
+            d = find(self.displays, want.display)
+            if d is None:
+                if owner in windows:
+                    self._close(windows, owner)
+                self._set(owner, want.display, False,
+                          "Choose a display" if not chosen(want.display)
+                          else self._unlisted or f"No display called {want.display!r} is connected")
+                continue
+            if guard is not None and d.device in ours:
+                guard[1](owner)                 # the host switches its On off
+                blocked.add(owner)
+                self._set(owner, d.name, False, (
+                    f"switched off at startup: {d.name} is the display MagicLumenSynth's own "
+                    "window is on. Switch On to cover it anyway (Ctrl+Shift+D ends it)"))
+                continue
+            try:
+                if owner not in windows:
+                    windows[owner] = glfw.window(d, want.sender, lambda: self.on_toggle(),
+                                                 lambda: self.on_blackout())
+                windows[owner].place(d)
+                windows[owner].scaling = want.scaling
+            except Exception as e:
+                self._failed(windows, owner, d.name, e)
+                continue
+            self._again.pop(owner, None)
+            self._set(owner, d.name, True, warning=(
+                f"{d.name} is the display MagicLumenSynth's own window is on: Ctrl+Shift+D "
+                "switches Full Screen off") if d.device in ours else None)
+        if guard is not None:
+            self._guard = None                  # startup's check is done
+        for i, (owner, w) in enumerate(list(windows.items())):
+            try:
+                w.draw(vsync=i == 0)            # one window waits for the refresh, the rest don't
+            except Exception as e:
+                self._failed(windows, owner, w.display, e)
+        if not windows:
+            time.sleep(0.05)
 
 
 # ---------------------------------------------------------------- GLFW and Spout (Windows)
@@ -274,6 +362,15 @@ out vec4 colour;
 void main() { colour = vec4(texture(picture, uv).rgb, 1.0); }
 """
 GL_TEXTURE_2D = 0x0DE1
+
+
+def video_mode(glfw, monitor):
+    """`monitor`'s video mode, or None while it has none: Windows has just dropped the display (an
+    HDMI handshake, a cable), and GLFW lists it until it hears. The glfw package raises for that."""
+    try:
+        return glfw.get_video_mode(monitor)
+    except ValueError:              # ctypes: NULL pointer access
+        return None
 
 
 class _Glfw:
@@ -299,7 +396,9 @@ class _Glfw:
         for m in g.get_monitors() or []:
             name = g.get_monitor_name(m)
             name = name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
-            mode = g.get_video_mode(m)
+            mode = video_mode(g, m)
+            if mode is None:
+                continue
             x, y = g.get_monitor_pos(m)
             device = g.get_win32_adapter(m)        # \\.\DISPLAY1, as Windows names a window's display
             device = device.decode() if isinstance(device, bytes) else device

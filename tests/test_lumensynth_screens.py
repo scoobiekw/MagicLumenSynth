@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from lumensynth import projectors  # noqa: E402
 from lumensynth import screens  # noqa: E402
 from lumensynth.screens import Screens  # noqa: E402
 from lumensynth.screens import find  # noqa: E402
@@ -291,3 +292,174 @@ def test_listing_the_apps_windows_never_waits_on_a_thread_busy_in_python():
         stop.set()
         t.join()
     assert max(times) < 0.1, times
+
+
+# ---------------------------------------------------------------- a display that drops out (an HDMI handshake, a cable)
+class Mode:
+    class size:
+        width, height = 1920, 1080
+    refresh_rate = 60
+
+
+class FakeLib:
+    """The glfw package as _Glfw and the projector windows read monitors from it. Windows has just
+    dropped the monitor `gone`: GLFW still lists it, but it has no video mode, which glfw raises for."""
+    gone = "b"
+
+    def get_monitors(self):
+        return ["a", "b"]
+
+    def get_monitor_name(self, m):
+        return f"Monitor {m}".encode()
+
+    def get_video_mode(self, m):
+        if m == self.gone:
+            raise ValueError("NULL pointer access")
+        return Mode
+
+    def get_monitor_pos(self, m):
+        return {"a": (0, 0), "b": (1920, 0)}[m]
+
+    def get_win32_adapter(self, m):
+        return {"a": rb"\\.\DISPLAY1", "b": rb"\\.\DISPLAY2"}[m]
+
+
+def test_a_display_windows_has_just_dropped_is_left_out_of_the_list_until_it_is_back():
+    g = object.__new__(screens._Glfw)
+    g.glfw = FakeLib()
+    assert [d[0] for d in g.displays()] == ["Monitor a"]
+    g.glfw.gone = None
+    assert [d[0] for d in g.displays()] == ["Monitor a", "Monitor b"]
+
+
+def fails(times, then):
+    """A stand-in for one of FakeGlfw's calls that raises `times` times, then is `then`."""
+    left = [times]
+
+    def call(*args, **kwargs):
+        if left[0] > 0:
+            left[0] -= 1
+            raise ValueError("NULL pointer access")
+        return then(*args, **kwargs)
+    call.left = left
+    return call
+
+
+@pytest.mark.parametrize("call", ["displays", "app_display_devices", "poll"])
+def test_the_windows_thread_outlives_a_call_that_fails_and_the_window_stays_open(monkeypatch, call):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "DELL"})
+        settle(s, "fs1", lambda st: st["showing"])
+        thread, failing = s._thread, fails(3, getattr(g, call))
+        setattr(g, call, failing)
+        end = time.monotonic() + 5
+        while failing.left[0] and time.monotonic() < end:
+            time.sleep(0.02)
+        assert not failing.left[0], "it stopped calling: the thread has ended"
+        settle(s, "fs1", lambda st: st["showing"])
+        assert s._thread is thread and thread.is_alive()
+        assert [e[0] for e in g.log] == ["open"]            # the same window, never closed
+    finally:
+        s.release()
+
+
+def test_a_full_screen_switched_on_after_a_failed_listing_opens(monkeypatch):
+    # as at 22:42 on 2026-12-26: a display dropped out with nothing showing, and every Full Screen
+    # switched on after it said it was on air and opened no window
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    g.displays = fails(3, g.displays)
+    s = Screens(backend=g)
+    try:
+        s.display_list()                                    # the page is open: the displays are listed
+        end = time.monotonic() + 5
+        while g.displays.left[0] and time.monotonic() < end:
+            time.sleep(0.02)
+        frame(s, {"fs1": "DELL"})
+        settle(s, "fs1", lambda st: st["showing"])
+    finally:
+        s.release()
+
+
+def test_a_windows_thread_that_has_ended_is_started_again():
+    g = FakeGlfw()
+    s = Screens(backend=g)
+    try:
+        s._thread = threading.Thread(target=lambda: None)   # ended, however it did
+        s._thread.start()
+        s._thread.join()
+        frame(s, {"fs1": "DELL"})
+        settle(s, "fs1", lambda st: st["showing"])
+    finally:
+        s.release()
+
+
+def test_a_window_that_cant_draw_is_closed_and_opened_again(monkeypatch):
+    monkeypatch.setattr(screens, "AGAIN", 0.05)
+    g = FakeGlfw()
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "DELL"})
+        settle(s, "fs1", lambda st: st["showing"])
+        g.last.draw = fails(1, lambda vsync: None)          # its GL context went with the display
+        end = time.monotonic() + 3
+        while [e[0] for e in g.log] != ["open", "close", "open"] and time.monotonic() < end:
+            time.sleep(0.02)
+        assert [e[0] for e in g.log] == ["open", "close", "open"]
+        settle(s, "fs1", lambda st: st["showing"] and st["error"] is None)
+    finally:
+        s.release()
+
+
+def test_a_display_keeps_its_name_when_another_of_the_same_name_drops_out(monkeypatch):
+    # three alike: the middle one is the projector, and mustn't hand its name, and its picture, to the last
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    three = [("PnP", rf"\\.\DISPLAY{n}", 1920 * n, 0, 1920, 1080, 60) for n in (1, 2, 3)]
+    known = {}
+    assert [d.name for d in named(three, known)] == ["PnP", "PnP 2", "PnP 3"]
+    assert [(d.name, d.device) for d in named([three[0], three[2]], known)] == [
+        ("PnP", r"\\.\DISPLAY1"), ("PnP 3", r"\\.\DISPLAY3")]
+    assert [d.name for d in named(three, known)] == ["PnP", "PnP 2", "PnP 3"]
+    # plugged in elsewhere, it is another device: the name nobody listed has is its own
+    moved = [three[0], ("PnP", r"\\.\DISPLAY7", 0, 0, 1920, 1080, 60), three[2]]
+    assert [d.name for d in named(moved, known)] == ["PnP", "PnP 2", "PnP 3"]
+
+    g = FakeGlfw()
+    g.listed = list(three)
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "PnP 2"})
+        settle(s, "fs1", lambda st: st["showing"])
+        g.listed = [three[0], three[2]]
+        st = settle(s, "fs1", lambda st: not st["showing"])
+        assert "No display called" in st["error"]
+        time.sleep(0.2)
+        assert [e[:2] for e in g.log] == [("open", "PnP 2"), ("close", "Magic LumenSynth Full Screen fs1")]
+        g.listed = list(three)
+        settle(s, "fs1", lambda st: st["showing"] and st["display"] == "PnP 2")
+    finally:
+        s.release()
+
+
+def test_projector_windows_leave_out_a_display_windows_has_just_dropped():
+    g = object.__new__(projectors._Glfw)
+    g.glfw, g.lock = FakeLib(), threading.RLock()
+    assert [m[0] for m in g.monitors()] == ["Monitor a"]
+    with pytest.raises(RuntimeError, match="isn't connected"):
+        g._handle(projectors.Monitor("Monitor b", 1920, 0, 1920, 1080))
+
+
+def test_a_full_screen_that_keeps_failing_says_why(monkeypatch):
+    monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    g = FakeGlfw()
+    g.displays = fails(10 ** 6, g.displays)
+    s = Screens(backend=g)
+    try:
+        frame(s, {"fs1": "DELL"})
+        st = settle(s, "fs1", lambda st: st["error"])
+        assert "NULL pointer access" in st["error"] and not st["showing"]
+    finally:
+        s.release()
