@@ -876,3 +876,19 @@ def test_a_patch_pinned_to_0_1_0_shows_its_message_at_once_with_new_lines_as_spa
     pinned(canvas, message="Happy New Year", **params)
     np.testing.assert_array_equal(first, frame(canvas, clock, LANDED))
     assert not canvas.apply_control_message("/lumensynth/c1/test_entrance", [])
+
+
+def test_a_live_edit_leaves_no_texture_behind(host, clock, monkeypatch):
+    """The one the new graph's warm-up drew is released as it takes the old one's over."""
+    load(host)
+    at(host, clock, 0)
+    kept, made = service(host).texture, []
+    upload = countdown.CountdownService._upload
+
+    def spied(self, *args, **kwargs):
+        upload(self, *args, **kwargs)
+        made.append(self.texture)
+    monkeypatch.setattr(countdown.CountdownService, "_upload", spied)
+    host.add_instance({"id": "other", "module": "pattern"})
+    assert service(host).texture is kept
+    assert all(type(t.mglo).__name__ == "InvalidObject" for t in made if t is not kept)

@@ -283,7 +283,7 @@ class TextPlusService:
 
     def _draw(self, params):
         text = str(params["text"])
-        if not text.strip():
+        if not text.strip() or id(self) in self.graph.heirs:       # (an heir: the old service's picture is on its way)
             return False
         if self.drawing is not None and self.drawing[2].done():
             key, error, job = self.drawing
@@ -361,6 +361,7 @@ class TextPlusService:
 
     def take_over(self, old):
         """Carry on with the old service's texture (a live edit)."""
+        self.release()
         self.texture, self.layout, self.drawn, self.drawing, self.renders, self.error = \
             old.texture, old.layout, old.drawn, old.drawing, old.renders, old.error
         old.texture = old.drawing = None

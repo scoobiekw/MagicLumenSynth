@@ -282,3 +282,19 @@ def test_the_add_menu_lists_textplus_under_sources(host):
     load(host)
     sources = next(g for g in node_graph.describe(host)["menu"] if g["label"] == "Sources")
     assert any(i.get("module") == "text_plus" and i["label"] == "TextPlus" for i in sources["items"])
+
+
+def test_a_live_edit_neither_draws_the_text_again_nor_leaves_a_texture_behind(host, monkeypatch):
+    """Each edit builds the graph anew and carries the picture over: drawing it again would hold up a
+    frame of the show, and a texture made and dropped would stay on the GPU."""
+    load(host, text="HHH")
+    kept, drawn = service(host).texture, []
+    draw = text_plus.render
+    monkeypatch.setattr(text_plus, "render", lambda *a: drawn.append(1) or draw(*a))
+    for n in range(2):
+        host.add_instance({"id": f"other{n}", "module": "pattern"})
+        host.run_frame()
+    assert drawn == [] and service(host).texture is kept
+    assert host.read_output("t1")[..., 3].max() > 0.9
+    host.add_instance({"id": "t2", "module": "text_plus", "params": {"font": fonts.DEFAULT}})     # a new one draws its own
+    assert drawn == [1]

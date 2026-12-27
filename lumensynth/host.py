@@ -4634,7 +4634,7 @@ class Host:
         try:
             if graph is None:
                 graph = self._new_graph(self.size, instances)
-                graph.warm_up(self.time)                    # off air: compiles and runs once
+                graph.warm_up(self.time, old=old)           # off air: compiles and runs once
             graph.take_over(old)
         except Exception:
             for inst in old.instances.values():             # they play on, their values their own again
@@ -4885,7 +4885,7 @@ class Host:
         graph = self._new_graph(self.size, instances)       # instances' are theirs until it lands (adopt)
         graph.ffgl_claims = claims          # what _release_staged hands back if it is given up
         try:
-            graph.warm_up(self.time, wait=False)
+            graph.warm_up(self.time, wait=False, old=self.graph)
         except BaseException:
             self._release_staged(graph)
             raise

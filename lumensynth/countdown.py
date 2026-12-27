@@ -402,6 +402,8 @@ class CountdownService:
 
     def take_over(self, old):
         """Carry on with the old service's texture and Measurements (a live edit)."""
+        if self.texture is not None:                # the warm-up's
+            self.texture.release()
         self.texture, self.layout, self.drawn, self.renders = old.texture, old.layout, old.drawn, old.renders
         self.state, self._latched = old.state, old._latched
         self._fired, self._tested = old._fired, old._tested

@@ -637,6 +637,7 @@ class Graph:
         self.scan_patterns = {}     # Mapping id -> the scan.Pattern a camera-mapping scan shows on it (the Host's)
         self.history_budget = history.DEFAULT_BUDGET     # bytes the histories may take (the Host's)
         self.frame = 0          # frames run (history.Ring.begin tells one from the next)
+        self.heirs = set()      # in a live edit's warm-up: the id() of each service that takes an old one over after it
         self._warming = False   # in the warm-up: modules read no history (none is made yet)
         self._writer = None     # the pass that writes histories (history.Writer), made when first used
         self._frame_values = None   # instance id -> its values (Graph.values), while values_held is open
@@ -805,16 +806,18 @@ class Graph:
             if inst.manifest.mix and inst.manifest.history and _still(inst):
                 inst.rested = True              # at Mix 0: its memory starts empty when it next draws
 
-    def warm_up(self, time, wait=True):
+    def warm_up(self, time, wait=True, old=None):
         """Run every pass once off air, so the first live frame pays no compile or first-draw
         cost, then clear every wire: the first live frame reads what a fresh patch would.
         Outputs open their senders but send nothing. wait: until the GPU has done it all (a
-        patch load); a live edit's graph built a frame before it lands (Host) doesn't wait."""
+        patch load); a live edit's graph built a frame before it lands (Host) doesn't wait.
+        old: the graph a live edit's will take over (heirs)."""
+        self.heirs = {id(service) for service, _ in self._carried(old)} if old is not None else set()
         self.on_air, self._warming = False, True
         try:
             self.run(time, everything=True)
         finally:
-            self.on_air, self._warming = True, False
+            self.on_air, self._warming, self.heirs = True, False, set()
         self.ran, self._fresh, self.held = set(), set(), set()
         for inst in self.order:
             inst.drew = None                    # its picture is cleared: it draws on the first live frame
@@ -1721,6 +1724,15 @@ class Graph:
         self.port_runs = {moved(k): v for k, v in self.port_runs.items()}
         self.copies = {moved(k): v for k, v in self.copies.items()}
 
+    def _carried(self, old):
+        """[(service, the one of `old` it takes over)]: those of each instance both graphs have."""
+        found = []
+        for iid, inst in self.instances.items():
+            was = old.instances.get(iid)
+            if was is not None and (was.manifest.id, was.manifest.version) == (inst.manifest.id, inst.manifest.version):
+                found += [(service, before) for service, before in zip(inst.services, was.services) if type(service) is type(before)]
+        return found
+
     def take_over(self, old):
         """Carry on from `old`, the graph this one (an edit of it, warmed up) replaces: the
         compile and run counts go on from its, and a feedback loop both have keeps its memory
@@ -1737,13 +1749,8 @@ class Graph:
         for iid, n in old.runs.items():
             if iid in self.instances:
                 self.runs[iid] = self.runs.get(iid, 0) + n
-        for iid, inst in self.instances.items():           # services that keep frames keep them
-            was = old.instances.get(iid)
-            if was is None or (was.manifest.id, was.manifest.version) != (inst.manifest.id, inst.manifest.version):
-                continue
-            for service, before in zip(inst.services, was.services):
-                if type(service) is type(before):
-                    service.take_over(before)
+        for service, before in self._carried(old):         # services that keep frames keep them
+            service.take_over(before)
         for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
             was = old._loop_shown(source) if source[0] in old.instances else None
