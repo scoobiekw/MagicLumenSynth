@@ -2673,11 +2673,15 @@ class Host:
 
     def _tally(self, iid):
         """TALLY's word for instance iid this frame (host locked): on air if an Output sends it,
-        previewed if it runs without that (a Viewer's, a Bus router's Preview), idle otherwise."""
+        previewed if it runs without that (a Viewer's, a Bus router's Preview, or a Full Screen
+        whose window isn't on its display: its picture is on no screen), idle otherwise."""
         g = self.graph
         if g is None:
             return TALLY[2]
-        return TALLY[0] if iid in g.aired else TALLY[1] if iid in g.lit else TALLY[2]
+        if iid in g.aired:
+            screen = self.sends.screens.statuses().get(iid)
+            return TALLY[1] if screen is not None and not screen["showing"] else TALLY[0]
+        return TALLY[1] if iid in g.lit else TALLY[2]
 
     def tally(self, instance_id):
         """On air, previewed or idle (TALLY): what the page's and a controller's tally show."""

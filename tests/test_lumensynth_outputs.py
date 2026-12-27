@@ -924,6 +924,23 @@ def test_a_full_screen_switched_off_is_not_on_air(ctx):
             assert host.status()["tally"]["out1"] == "on_air" and host.status()["outputs"]["out1"]["sending"]
 
 
+def test_a_full_screen_with_no_window_on_its_display_is_not_on_air(ctx):
+    # 2026-12-26: a display dropped out, and the Full Screen said it was on air with nothing on the projector
+    class Dark(FakeScreens):
+        showing, error = False, "No display called 'Projector' is connected"
+
+        def statuses(self):
+            return {"out1": {"display": "Projector", "showing": self.showing, "error": self.error, "warning": None}}
+    with make_host(ctx, Senders()) as host:
+        host.sends.screens = Dark()
+        host.load_patch(flat_into_output(0.2, module="fullscreen_out", display="Projector"))
+        host.run_frame()
+        assert host.status()["tally"] == {"flat1": "on_air", "out1": "previewed"}   # it still runs, ready for the display
+        assert dict(host.controls())["/lumensynth/out1/tally"] == ["previewed"]     # and a controller's light says so
+        host.sends.screens.showing = True                                           # the display is back
+        assert host.status()["tally"]["out1"] == "on_air"
+
+
 def test_a_full_screen_output_shares_its_frame_and_asks_for_its_window_while_on(ctx):
     senders, screens = Senders(), FakeScreens()
     with make_host(ctx, senders) as host:
