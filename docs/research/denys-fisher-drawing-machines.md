@@ -282,8 +282,8 @@ The name was chosen on 2026-12-28.
 - **Turns:** corners, roundness and depth of the groove; number of turns; spiral or rings; the pen's
   reach and angle (the two numbers of `c`, which change the whole look); plate angle; one to three
   pens.
-- **Beat:** the plate steps a tooth per beat; lines march through the change of shape one per beat
-  (adding to the phase, so it loops exactly); a Modulator swings the pen's angle.
+- **Beat:** swells, not jumps: a Modulator swells the pen's reach and angle over a beat or a bar;
+  the plate and the pens turn smoothly; lines march by adding to the phase, so it loops exactly.
 - **Drawing:** the formula above, a few inverse trig calls per pen per pixel, no buffer. With a Phase
   output, two of them into Interference should give the moiré of two mechanical drawings (not
   tried).
@@ -296,7 +296,7 @@ The name was chosen on 2026-12-28.
 - **Turns:** ring teeth, wheel teeth, pen hole, inside or outside, line width, how much is drawn,
   turned copies.
 - **Beat:** it draws itself over a bar (the formula knows when each point is drawn); a Modulator on
-  the hole morphs it smoothly; a new wheel on the downbeat.
+  the hole morphs it smoothly; one wheel fades into the next over a bar.
 - **Drawing:** the distance method above, the same cost at 1 turn or 31. Partly drawn, it has to try
   the neighboring lines too (three times the work), or the line breaks where lines bunch (seen in my
   picture; the partly drawn case was not tested against brute force).
@@ -315,8 +315,8 @@ Fisher's hope, as a part of either of the above.
 - **Telling them apart:** each picture's ink is measured round the circle in a way that ignores
   which way up it is, and each next pick is the one least like those already picked.
 - **Turns:** a sheet of small pictures; pick one; "more like this" nudges its numbers.
-- **Beat:** step to the next pick on the downbeat, or morph between two over a bar (a grooved
-  disc's numbers can glide, tooth counts cannot).
+- **Beat:** morph between two picks over a bar (a grooved disc's numbers can glide; tooth counts
+  cannot, so gears would fade).
 - **Drawing:** the formulas of 1 and 2.
 - **Weak:** a computer can list and filter but cannot tell which are beautiful, and "least alike"
   favors oddities: my first sheet was mostly solid blobs until I added the clogging rule. Module
@@ -371,6 +371,8 @@ interference patterns are neat.
   liked interference is one shape against itself, moving.
 
 **What it suggests for Fishered:** sparse, evenly spaced lines (round 2 used 5 to 12 a pen); the pen
-morph as a main control, for a Modulator; two pens turning against each other; smooth motion rather
-than jumps. Not tried: morph and counter-turning together, a projector, or music (the mock-up was
+morph as a main control, for a Modulator; two pens turning against each other; and on the beat,
+swells rather than jumps. Said after round 2: the beat jump was small and abrupt, and their taste is
+swells and movement, not strobes. So the 0 of 6 is about that jump, not about following the beat.
+A swell on the beat has not been shown to them yet. Also not tried: morph and counter-turning together, a projector, or music (the mock-up was
 silent and assumed 120 beats a minute). No prediction from these has been tested yet.
