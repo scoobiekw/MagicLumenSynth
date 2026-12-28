@@ -167,6 +167,7 @@ input through with the reason in `errors` (Instance.refused) and tries again eac
 edit carries them over (take_over); a new graph (a patch load, a resize) starts them empty.
 """
 import functools
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -558,6 +559,8 @@ def _ordered(instances):
     return order, feedback
 
 
+log = logging.getLogger(__name__)
+
 KEEP_IDLE = 120     # frames an idle instance keeps its pictures: 2 s at 60, so a cut back soon after finds them
 IDLE_LOOK = 30      # frames between looks for those idle longer
 KEEP_ALL = os.environ.get("LUMENSYNTH_KEEP_PICTURES") == "1"    # every instance keeps its own, idle or not (ADR 0018)
@@ -668,6 +671,7 @@ class Graph:
         # those with none of their own (the module docstring): all others, until the warm-up or a frame runs them
         self.bare = set() if KEEP_ALL else {iid for iid, i in self.instances.items()
                                             if i.manifest.outputs and iid not in self.never_bare}
+        self._short = False     # whether the card had no room for one's pictures (logged once)
         self.given = 0          # pictures given to instances as frames ran them (tests)
         self._black = {}        # dtype -> the picture the bare ones' wires carry
         self._scratch = {}      # (dtype, n) -> what they draw into in the warm-up (their n-th output of it)
@@ -751,16 +755,41 @@ class Graph:
         return kept[at]
 
     def _give_pictures(self, ids):
-        """Give the bare ones of `ids`, which run now, pictures of their own, black until they draw."""
-        for iid in [i.id for i in self.order if i.id in ids and i.id in self.bare]:
-            inst = self.instances[iid]
-            self.bare.discard(iid)
-            inst.outputs = {}
+        """Give the bare ones of `ids`, which run now, pictures of their own, black until they draw.
+        Where the card has no room for them once the pool's spares are gone, an instance stays bare
+        this frame, showing black, and is tried again on the next (the warm-up raises: an edit or a
+        patch load is refused then)."""
+        for inst in [i for i in self.order if i.id in ids and i.id in self.bare]:
+            try:
+                try:
+                    self._own_pictures(inst)
+                except moderngl.Error:
+                    self.pool.release()
+                    self._own_pictures(inst)
+            except moderngl.Error as e:
+                if self._warming:
+                    raise
+                if not self._short:
+                    self._short = True
+                    log.warning("no room on the graphics card for %s's picture, which is black until there is: %s", inst.label, e)
+
+    def _own_pictures(self, inst):
+        """Give the bare inst its pictures; one that can't have them stays bare, and this raises."""
+        black = inst.outputs
+        self.bare.discard(inst.id)
+        inst.outputs = {}
+        try:
             self._picture(inst)
             for fbo in self._framebuffers(inst):
                 fbo.clear()
-            if not self._warming:
-                self.given += len(inst.outputs)
+        except moderngl.Error:
+            for wire in inst.outputs.values():
+                self.pool.give_back(wire.texture)
+            inst.outputs, inst.fbo, inst.port_fbos = black, None, {}
+            self.bare.add(inst.id)
+            raise
+        if not self._warming:
+            self.given += len(inst.outputs)
 
     def _take_pictures(self):
         """The pictures of what has been idle for over KEEP_IDLE frames go back to the pool, and of
@@ -905,12 +934,6 @@ class Graph:
             self.run(time, everything=True)
         finally:
             self.on_air, self._warming, self.heirs = True, False, set()
-        for iid in self.bare:                   # drawn once: what that took is of no use until it runs
-            inst = self.instances[iid]
-            self._strip(inst)
-            for t in inst.targets.values():
-                t.release(self.pool)
-            inst.targets, inst.target_size = {}, None
         for tex in self._scratch.values():
             self.pool.give_back(tex)
         self._scratch = {}
@@ -1023,8 +1046,14 @@ class Graph:
             if self.bare and not self._warming:
                 self._give_pictures(ids)
             for inst in self.order:
-                if inst.id in ids:
+                bare = inst.id in self.bare
+                if inst.id in ids and (not bare or self._warming):      # (else there was no room for it)
                     self._run(inst, time)
+                    if bare:                    # drawn once: what that took goes to the next one's passes, so
+                        self._strip(inst)       # the warm-up never holds more than one hidden instance's
+                        for t in inst.targets.values():
+                            t.release(self.pool)
+                        inst.targets, inst.target_size = {}, None
             for source in self.previous:        # what an Effect at rest passed on, for the next copy
                 if source[0] in ids:            # (_loop_shown)
                     inst = self.instances[source[0]]
@@ -1871,6 +1900,9 @@ class Graph:
                 self.runs[iid] = self.runs.get(iid, 0) + n
         for service, before in self._carried(old):         # services that keep frames keep them
             service.take_over(before)
+        for source, (_, copy, _) in self.previous.items():
+            if source in old.previous:                      # the next frame may keep it (_copy_loops)
+                self.ctx.copy_framebuffer(copy, old.previous[source][1])
         for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
             was = old._loop_shown(source) if source[0] in old.instances else None
@@ -1878,9 +1910,10 @@ class Graph:
                 self._give_pictures([mine[0]])
             wire = old.instances[was[0]].outputs.get(was[1]) if was is not None else None
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
-            if wire is None or to is None or old.time is None:
+            if wire is None or to is None or old.time is None or mine[0] in self.bare:
                 continue
-            src = old.pool.framebuffer([wire.texture])
+            bare = was[0] in old.bare and source in old.previous        # all there is of it: the last copy made
+            src = old.pool.framebuffer([old.previous[source][0] if bare else wire.texture])
             dst = self.pool.framebuffer([to.texture])
             self.ctx.copy_framebuffer(dst, src)
             self._draws += 1                                # a new picture in it: what reads it draws again

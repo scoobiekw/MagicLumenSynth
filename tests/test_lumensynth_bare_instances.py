@@ -14,6 +14,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+moderngl = pytest.importorskip("moderngl")
 
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
@@ -46,10 +47,16 @@ def quick(monkeypatch):
     monkeypatch.setattr(graph, "IDLE_LOOK", 2)
 
 
+def no_devices(system, name, options, receives):
+    raise LookupError(f"no {system} source in the tests")
+
+
 @contextmanager
 def playing(ctx, patch, size=(W, H)):
     with tempfile.TemporaryDirectory() as folder:
-        with Host(size, ctx=ctx, module_dirs=[MODULES_DIR], folder=folder, senders=lambda system, name: Sender()) as h:
+        with Host(size, ctx=ctx, module_dirs=[MODULES_DIR], folder=folder, senders=lambda system, name: Sender(),
+                  receivers=no_devices, sources=lambda system, receives: []) as h:
+            h.sends.screens.platform = "none"           # no window, no camera, no NDI source
             h.load_patch(patch)
             h.set_time(0.0)
             yield h
@@ -200,6 +207,35 @@ def test_every_instance_keeps_its_pictures_if_asked_to(ctx, monkeypatch):
         assert used == said
 
 
+def test_a_cut_with_no_room_on_the_card_shows_black_until_there_is(ctx, monkeypatch):
+    with playing(ctx, patch()) as h:
+        frame(h)
+        real = h.pool.framebuffer
+
+        def full(textures):
+            raise moderngl.Error("the framebuffer is not complete")
+        monkeypatch.setattr(h.pool, "framebuffer", full)
+        say(h, "bus/program", 2)
+        frame(h, 2)                                     # the frames go on
+        assert CHAIN <= h.graph.bare and not shown(h)["out"].reshape(-1, 4)[:, :3].any()
+        monkeypatch.setattr(h.pool, "framebuffer", real)
+        frame(h)
+        assert h.graph.bare == SIDE and shown(h)["out"].reshape(-1, 4)[:, :3].any()
+        used, said = out_of_the_pool(h)
+        assert used == said
+
+
+def test_the_warm_up_holds_one_hidden_instances_targets_at_a_time(ctx, monkeypatch):
+    """So what an edit takes at most is what edit_room counts, however many modules are hidden."""
+    def most(hidden):
+        doc = {"format": 5, "instances": [box("a", "pattern"), box("out", "video_out")] + [
+            box(f"soft{n}", "blur", amount=0.5) for n in range(hidden)],
+            "wires": wired(("a/picture", "out/picture"), *((("a/picture", f"soft{n}/picture")) for n in range(hidden)))}
+        with playing(ctx, doc) as h:
+            return h.pool.made
+    assert most(12) == most(2)
+
+
 # ---------------------------------------------------------------------------- the same pictures
 def play(ctx, patch, script, frames, keep_all, size=(W, H)):
     """What the Outputs show on each frame, and the most instances that were bare. script: {frame:
@@ -267,11 +303,12 @@ def test_edits_while_chains_are_hidden_show_what_they_did(ctx):
 def test_a_bundled_patch_shows_what_it_did(ctx, name):
     with open(os.path.join(ROOT, "patches", name + ".json"), encoding="utf-8") as f:
         doc = json.load(f)
-    for inst in doc["instances"]:                       # nothing that moves a camera or opens a window
+    for inst in doc["instances"]:                       # nothing here moves a camera or opens one (playing)
         if inst["module"] == "ptz":
             inst.setdefault("params", {})["address"] = "none"
-        if inst["module"] == "fullscreen_out":
-            inst.setdefault("params", {})["display"] = "none"
+        if inst["module"] in ("camera_in", "ndi_in"):
+            inst["module"], inst["params"] = "pattern", {"spin": 20.0}
+            inst.pop("version", None)
     script = {20: [[{"op": "add_instance", "instance": {"id": "zz_new", "module": "color"}}]],
               30: [[{"op": "remove_instance", "id": "zz_new"}]]}
     kept, _ = play(ctx, doc, script, 40, True)
@@ -315,8 +352,10 @@ def test_what_a_router_can_put_on_a_loop_keeps_its_pictures(ctx):
     assert differ(kept, mine) == []
 
 
-def test_a_loop_bypassed_while_idle_shows_its_last_copy(ctx):
-    """What feeds the bypassed instance is bare, so there is no last frame of it: not black for a frame."""
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_loop_bypassed_while_idle_shows_its_last_copy(ctx, edited):
+    """What feeds the bypassed instance is bare, so there is no last frame of it: not black for a frame,
+    nor after a live edit made meanwhile."""
     patch = loop()
     patch["instances"] = [i for i in patch["instances"] if i["id"] not in ("bus", "other")] + [
         box("tint", "color", hue_shift=0.2), box("show", "mixer", crossfade=0.0, quantize="immediate"), box("still", "pattern")]
@@ -332,6 +371,12 @@ def test_a_loop_bypassed_while_idle_shows_its_last_copy(ctx):
         frame(h, IDLE)
         assert g.bare == {"mix", "seed"}
         say(h, "tint/bypass", 1)
+        frame(h)
+        if edited:
+            h.apply_edits([{"op": "add_instance", "instance": {"id": "new", "module": "color"}}])
+            assert h.graph is not g
+            g = h.graph
+            frame(h)
         say(h, "show/crossfade", 0.0)
         frame(h)
         after = g.previous[("tint", "picture")][0].read()
