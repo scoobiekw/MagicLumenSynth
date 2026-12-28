@@ -1108,6 +1108,8 @@ class Graph:
                 inst.refused = history.refusal(inst.label, total, self.history_budget, used)
             else:
                 inst.refused = None
+                if len(inst.histories) < len(want):     # up to the whole budget at once: the spares make room
+                    self.pool.make_room(total - sum(r.bytes for r in inst.histories.values()))
                 try:
                     for h in inst.manifest.history:
                         if h.id not in inst.histories:

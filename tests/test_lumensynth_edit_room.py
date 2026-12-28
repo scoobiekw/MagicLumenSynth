@@ -4,6 +4,7 @@ and every picture stops meanwhile. The card's free memory is a stand-in here.
 
 The GL tests skip without an OpenGL 3.3 context."""
 import copy
+import itertools
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ pytest.importorskip("moderngl")
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
 from lumensynth import edit_room  # noqa: E402
+from lumensynth import gl_pool  # noqa: E402
 from test_lumensynth_edits import RIGHT  # noqa: E402
 from test_lumensynth_edits import make_host  # noqa: E402
 from test_lumensynth_edits import one_pattern  # noqa: E402
@@ -174,3 +176,177 @@ def test_an_output_counts_as_shown_on_a_display_or_with_a_receiver(ctx, monkeypa
         monkeypatch.setattr(host.sends.screens, "statuses", lambda: {"d": {"showing": True}, "e": {"showing": False}})
         monkeypatch.setattr(host.sends.projectors, "statuses", lambda: {"f": {"showing": True}})
         assert host.shown_outputs() == ["a", "d", "f"]
+
+
+# ---------------------------------------------------------------- the spares kept for the next edit
+GB = 1 << 30
+
+
+def test_the_spares_are_as_many_as_an_edit_can_take_while_the_card_keeps_some_free():
+    # the show patch at Medium (2.12 GB of pictures, 1 GB of spares, 2.51 GB free): all an edit needs
+    assert edit_room.spares(2.12 * GB, 1 * GB, 2.51 * GB) == pytest.approx(2.51 * GB, abs=1)
+    assert edit_room.spares(1.5 * GB, 1 * GB, 6 * GB) == pytest.approx(1.5 * GB * edit_room.SHARE, abs=1)   # no more than it needs
+    # kept or not, the same: what the spares take is what is no longer free
+    assert edit_room.spares(2.12 * GB, 2.12 * GB, 1.39 * GB) == edit_room.spares(2.12 * GB, 1 * GB, 2.51 * GB)
+
+
+@pytest.mark.parametrize("pictures, spare, free", [(3.91, 0.97, 0.56), (2.12, 1.9, 0.0), (0.1, 0.0, 6.0), (2.12, 1.0, None)],
+                         ids=["at High", "another program took the rest", "a small patch", "the driver doesn't tell"])
+def test_the_spares_are_never_fewer_than_the_pool_kept_before(pictures, spare, free):
+    assert edit_room.spares(pictures * GB, spare * GB, free if free is None else free * GB) == gl_pool.LIMIT
+
+
+def spared(pictures, limit):
+    """The spares an edit of `pictures` leaves, all of them its own graph's shapes."""
+    return min(pictures, limit)
+
+
+def test_more_spares_never_refuse_an_edit_that_fewer_would_let_in():
+    """Over patches up to 5 GB, cards with up to 8 GB for spares and room, and edits that grow the patch."""
+    newly_let_in = 0
+    for pictures, room, grows in itertools.product(range(1, 21), range(4, 33), (1.0, 1.1, 1.5, 2.0)):
+        pictures, room = pictures * GB / 4, room * GB / 4           # room: what is free, and the spares
+        before = spared(pictures, gl_pool.LIMIT)
+        now = spared(pictures, edit_room.spares(pictures, before, room - before))
+        fits_before, fits_now = (edit_room.needed(pictures, spare, grows) <= room - spare for spare in (before, now))
+        assert fits_now or not fits_before, (pictures / GB, room / GB, grows)
+        if fits_now and not fits_before:        # its pictures and the margin do fit
+            assert max(0, pictures * grows - now) + edit_room.MARGIN <= room - now
+            newly_let_in += 1
+    assert newly_let_in
+
+
+def test_past_the_pools_own_limit_only_pictures_the_graph_draws_into_are_kept(ctx, monkeypatch):
+    # (needed() counts the spares as pictures an edit doesn't have to make: others would let in one that doesn't fit)
+    size = gl_pool.texture_bytes((16, 16), "f1")
+    monkeypatch.setattr(gl_pool, "LIMIT", 2 * size)
+    pool = gl_pool.Pool(ctx)
+    pool.keep(6 * size, [((16, 16), "f1")])
+    mine = [pool.texture((16, 16), "f1") for _ in range(3)]
+    others = [pool.texture((8, 32), "f1") for _ in range(2)]
+    for t in [mine[0], *others, *mine[1:]]:
+        pool.give_back(t)
+    assert pool.spare_bytes == 3 * size
+    assert [pool.texture((16, 16), "f1") for _ in range(3)] == [mine[2], mine[1], mine[0]]
+    for t in mine:
+        t.release()
+
+
+def test_making_room_takes_it_from_the_spares_past_the_pools_own_limit(ctx, monkeypatch):
+    size = gl_pool.texture_bytes((16, 16), "f1")
+    monkeypatch.setattr(gl_pool, "LIMIT", 2 * size)
+    pool = gl_pool.Pool(ctx)
+    pool.keep(6 * size, [((16, 16), "f1")])
+    for t in [pool.texture((16, 16), "f1") for _ in range(6)]:
+        pool.give_back(t)
+    pool.make_room(size + 1)
+    assert len(pool) == 4
+    pool.make_room(100 * size)
+    assert len(pool) == 2
+    pool.release()
+
+
+def test_spares_over_the_limit_go_one_at_a_time_the_oldest_first(ctx, monkeypatch):
+    monkeypatch.setattr(gl_pool, "LIMIT", 0)
+    pool = gl_pool.Pool(ctx)
+    pool.keep(1 << 20, [((16, 16), "f1")])
+    textures = [pool.texture((16, 16), "f1") for _ in range(4)]
+    for t in textures:
+        pool.give_back(t)
+    pool.trim()
+    assert len(pool) == 4
+    pool.limit = 2 * gl_pool.texture_bytes((16, 16), "f1")
+    assert pool.trim() and len(pool) == 3
+    assert pool.trim() and not pool.trim()
+    assert len(pool) == 2 and pool.texture((16, 16), "f1") is textures[3]
+    pool.release()
+    textures[3].release()
+
+
+@pytest.fixture
+def small_pool(host, monkeypatch):
+    """The host with a pool that keeps one picture where the card's free memory doesn't let it keep more."""
+    one = max(gl_pool.texture_bytes(*shape) for shape in host.graph.shapes())
+    monkeypatch.setattr(gl_pool, "LIMIT", one)
+    host.card = 8 * GB
+    host.run_frame()
+    for n in range(3):
+        toggle(host, n)
+    return host
+
+
+def toggle(host, n):
+    """An edit that leaves as many pictures as before: one pattern in place of another."""
+    names = ("right", "other") if n % 2 else ("other", "right")
+    host.apply_edits([{"op": "remove_instance", "id": i} for i in names if i in host.graph.instances]
+                     + [{"op": "add_instance", "instance": {**copy.deepcopy(RIGHT), "id": names[1]}}])
+    host.run_frame()
+
+
+def test_with_room_on_the_card_an_edit_makes_no_new_pictures(small_pool):
+    host, made = small_pool, small_pool.pool.made
+    assert host.pool.spare_bytes > gl_pool.LIMIT
+    for n in range(3, 7):
+        toggle(host, n)
+    assert host.pool.made == made
+
+
+def test_when_another_program_fills_the_card_the_spares_go_a_frame_at_a_time(small_pool):
+    host = small_pool
+    kept = [len(host.pool)]
+    host.card = 10 * MB
+    while host.pool.spare_bytes > gl_pool.LIMIT:
+        host.run_frame()
+        kept.append(len(host.pool))
+        assert kept[-1] == kept[-2] - 1
+    host.run_frame()
+    assert len(host.pool) == kept[-1] >= 1
+
+
+def test_a_patch_load_has_the_room_the_spares_took(small_pool, monkeypatch):
+    host, seen, build = small_pool, [], small_pool._new_graph
+
+    def new_graph(*args):
+        seen.append(host.pool.spare_bytes)
+        return build(*args)
+    monkeypatch.setattr(host, "_new_graph", new_graph)
+    host.load_patch(one_pattern())
+    assert len(seen) == 1 and seen[0] <= gl_pool.LIMIT
+    assert host.pool.spare_bytes <= gl_pool.LIMIT
+
+
+def test_a_patch_that_wont_load_leaves_the_spares(small_pool):
+    host = small_pool
+    spare = host.pool.spare_bytes
+    with pytest.raises(ManifestError):
+        host.load_patch({**one_pattern(), "wires": [{"from": ["nobody", "picture"], "to": ["fringes", "picture"]}]})
+    assert host.pool.spare_bytes == spare
+
+
+def looked(host, monkeypatch):
+    """`host` having read the card just now, and not again."""
+    monkeypatch.setattr(edit_room, "EVERY", 1.0)
+    host.memory = edit_room.Memory(host.ctx, read=lambda: host.card, now=lambda: 0.0)
+    for _ in range(3):
+        host.run_frame()
+
+
+def test_a_delays_ring_takes_its_memory_from_the_spares(small_pool, monkeypatch):
+    host = small_pool
+    looked(host, monkeypatch)
+    before = host.pool.spare_bytes
+    assert before > gl_pool.LIMIT
+    host.apply_edits([{"op": "add_instance", "instance": {"id": "late", "module": "delay"}},
+                      {"op": "add_wire", "from": ["fringes", "picture"], "to": ["late", "picture"]}])
+    host.read_output("late")
+    assert host.graph.history_used > gl_pool.LIMIT
+    assert host.pool.spare_bytes <= gl_pool.LIMIT
+
+
+def test_frames_with_no_edit_and_no_look_dont_go_through_the_spares(small_pool, monkeypatch):
+    host = small_pool
+    looked(host, monkeypatch)
+    trims, trim = [], host.pool.trim
+    monkeypatch.setattr(host.pool, "trim", lambda: trims.append(1) or trim())
+    host.run_frame()
+    assert trims == []

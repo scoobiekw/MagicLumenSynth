@@ -773,6 +773,7 @@ class Host:
         self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
         self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
         self.memory = edit_room.Memory(self.ctx)    # the graphics card's free memory: whether a live edit fits
+        self._trimming = False                  # whether the pool may have spares over its limit
         self._pictures = 0                      # bytes the running graph's pictures took when it was last read
         self._edit_lock = edit_lock.EditLock()  # on air nothing rebuilds the patch until it is unlocked
         self._cue = False                       # the edit under way may go in though editing is locked (_as_cue)
@@ -1148,6 +1149,7 @@ class Host:
             self.add_plugin_hints(patch.get("ffgl"))
             instances = self._instances(patch)
             settings = self._patch_settings(patch, instances)   # before renew: nothing after warm-up can fail (#208)
+            self.pool.make_room()       # its pictures may be of another size or type, and need the room
             graph = self._new_graph(size, instances)
         except BaseException:
             self.unreadable, self.unread_text = carried
@@ -1703,8 +1705,13 @@ class Host:
                     log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
-            if self._staged is None and self.memory.look():     # (an edit half built holds memory it gives back)
-                self._pictures = sum(texture_bytes(*shape) for shape in self.graph.shapes())
+            if self._staged is None:                    # (an edit half built holds memory it gives back)
+                if self.memory.look():
+                    shapes = self.graph.shapes()
+                    self._pictures = sum(texture_bytes(*shape) for shape in shapes)
+                    self.pool.keep(edit_room.spares(self._pictures, self.pool.spare_bytes, self.memory.free), shapes)
+                    self._trimming = True
+                self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
             self._edit_lock.step(self.shown_outputs, time.monotonic())
             self._land_triggers()
             self._apply_pending_edits()

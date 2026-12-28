@@ -20,8 +20,11 @@ about 2 ms), and the first Swap to a chain about 400 ms, compiling. Either drops
   as it is released, so an edit's graph draws into the ones the graph before it drew into. A
   framebuffer stays with its textures (making one is where the driver gives a texture its
   memory, about half a millisecond each). Spares are kept for `KEEP` (4) edits and never past
-  `LIMIT` (1 GiB). History rings are not pooled: a spare ring would sit outside the history
-  budget the performer sets.
+  `LIMIT` (1 GiB), or, since 2026-12-27, past what the running patch's next edit can take, as long as
+  1 GiB of the graphics card stays free (`edit_room.spares`, read once a second). When another program
+  takes that memory the spares go, one a frame, down to `LIMIT` again; a patch load starts from
+  `LIMIT`. History rings are not pooled: a spare ring would sit outside the history budget the
+  performer sets.
 - **Staged landing.** An edit from another thread that may compile waits, with any edit behind
   it, until the frame after it arrives has run; then its graph is built and warmed up (without
   waiting for the GPU: `Graph.warm_up(wait=False)`), and the next frame starts by applying the
