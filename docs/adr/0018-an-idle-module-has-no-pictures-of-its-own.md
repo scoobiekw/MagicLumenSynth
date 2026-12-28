@@ -24,10 +24,10 @@ had free: the driver moved pictures out to the computer's memory and back, and t
 - **What a pass keeps from frame to frame stays**: Delay's frames, a history, a pass target, a camera's
   receiver. Bare is about pictures that would be drawn again anyway.
 - **Feedback loops are left alone.** The modules a feedback wire comes into or leaves are never bare, nor
-  is what such a wire shows through a Router now: a loop's memory is a picture. When a Router on a loop
-  cuts to a bare module, the loop's wire carries what it showed before for one frame more; until now it
-  carried what the module had drawn when it last ran, and black if it never had: on NYEE, one black
-  frame the first time an FX return was picked.
+  is what a Router can put on such a wire (an FX return's chains): a loop's memory is a picture, read a
+  frame late, so one that wasn't kept would show as a black frame at the cut. On NYEE that is 13 modules.
+  Where such a wire comes to show a bare module all the same (behind a bypass, an Effect at rest or a
+  Mixer's cut that nothing showed before), it keeps the last picture it carried for that one frame.
 - **In the warm-up** every module still draws once, so its programs are compiled before it is needed.
   Those that won't run on the first frame draw into a few textures they share.
 - **`LUMENSYNTH_KEEP_PICTURES=1`** gives every module its own pictures again, for comparing, and as the way

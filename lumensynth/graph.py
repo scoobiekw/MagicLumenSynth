@@ -13,8 +13,8 @@ An instance has pictures of its own only while it runs, and KEEP_IDLE frames aft
 (docs/adr/0018): one that is idle from the start, or longer, is bare. Its wires carry one black
 picture all bare instances share, which nothing shows, and it is given its own, from the pool, before
 the frame's passes when it runs again: that frame is drawn whole, so a cut to it shows it at once.
-What a feedback wire comes into or leaves is never bare, nor is what such a wire shows now: a loop's
-memory is a picture.
+What a feedback wire comes into or leaves is never bare, nor is what a Router can put on one (never_bare): a
+loop's memory is a picture.
 
 A feedback wire's picture is a copy made before the frame's passes, of what the output it leaves
 shows (behind bypasses and Routers' cuts as they are now). The copy is made only on a frame where
@@ -661,10 +661,13 @@ class Graph:
         self._frame_uniforms = None     # (time, clock, ((name, value), ...)): the uniforms every pass sets alike
         self._memo = None       # while values are held: (through, _describe, bypassed, selected) worked out once
         self._resizer = None    # (program, vao) scaling a texture to a framebuffer (RESIZE), made when first used
-        # the instances with no pictures of their own (the module docstring): all, until the warm-up or a frame
-        # runs them, but those of a feedback loop
+        # the instances that always have pictures: a loop's, and what a Router can put on a feedback wire
+        sources = {self.instances[iid].wires[port][0] for iid, port in self.feedback}
+        self.never_bare = self.looped | on_air.reach(sources, lambda iid: (
+            src for src, _ in self.instances[iid].wires.values()) if routers.of(self.instances[iid]) is not None else ())
+        # those with none of their own (the module docstring): all others, until the warm-up or a frame runs them
         self.bare = set() if KEEP_ALL else {iid for iid, i in self.instances.items()
-                                            if i.manifest.outputs and iid not in self.looped}
+                                            if i.manifest.outputs and iid not in self.never_bare}
         self.given = 0          # pictures given to instances as frames ran them (tests)
         self._black = {}        # dtype -> the picture the bare ones' wires carry
         self._scratch = {}      # (dtype, n) -> what they draw into in the warm-up (their n-th output of it)
@@ -765,7 +768,7 @@ class Graph:
         histories and pass targets) stays."""
         loops = {(self._loop_shown(source) or source)[0] for source in self.previous}
         for iid, inst in self.instances.items():
-            if iid in self.bare or iid in self.looped or iid in loops or not inst.manifest.outputs \
+            if iid in self.bare or iid in self.never_bare or iid in loops or not inst.manifest.outputs \
                     or self.frame - self._ran_at.get(iid, -KEEP_IDLE) <= KEEP_IDLE:
                 continue
             for wire in inst.outputs.values():
@@ -1078,9 +1081,9 @@ class Graph:
         """Before a round's passes (_run_these): last frame's copy of each output a feedback wire
         that is read leaves. An output whose instance has run this frame already (an inspection
         of what reads it, after the frame) keeps the copy made before it ran; where none was, the
-        wire nobody read is copied as it is now, this frame's. One that shows a bare instance from
-        this frame (a cut, a bypass) has no last frame of it: it keeps the last copy made, of what it
-        showed before."""
+        wire nobody read is copied as it is now, this frame's. One that now shows a bare instance (behind
+        a bypass, an Effect at rest or a Mixer's cut that nothing showed before) has no last frame of it,
+        and keeps the last copy made."""
         for source, (kept, fbo, src) in self.previous.items():
             if source[0] not in ids and self._copied.get(source) == self.frame:
                 continue
@@ -1828,7 +1831,7 @@ class Graph:
         self.read_out = {moved(k) for k in self.read_out}
         self.looped = {new if k == old else k for k in self.looped}
         self.closing = {new if k == old else k for k in self.closing}
-        self.bare = {new if k == old else k for k in self.bare}
+        self.never_bare, self.bare = ({new if k == old else k for k in ids} for ids in (self.never_bare, self.bare))
         self._ran_at = {(new if k == old else k): v for k, v in self._ran_at.items()}
         self.loops = {moved(k): {new if i == old else i for i in v} for k, v in self.loops.items()}
         self.fed_back = {(new if k == old else k): {new if i == old else i for i in v} for k, v in self.fed_back.items()}
@@ -1868,9 +1871,6 @@ class Graph:
                 self.runs[iid] = self.runs.get(iid, 0) + n
         for service, before in self._carried(old):         # services that keep frames keep them
             service.take_over(before)
-        for source, (_, copy, _) in self.previous.items():
-            if source in old.previous:                      # the next frame may keep it (_copy_loops)
-                self.ctx.copy_framebuffer(copy, old.previous[source][1])
         for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
             was = old._loop_shown(source) if source[0] in old.instances else None
@@ -1880,8 +1880,7 @@ class Graph:
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
             if wire is None or to is None or old.time is None:
                 continue
-            bare = was[0] in old.bare                       # what there is of it is the last copy made
-            src = old.pool.framebuffer([old.previous[source][0] if bare and source in old.previous else wire.texture])
+            src = old.pool.framebuffer([wire.texture])
             dst = self.pool.framebuffer([to.texture])
             self.ctx.copy_framebuffer(dst, src)
             self._draws += 1                                # a new picture in it: what reads it draws again

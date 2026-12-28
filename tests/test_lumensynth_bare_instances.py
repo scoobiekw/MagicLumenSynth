@@ -294,33 +294,47 @@ def loop():
 def test_a_loop_keeps_its_memory_while_it_is_idle(ctx):
     script = {20: [("mix/crossfade", 0.0)], 20 + 2 * IDLE: [("mix/crossfade", 0.5)]}
     kept, _ = play(ctx, loop(), script, 80, True)
-    mine, bare = play(ctx, loop(), script, 80, False)
-    assert bare
+    mine, _ = play(ctx, loop(), script, 80, False)
     assert differ(kept, mine) == []
 
 
-def test_a_feedback_wire_cut_to_a_bare_instance_keeps_its_last_copy(ctx):
-    """Its last frame's picture is gone (it was idle), and black would flash through the loop."""
-    with playing(ctx, loop()) as h:
+def test_what_a_router_can_put_on_a_loop_keeps_its_pictures(ctx):
+    """A feedback wire is read a frame late: what it is cut to shows its last frame at once."""
+    patch = loop()                          # far -> pick, a Router -> the loop's own Router, in other's place
+    patch["instances"] += [box("far", "pattern", spacing=0.02), box("aside", "pattern"),
+                           box("pick", "router", program=1, preview=1, quantize="immediate", keep_preview=False)]
+    patch["wires"] = [w for w in patch["wires"] if w["to"] != ["bus", "input2"]] + wired(
+        ("other/picture", "pick/input1"), ("far/picture", "pick/input2"), ("pick/program", "bus/input2"))
+    with playing(ctx, patch) as h:
+        assert h.graph.feedback == {("turn", "picture")}
         frame(h, IDLE)
-        g = h.graph
-        assert "other" in g.bare
-        [(source, (copy, *_))] = g.previous.items()
-        before = copy.read()
-        assert source == ("bus", "program") and np.frombuffer(before, np.uint8).any()
-        say(h, "bus/program", 2)
-        frame(h)
-        assert copy.read() == before
-        frame(h)
-        assert copy.read() != before                    # and from then on the new picture's, a frame old
+        assert h.graph.bare == {"aside"}
+    script = {20: [("bus/program", 2)], 40: [("pick/program", 2)], 60: [("bus/program", 1)], 80: [("bus/program", 2)]}
+    kept, _ = play(ctx, patch, script, 90, True)
+    mine, _ = play(ctx, patch, script, 90, False)
+    assert differ(kept, mine) == []
 
 
-def test_an_edit_that_lands_with_the_cut_keeps_the_copy_too(ctx):
-    with playing(ctx, loop()) as h:
-        frame(h, IDLE)
+def test_a_loop_bypassed_while_idle_shows_its_last_copy(ctx):
+    """What feeds the bypassed instance is bare, so there is no last frame of it: not black for a frame."""
+    patch = loop()
+    patch["instances"] = [i for i in patch["instances"] if i["id"] not in ("bus", "other")] + [
+        box("tint", "color", hue_shift=0.2), box("show", "mixer", crossfade=0.0, quantize="immediate"), box("still", "pattern")]
+    patch["wires"] = wired(("seed/picture", "mix/a"), ("turn/picture", "mix/b"), ("mix/picture", "tint/picture"),
+                           ("tint/picture", "turn/picture"), ("mix/picture", "show/a"), ("still/picture", "show/b"),
+                           ("show/picture", "out/picture"))
+    with playing(ctx, patch) as h:
         g = h.graph
-        before = g.previous[("bus", "program")][0].read()
-        say(h, "bus/program", 2)
-        h.apply_edits([{"op": "add_instance", "instance": {"id": "new", "module": "color"}}])
+        assert g.feedback == {("turn", "picture")}
+        frame(h, IDLE)
+        before = g.previous[("tint", "picture")][0].read()
+        say(h, "show/crossfade", 1.0)
+        frame(h, IDLE)
+        assert g.bare == {"mix", "seed"}
+        say(h, "tint/bypass", 1)
+        say(h, "show/crossfade", 0.0)
         frame(h)
-        assert h.graph is not g and h.graph.previous[("bus", "program")][0].read() == before
+        after = g.previous[("tint", "picture")][0].read()
+        assert np.frombuffer(before, np.uint8).any() and np.frombuffer(after, np.uint8).any()
+        frame(h)
+        assert g.previous[("tint", "picture")][0].read() != after
