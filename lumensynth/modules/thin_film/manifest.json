@@ -29,6 +29,6 @@
      "tip": "The stir point's vortex's radius, in frame heights"}
   ],
   "passes": [
-    {"fragment": "thin_film.frag"}
+    {"fragment": "thin_film.frag", "include": ["LumenNoise.glsl"]}
   ]
 }

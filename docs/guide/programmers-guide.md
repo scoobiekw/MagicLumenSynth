@@ -98,6 +98,7 @@ A module's shader can include these files from `shaders/`. Changing one changes 
 | `LumenKey.glsl` | How Key and Tracker match a color |
 | `LumenSource.glsl` | Placing a received picture on the canvas |
 | `LumenPaint.glsl` | Edges' Paint and Watercolor's Painted wash: the edge flow and the anisotropic Kuwahara filter |
+| `LumenNoise.glsl` | Thin film's and Noise field's flow noise: gradient noise whose gradients turn, so it loops, and the stir along its curl |
 
 **Tests and credits**
 

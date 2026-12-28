@@ -817,8 +817,9 @@ Call it with `random(uint(seed))`, and `random(uint(seed) + 1u)` for a second nu
 
 Shared code in `shaders/`: `MoireField.glsl` (patterns and blending), `LumenMask.glsl`,
 `LumenBlend.glsl` and `LumenReveal.glsl` (blend modes), `LumenLight.glsl` (light, with the `light` service),
-`LumenKey.glsl` (keying), `LumenSource.glsl` (received video) and `LumenPaint.glsl` (Edges' Paint and Watercolor's
-Painted wash: a shared file takes what differs between its modules from a function each defines before it).
+`LumenKey.glsl` (keying), `LumenSource.glsl` (received video), `LumenNoise.glsl` (Thin film's and Noise field's
+flow noise) and `LumenPaint.glsl` (Edges' Paint and Watercolor's Painted wash: a shared file takes what differs
+between its modules from a function each defines before it).
 
 ### Patches
 

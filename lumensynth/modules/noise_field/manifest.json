@@ -1,0 +1,29 @@
+{
+  "id": "noise_field",
+  "version": "0.1.0",
+  "name": "Noise field",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "phase", "kind": "phase", "name": "Phase"},
+    {"id": "coordinates", "kind": "coordinates", "name": "Coordinates"},
+    {"id": "push", "kind": "coordinates", "name": "Push"}
+  ],
+  "parameters": [
+    {"id": "scale", "perform": true, "type": "float", "range": [0.05, 2], "curve": "log", "default": 0.4, "group": "Noise",
+     "tip": "The noise's size, in frame heights: small is a fine grain, large a few slow clouds"},
+    {"id": "detail", "type": "float", "unit": "octaves", "range": [1, 6], "default": 3, "group": "Noise",
+     "tip": "How many layers of finer noise are on top: 1 soft blobs, 6 rough and crumbly. Each fades in. More layers cost more of the GPU (Half size quarters it)"},
+    {"id": "warp", "perform": true, "type": "float", "range": [0, 2], "default": 1, "group": "Noise",
+     "tip": "How many times the noise is fed into itself: 0 plain soft noise, 1 folded and marbled, 2 curdled into filaments. 2 costs the most of the GPU"},
+    {"id": "swirl", "perform": true, "type": "float", "range": [0, 1], "default": 0.3, "group": "Noise", "field": true,
+     "tip": "How strongly the noise is stirred into curls, as Thin film's Swirl. A field wired in here stirs it more where it is bright"},
+    {"id": "drift", "perform": true, "type": "float", "unit": "loops/bar", "rate": "per_bar", "range": [-2, 2], "default": 0.125, "group": "Motion",
+     "tip": "How fast the noise churns, in time with the master clock. It comes back to itself once every 1/Drift bars, so at 1 or 2 it loops on the bar; 0 stands still"},
+    {"id": "amount", "perform": true, "type": "float", "range": [0, 0.3], "default": 0.03, "group": "Coordinates", "field": true,
+     "tip": "How far the Coordinates and Push outputs bend what reads them, about this many frame heights at the most: 0 leaves them plain, 0.03 a liquid wobble, 0.3 torn to shreds (a larger Scale takes more). It doesn't change the Picture. A field wired in here bends only where it is bright"}
+  ],
+  "passes": [
+    {"fragment": "noise_field.frag", "include": ["LumenNoise.glsl"]}
+  ]
+}
