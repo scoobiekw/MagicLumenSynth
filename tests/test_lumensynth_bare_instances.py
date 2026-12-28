@@ -313,3 +313,14 @@ def test_a_feedback_wire_cut_to_a_bare_instance_keeps_its_last_copy(ctx):
         assert copy.read() == before
         frame(h)
         assert copy.read() != before                    # and from then on the new picture's, a frame old
+
+
+def test_an_edit_that_lands_with_the_cut_keeps_the_copy_too(ctx):
+    with playing(ctx, loop()) as h:
+        frame(h, IDLE)
+        g = h.graph
+        before = g.previous[("bus", "program")][0].read()
+        say(h, "bus/program", 2)
+        h.apply_edits([{"op": "add_instance", "instance": {"id": "new", "module": "color"}}])
+        frame(h)
+        assert h.graph is not g and h.graph.previous[("bus", "program")][0].read() == before

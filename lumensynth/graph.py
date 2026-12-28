@@ -6,8 +6,8 @@ declares; an output feeding several inputs is one texture. Each instance is one 
 pass that writes its outputs at once (MRT). Instances run in wire order; where wires form a
 feedback loop, the wire that closes it carries the previous frame (transparent black on the
 first), so each frame is acyclic. Only what is on air runs every frame, and what is only
-previewed every preview_every-th (on_air.py): the other instances are idle and keep their last
-frame; read() runs one whose frame isn't this one's (and what feeds it) once.
+previewed every preview_every-th (on_air.py): the other instances are idle; read() runs one whose
+frame isn't this one's (and what feeds it) once.
 
 An instance has pictures of its own only while it runs, and KEEP_IDLE frames after
 (docs/adr/0018): one that is idle from the start, or longer, is bare. Its wires carry one black
@@ -1868,6 +1868,9 @@ class Graph:
                 self.runs[iid] = self.runs.get(iid, 0) + n
         for service, before in self._carried(old):         # services that keep frames keep them
             service.take_over(before)
+        for source, (_, copy, _) in self.previous.items():
+            if source in old.previous:                      # the next frame may keep it (_copy_loops)
+                self.ctx.copy_framebuffer(copy, old.previous[source][1])
         for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
             was = old._loop_shown(source) if source[0] in old.instances else None
@@ -1877,7 +1880,7 @@ class Graph:
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
             if wire is None or to is None or old.time is None:
                 continue
-            bare = was[0] in old.bare           # (_copy_loops: the last copy made is what there is)
+            bare = was[0] in old.bare                       # what there is of it is the last copy made
             src = old.pool.framebuffer([old.previous[source][0] if bare and source in old.previous else wire.texture])
             dst = self.pool.framebuffer([to.texture])
             self.ctx.copy_framebuffer(dst, src)
