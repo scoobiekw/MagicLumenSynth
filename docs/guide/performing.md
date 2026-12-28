@@ -67,6 +67,11 @@ The app follows the best tempo source it can find, in the order you set with **O
 
 **÷2** and **×2** halve and double the tempo. **Resync** makes the nearest beat the start of a bar.
 
+Link, Pulse and MIDI clock (while its song plays) say where their beats fall, and the app's beats fall with
+theirs. When one takes over, the tempo glides to it over 2 seconds; with Pulse and MIDI clock the beat then runs
+a little faster or slower, for a beat at most, to meet them. Resolume sends only its tempo, so the app counts its
+own beats at it.
+
 On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
 in a bar, and buttons that move the tempo by 1 BPM.
 
@@ -92,9 +97,9 @@ tempo source's beat light in one shot with a phone in slow motion, and count the
 second each is 4.2 ms). If you know the Latency Compensation that Pulse needs on this rig, it is the same number here
 without its minus: set it in one of the two, not both.
 
-Find it over **Link**: its beats are LumenSynth's beats (so are **Tap**'s, until another source has led). From
-**Pulse** over OSC, from MIDI clock and from Resolume, LumenSynth takes the tempo, but its whole beats may fall
-between the music's, so a flash needn't meet the kick whatever the amount.
+Find it over **Link**, **Pulse** or MIDI clock, whose beats are LumenSynth's beats (so are **Tap**'s, until another
+source has led). From **Resolume** it takes only the tempo, so its whole beats may fall between the music's, and a
+flash needn't meet the kick whatever the amount.
 
 ## Now playing: time remaining for the crew
 

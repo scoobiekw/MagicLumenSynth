@@ -259,7 +259,7 @@ _Avoid_: soap bubble (a bubble is curved; this is a flat film), thin-film interf
 ## Time
 
 **Master clock**:
-The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo.
+The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo. A source that says where its beats fall (Link, Pulse, MIDI clock) has the clock's whole beats on its own: after a takeover's tempo glide, Pulse's and MIDI clock's are met by running half to one and a half times as fast for a beat at most, never back; Link's bars are lined up in one step. Resolume sends only a tempo.
 _Avoid_: sync, transport (the show position)
 
 **Lag compensation**:
