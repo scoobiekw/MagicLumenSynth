@@ -1157,6 +1157,66 @@ under the gather's.
 - **Read the source as RGBA16F**, which the host already converts ISF inputs to.
 - **Keep the fast path**: a Lens with every aberration at 0 must cost nothing.
 
+## Addendum, 2026-12-27: the depth of field gathers on the Zephyrus (#799)
+
+The depth of field half of #799; flare waits for #800 and #801. `python tools/dof_profile.py`
+(throwaway, with `tools/dof_prototype/`) times the prototype's own passes in the host's pipeline
+with a `GL_TIME_ELAPSED` query, as `frame_profile.py --passes gpu-inst` does, on the RTX 2070
+Super Max-Q. Each figure is the median of four: two runs, each timing every case twice over 24
+frames.
+
+**How quiet.** Both runs were at 21:52 on 2026-12-27: no `MagicLumenSynth.exe`, no tests, the
+ROGER runner idle, the GPU 1 % busy and the CPU 4 to 13 % before and after. An idle headless
+browser was open (0.2 CPU-seconds in 5 s, sampled earlier). Earlier quiet runs, from 21:16 on,
+agree within 5 % on the cases they share.
+
+**Limits.** Each run takes 20 s, so the card was never heat-soaked; its clock moved between 1230
+and 1935 MHz. A run's first cases are timed at 1230 MHz, and the full-size ones among them read
+up to 30 % high, so no reading taken at 1230 MHz is counted. A patch with Depth of field at rest
+(Blur size 0) wasn't timed.
+
+The gathers: *gaffer* is one pass with near, same and far layers, at full or half size.
+*hyacinth* is a ÷8 tile max and dilate, then 96 samples at half size over ÷2 and ÷4 prefilters.
+*tiles* is gaffer's gather reaching only as far as hyacinth's tiles say. *pre8* adds a ÷8
+prefilter. The number is the taps.
+
+A Pattern into the prototype, a Pattern's ramp its depth (GPU ms):
+
+| Gather | 1080p, blur 4 % | 1080p, blur 8 % | 4K, blur 4 % | 4K, blur 8 % |
+|---|---|---|---|---|
+| gaffer full 16 | 0.83 | 0.87 | 3.64 | 3.61 |
+| gaffer full 32 | 1.61 | 1.62 | 6.43 | 6.56 |
+| gaffer full 64 | 3.03 | 3.05 | 12.15 | 12.23 |
+| gaffer half 16 | 0.45 | 0.45 | 1.65 | 1.65 |
+| gaffer half 32 | 0.59 | 0.60 | 2.23 | 2.25 |
+| gaffer half 64 | 0.87 | 0.87 | 3.41 | 3.44 |
+| hyacinth 96 | 1.26 | 1.19 | 4.83 | 4.63 |
+| tiles half 16 | 0.48 | 0.49 | 1.75 | 1.76 |
+| tiles half 32 | 0.62 | 0.63 | 2.33 | 2.35 |
+| tiles full 64 | 3.18 | 3.18 | 12.57 | 13.05 |
+| tiles half 16 pre8 | 0.50 | 0.50 | 1.77 | 1.78 |
+| tiles half 32 pre8 | 0.63 | 0.64 | 2.34 | 2.36 |
+| tiles half 64 pre8 | 0.91 | 0.91 | 3.52 | 3.54 |
+| tiles half 128 pre8 | 1.53 | 1.53 | 5.90 | 5.92 |
+
+The other cases, at Blur size 8 %. "Stacked" is after Pattern, Color and Blur:
+
+| Gather | 1080p, all in focus | 4K, all in focus | 1080p, stacked | 4K, stacked | 4K at Half size |
+|---|---|---|---|---|---|
+| tiles half 16 pre8 | 0.21 | 0.74 | 0.53 | 1.87 | 1.23 |
+| tiles half 32 pre8 | 0.21 | 0.75 | 0.66 | 2.48 | 1.36 |
+| tiles half 64 pre8 | 0.21 | 0.76 | 0.95 | 3.67 | 1.65 |
+| tiles half 128 pre8 | 0.21 | 0.75 | 1.57 | 6.06 | 2.26 |
+| tiles half 32 | 0.22 | 0.75 | 0.67 | 2.47 | 1.37 |
+| gaffer half 32 | 0.37 | 1.40 | 0.58 | 2.37 | - |
+| hyacinth 96 | 0.22 | 0.76 | - | - | - |
+| gaffer full 32 | 1.04 | 4.42 | - | - | 2.33 |
+| tiles full 64 | 0.15 | 0.55 | 3.27 | 13.41 | 3.88 |
+
+**Recommendation for Depth of field (#803):** Draft, Show and Best are *tiles half* with *pre8*
+at 32, 64 and 128 taps: 0.64, 0.91 and 1.53 ms at 1080p, 2.4, 3.5 and 5.9 ms at 4K. The reasons,
+and what the pictures show, are in [dof-and-flare.md](dof-and-flare.md), section 9.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.

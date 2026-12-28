@@ -5,7 +5,7 @@ host's own pipeline: a GL_TIME_ELAPSED query round the prototype instance's pass
 tools/frame_profile.py's gpu-inst does, frames back to back, in a throwaway settings folder with no
 Output. The settings are changed with /now, so nothing recompiles between cases.
 
-    python tools/dof_profile.py                    # every case, twice, about a minute; prints tables
+    python tools/dof_profile.py                    # every case, twice, about 20 s; prints tables
     python tools/dof_profile.py --wait-quiet       # first waits for the computer to be quiet
     python tools/dof_profile.py --json dof.json    # keeps the results
     python tools/dof_profile.py --report dof.json  # the tables again
@@ -13,7 +13,7 @@ Output. The settings are changed with /now, so nothing recompiles between cases.
 
 The cases: gaffer's one pass at 16, 32 and 64 taps, at full and half size; hyacinth's tile max,
 dilate and 96-sample gather over ÷2 / ÷4 prefilters; and gaffer's gather reaching by the tiles at
-half (16 and 32 taps, also with a ÷8 prefilter, and 64 with it) and full size (64), at 1080p and 4K, with Blur size at the middle (4 %) and
+half (16 and 32 taps, also with a ÷8 prefilter, and 64 and 128 with it) and full size (64), at 1080p and 4K, with Blur size at the middle (4 %) and
 the top (8 %) over a Pattern's ramp of depth; then everything at the focus; then after Pattern,
 Color and Blur; then at Half size at 4K.
 
@@ -63,11 +63,12 @@ VARIANTS = {
     "hyacinth 96": ("hyacinth", 96, 2), "tiles half 16": ("tiles_half", 16, 2),
     "tiles half 32": ("tiles_half", 32, 2), "tiles full 64": ("tiles_full", 64, 1),
     "tiles half 16 pre8": ("tiles_half", 16, 3), "tiles half 32 pre8": ("tiles_half", 32, 3),  # ÷8 too
-    "tiles half 64 pre8": ("tiles_half", 64, 3),
+    "tiles half 64 pre8": ("tiles_half", 64, 3), "tiles half 128 pre8": ("tiles_half", 128, 3),
 }
-IN_FOCUS = ["gaffer full 32", "gaffer half 32", "hyacinth 96", "tiles half 32", "tiles full 64"]
-STACKED = ["gaffer half 32", "tiles half 32", "tiles full 64"]
-HALF_SIZE = ["gaffer full 32", "tiles half 32", "tiles full 64"]
+PRE8 = ["tiles half 16 pre8", "tiles half 32 pre8", "tiles half 64 pre8", "tiles half 128 pre8"]  # the steps'
+IN_FOCUS = ["gaffer full 32", "gaffer half 32", "hyacinth 96", "tiles half 32", "tiles full 64", *PRE8]
+STACKED = ["gaffer half 32", "tiles half 32", "tiles full 64", *PRE8]
+HALF_SIZE = ["gaffer full 32", "tiles half 32", "tiles full 64", *PRE8]
 
 
 # ---------------------------------------------------------------- patches and hosts
@@ -370,7 +371,8 @@ def sheet(tiles, columns, path):
 
 
 LOOKS = ["gaffer full 16", "gaffer full 32", "gaffer full 64", "gaffer half 32", "hyacinth 96",
-         "tiles full 64", "tiles half 16", "tiles half 16 pre8", "tiles half 32", "tiles half 32 pre8", "tiles half 64 pre8"]
+         "tiles full 64", "tiles half 16", "tiles half 16 pre8", "tiles half 32", "tiles half 32 pre8", "tiles half 64 pre8",
+         "tiles half 128 pre8"]
 SHEETS = [  # file, chart, blur, blades, highlights, crop (w, h), ideal
     ("points-round", "points", 0.08, 0, 32.0, (960, 520), True),
     ("points-5-blades", "points", 0.08, 5, 32.0, (960, 520), True),

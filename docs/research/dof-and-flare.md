@@ -49,7 +49,8 @@ No other repo in the organisation (292 listed on 2026-12-21) does depth of field
 - **Cost.** Hyacinth's own figures, on an M4 Max, are 0.99 ms at 1080p and 3.16 ms at 4K for
   its defaults. The Zephyrus's RTX 2070 Super Max-Q is slower, perhaps 2 to 3 times
   (*estimate*). Both modules are measured on the Zephyrus before they are specified (ticket
-  #799), the same way #11 measures Lens.
+  #799), the same way #11 measures Lens. Depth of field's prototype is: its recommended Show
+  step costs 0.91 ms at 1080p and 3.54 ms at 4K (section 9).
 
 ## 1. Depth of field at Stoatworks
 
@@ -290,16 +291,13 @@ does it inside Flare, at ÷4.
 **The budget** (#5): four modules at 1080p60, or one at 4K60, is about 498 M module-pixels a
 second. The planning figure is **about 100 bilinear taps and 3k flops per pixel per module**.
 The frame is 16.7 ms, and render-performance.md's heavy patch already takes 11.7 ms of GPU
-at 4K. So at 4K, Depth of field expects **Half size** (#705).
+at 4K. So at 4K, Depth of field expects **Half size** (#705). (Measured since: section 9.)
 
-| Step | Depth of field | Flare | Target on the Zephyrus, 1080p (*estimate*, set by the prototype) |
+| Step | Depth of field (measured, section 9) | Flare (*estimate*) | Target on the Zephyrus, 1080p (*estimate*) |
 |---|---|---|---|
-| Draft | gaffer's one pass, 16 taps, ÷2 | L 4, G 6, ÷4 | under 1 ms |
-| Show | 32 taps at ÷2, tile skip, radius-chosen ÷2/÷4 prefilter | L 8, G 12, ÷4 | DOF ≤ 2.5 ms, Flare ≤ 1 ms |
-| Best | 64 taps at full size, tile skip | L 16, G 16, ÷2 | DOF ≤ 5 ms, Flare ≤ 2 ms |
-
-The depth of field column above is the estimate from before the prototype (section 9), which
-hasn't been timed yet.
+| Draft | 32 taps at ÷2, tile skip, ÷2/÷4/÷8 prefilter | L 4, G 6, ÷4 | under 1 ms |
+| Show | 64 taps, otherwise the same | L 8, G 12, ÷4 | DOF ≤ 2.5 ms, Flare ≤ 1 ms |
+| Best | 128 taps, otherwise the same | L 16, G 16, ÷2 | DOF ≤ 5 ms, Flare ≤ 2 ms |
 
 **Naming.** GLOSSARY's **Quality** is File > Settings' Low/Medium/High, and says "a module has
 no quality of its own". #761 gives Lens a per-module Quality with Draft, Show and Best. Depth
@@ -367,13 +365,16 @@ Map: #798. Order and blocking edges:
 - **Which lens designs**, and whether their prescriptions are clear to ship (#800).
 - **Halo and streak**: kept as named looks beside the physical ghosts, or left out?
   Recommended: kept, 0 by default (#804).
-- **Sprites for small highlights** (#806). The prototype confirms it (section 9): no gather draws
-  a clean iris shape from a point of 10 px or less. Whether that matters on show content is for
-  the maintainer's eye.
+- **Sprites for small highlights** (#806). From a point of 10 px or less the gathers draw the
+  iris's shape only roughly, even at 128 taps (section 9). Whether that matters on show content
+  is for the maintainer's eye.
 - **Alpha through a half-size gather** (section 9): it needs five channels, and a prepass writes
   one target.
-- **Cost on the Zephyrus** is unmeasured. Every figure above is an estimate or hyacinth's M4
-  Max figure. `tools/dof_profile.py` will measure depth of field's (section 9).
+- **Sharp edges and bleed at half size** (section 9): the composite steps a sharp edge and the
+  prefilters ignore depth. #803's acceptance wants sharp pixels unchanged, so it needs a stated
+  tolerance, a depth-aware composite and prefilter, or a full-size pass for the edges.
+- **Flare's cost on the Zephyrus** is unmeasured: the figures above are estimates or hyacinth's
+  M4 Max figures. Depth of field's is measured (section 9).
 - **Stoatworks' fidelity** comes from their code, comments and own harness reports. Nothing
   was run, and their READMEs say nothing was compared with a real lens.
 
@@ -386,13 +387,13 @@ only as far as hyacinth's tile max and dilate say; "pre8" adds a ÷8 prefilter t
 
 **Weak points first.**
 
-- **Small highlights don't take the iris's shape.** From points of 2 to 10 px at Blur size 8 %
-  (a 43 px radius at 1080p), 16 and 32 taps at full size draw separate copies of the point,
-  one per tap. The best (half size, 64 taps, pre8) draws a soft, lumpy pentagon. At 4 % it
-  draws a readable hexagon.
+- **Small highlights take the iris's shape only roughly.** From points of 2 to 10 px at Blur
+  size 8 % (a 43 px radius at 1080p), 16 and 32 taps draw separate copies of the point, one per
+  tap, at full and at half size. 64 is a soft, lumpy pentagon. 128 and hyacinth's 96 read as a
+  pentagon with a grainy inside, 128's edges the straighter. At 4 % 128 draws a crisp hexagon.
 - **The half-size gathers bleed a sharp foreground's colour** into the blurred background beside
   it, because the prefilters ignore depth: 1 to 4 levels of 255 round a red disc, the most with
-  pre8. Full size bleeds nothing.
+  pre8 at 16 to 64 taps. Full size bleeds nothing.
 - **The half-size composite steps a sharp edge** slightly. Full size doesn't.
 - The charts are still pictures. Nothing here says how the noise looks in motion, and no show
   content was tried.
@@ -417,9 +418,45 @@ perfect blur of this background is close to even):
 | tiles full 64 | 7.1 | 0 |
 | tiles half 16 / 32 | 10.2 / 8.6 | 2.3 |
 | tiles half 16 / 32 / 64, pre8 | 6.8 / 5.8 / 3.5 | 3.9 to 4.1 |
+| tiles half 128, pre8 | 4.4 | 2.3 |
 
-**Cost: not measured yet.** The timings need a quiet computer. The recommendation for Draft,
-Show and Best follows them.
+### Cost, and the Draft, Show and Best steps
+
+Measured on the Zephyrus on 2026-12-27 with the computer quiet. The full tables and conditions
+are in [render-performance.md](render-performance.md) (addendum, 2026-12-27). GPU ms of the depth
+of field's own passes, Blur size 8 %:
+
+| Step | Gather | 1080p | Full 4K | 4K at Half size |
+|---|---|---|---|---|
+| Draft | tiles half 32, pre8 | 0.64 | 2.36 | 1.36 |
+| Show | tiles half 64, pre8 | 0.91 | 3.54 | 1.65 |
+| Best | tiles half 128, pre8 | 1.53 | 5.92 | 2.26 |
+
+**Recommended: one path for all three steps, differing only in taps.** A ÷8 tile max and dilate,
+÷2, ÷4 and ÷8 prefilters chosen by radius, and gaffer's near/same/far gather at half size, with
+32, 64 and 128 taps. All three are within section 4's targets at 1080p. The pictures set the
+taps, more than the cost does.
+
+- **Not 16 taps.** A small highlight comes out as 16 dots, to save 0.14 ms against 32 at 1080p.
+- **Show is 64, not the 32 estimated before.** 32 still draws dots; 64 costs 0.27 ms more at
+  1080p.
+- **Best is 128**, the nearest here to a real iris. At full 4K it costs 5.9 ms, so use it at
+  Half size there.
+- **The tiles pay for themselves.** With everything in focus the path costs 0.21 ms at 1080p and
+  0.75 ms at 4K, against 0.37 and 1.40 ms without them. With everything blurred they add 0.03 ms
+  at 1080p and 0.10 ms at 4K.
+- **The ÷8 prefilter costs at most 0.02 ms** and takes the grain from 8.6 to 5.8 at 32 taps. It
+  bleeds more (the table above).
+- **Not full size.** 64 taps at full size cost 3.1 ms at 1080p and 12 to 13 ms at 4K, are
+  grainier, and draw a small highlight as separate copies. It is the only way here with no bleed
+  and no stepped edge.
+- **hyacinth's 96 samples are the close alternative** for Best: 1.2 ms at 1080p and 4.6 ms at
+  4K, highlights better than 64 taps and nearly as good as 128, and less bleed (2.3). It is left
+  out only so that the three steps are one code path.
+- At full 4K, Show takes about a fifth of a 60 fps frame. Half size (#705) more than halves it.
+
+These are one prototype's passes, timed in runs of 20 s on a card that hadn't been heating for
+hours, as it will have in a show.
 
 ## Sources
 
