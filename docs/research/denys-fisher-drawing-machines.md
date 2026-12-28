@@ -376,3 +376,17 @@ swells rather than jumps. Said after round 2: the beat jump was small and abrupt
 swells and movement, not strobes. So the 0 of 6 is about that jump, not about following the beat.
 A swell on the beat has not been shown to them yet. Also not tried: morph and counter-turning together, a projector, or music (the mock-up was
 silent and assumed 120 beats a minute). No prediction from these has been tested yet.
+
+**Round 3, predictions written before it was shown.** 42 moving pictures, all pulsing with a beat
+or not at all, with no jumps:
+
+- 30: five shapes liked in round 2, each under six swells (shape, ripple outward, speed, size, glow,
+  none).
+- 6 new shapes that keep the rules, to see whether the rules carry to shapes not seen before.
+- 6 that each break one rule: 2 dense, 2 pairs of different discs, 2 nearly plain rings.
+
+Predicted hot, 26: items 1, 2, 3, 4, 6, 7, 9, 10, 11, 12, 14, 15, 18, 21, 22, 24, 25, 26, 28, 29,
+31, 35, 36, 38, 39 and 40. That is the 6 new ones and, of the liked shapes, the shape, ripple, speed
+and no-swell versions. Predicted not: the size and glow versions and the 6 rule-breakers. The
+rule-breakers test the rules; which swell wins is a guess from "swells and movement", with no votes
+behind it.
