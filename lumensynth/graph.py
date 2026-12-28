@@ -9,6 +9,13 @@ first), so each frame is acyclic. Only what is on air runs every frame, and what
 previewed every preview_every-th (on_air.py): the other instances are idle and keep their last
 frame; read() runs one whose frame isn't this one's (and what feeds it) once.
 
+An instance has pictures of its own only while it runs, and KEEP_IDLE frames after
+(docs/adr/0018): one that is idle from the start, or longer, is bare. Its wires carry one black
+picture all bare instances share, which nothing shows, and it is given its own, from the pool, before
+the frame's passes when it runs again: that frame is drawn whole, so a cut to it shows it at once.
+What a feedback wire comes into or leaves is never bare, nor is what such a wire shows now: a loop's
+memory is a picture.
+
 A feedback wire's picture is a copy made before the frame's passes, of what the output it leaves
 shows (behind bypasses and Routers' cuts as they are now). The copy is made only on a frame where
 the instance the wire comes into runs and its pass shows the wire (scoobiekw/MagicLumenSynth#886:
@@ -551,11 +558,9 @@ def _ordered(instances):
     return order, feedback
 
 
-# TRIAL (claude/visible-only): only what is on air or previewed has pictures of its own. The others' wires
-# read one black picture and draw, where a live edit's warm-up still draws them, into a scratch one; each
-# is given its pictures as it first runs, and gives them back once idle for DARK_AFTER frames.
-VISIBLE_ONLY = os.environ.get("LUMEN_VISIBLE_ONLY") == "1"
-DARK_AFTER = 120
+KEEP_IDLE = 120     # frames an idle instance keeps its pictures: 2 s at 60, so a cut back soon after finds them
+IDLE_LOOK = 30      # frames between looks for those idle longer
+KEEP_ALL = os.environ.get("LUMENSYNTH_KEEP_PICTURES") == "1"    # every instance keeps its own, idle or not (ADR 0018)
 
 
 class Graph:
@@ -656,20 +661,14 @@ class Graph:
         self._frame_uniforms = None     # (time, clock, ((name, value), ...)): the uniforms every pass sets alike
         self._memo = None       # while values are held: (through, _describe, bypassed, selected) worked out once
         self._resizer = None    # (program, vao) scaling a texture to a framebuffer (RESIZE), made when first used
-        self._loopable = set(self.looped)       # and what a Router can put on a feedback wire: it is read a frame old
-        todo = [self.instances[iid].wires[port][0] for iid, port in self.feedback]
-        while todo:
-            inst = self.instances[todo.pop()]
-            if routers.of(inst) is not None and not matrix.is_matrix(inst):
-                new = {source[0] for source in inst.wires.values()} - self._loopable
-                self._loopable |= new
-                todo += new
-        self.dark = {iid for iid, i in self.instances.items() if i.manifest.outputs and iid not in self._loopable} \
-            if VISIBLE_ONLY else set()      # those without pictures of their own
-        self._shared = {}       # (dtype, "blank" or n) -> the texture the dark ones share
-        self._lit_at = {}       # instance id -> the frame it last ran on, for giving its pictures back
-        self._proven = set()    # those whose programs have drawn once, here or in the graph before
-        self.lit_late = 0       # pictures given to modules as they came on (trial figures)
+        # the instances with no pictures of their own (the module docstring): all, until the warm-up or a frame
+        # runs them, but those of a feedback loop
+        self.bare = set() if KEEP_ALL else {iid for iid, i in self.instances.items()
+                                            if i.manifest.outputs and iid not in self.looped}
+        self.given = 0          # pictures given to instances as frames ran them (tests)
+        self._black = {}        # dtype -> the picture the bare ones' wires carry
+        self._scratch = {}      # (dtype, n) -> what they draw into in the warm-up (their n-th output of it)
+        self._ran_at = {}       # instance id -> the frame it last ran on (_take_pictures)
         try:
             for inst in self.order:
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
@@ -707,7 +706,7 @@ class Graph:
         if inst.error is not None or inst.refused is not None:
             inst.program = self._program(_passthrough(m.main_input, 1 if m.per_port_pass else len(rendered)))
         inst.vao = self.ctx.vertex_array(inst.program, [])
-        self._give_pictures(inst, [m.outputs[i] for i in rendered])
+        self._picture(inst)
         inst.samplers = self._samplers(m)
         inst.sampler_names = tuple((port, "plug_" + port, "kind_" + port, "pair_" + port)
                                    for port in inst.samplers.values())
@@ -719,66 +718,70 @@ class Graph:
         if m.mix:
             self._set(inst, "lumen_dry", 0)         # the main input's unit (in_<main input> is first)
 
-    def _give_pictures(self, inst, ports):
-        """The textures inst's outputs `ports` draw into, and their framebuffers: its own, or shared ones while dark."""
-        if inst.id in self.dark:
-            kinds = [self.picture_wires if port.kind == "picture" else "f4" for port in ports]
-            inst.outputs = {port.id: Wire(self._share(kind, "blank"), port.kind) for port, kind in zip(ports, kinds)}
-            draws = [self._share(kind, n) for n, kind in enumerate(kinds)]
-        else:
-            new = [port for port in ports if port.id not in inst.outputs]
-            for port, tex in zip(new, self._textures([port.kind for port in new])):   # taken together: an MRT
-                inst.outputs[port.id] = Wire(tex, port.kind)                            # pass's framebuffer is kept
-            draws = [inst.outputs[port.id].texture for port in ports]
-        if inst.manifest.per_port_pass:
-            inst.port_fbos = {port.id: self.pool.framebuffer([tex]) for port, tex in zip(ports, draws)}
-        else:
-            inst.fbo = self.pool.framebuffer(draws)
+    def _picture(self, inst):
+        """The textures of inst's outputs that are read, and its framebuffers over them; a bare
+        one's are the black picture, and no framebuffer."""
+        ports = [p for p in inst.manifest.outputs if (inst.id, p.id) in self.watched]
+        if inst.id in self.bare:
+            inst.outputs = {p.id: Wire(self._shared(self._black, self._dtype(p.kind)), p.kind) for p in ports}
+            return
+        new = [p for p in ports if p.id not in inst.outputs]
+        for port, tex in zip(new, self._textures([port.kind for port in new])):   # taken together: an MRT
+            inst.outputs[port.id] = Wire(tex, port.kind)                            # pass's framebuffer is kept
+        self._draw_into(inst, [inst.outputs[p.id].texture for p in ports])
 
-    def _share(self, dtype, use):
-        if (dtype, use) not in self._shared:
-            tex = self._shared[dtype, use] = self.pool.texture(self.size, dtype)
+    def _draw_into(self, inst, textures):
+        """Have inst's pass draw its outputs that are read into `textures`, in their order."""
+        if inst.manifest.per_port_pass:
+            ports = [p.id for p in inst.manifest.outputs if (inst.id, p.id) in self.watched]
+            inst.port_fbos = {port: self.pool.framebuffer([tex]) for port, tex in zip(ports, textures)}
+        else:
+            inst.fbo = self.pool.framebuffer(textures)
+
+    def _shared(self, kept, dtype, *key):
+        """The texture of `dtype` in `kept` (_black or _scratch), taken from the pool, black, if it isn't there."""
+        at = (dtype, *key) if key else dtype
+        if at not in kept:
+            tex = kept[at] = self.pool.texture(self.size, dtype)
             tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
             self.pool.framebuffer([tex]).clear()
-        return self._shared[dtype, use]
+        return kept[at]
 
-    def _light(self, ids):
-        """Give the dark ones of `ids` pictures of their own (cleared)."""
-        for iid in [i for i in ids if i in self.dark]:
+    def _give_pictures(self, ids):
+        """Give the bare ones of `ids`, which run now, pictures of their own, black until they draw."""
+        for iid in [i.id for i in self.order if i.id in ids and i.id in self.bare]:
             inst = self.instances[iid]
-            self.dark.discard(iid)
-            self.lit_late += self.on_air and len(inst.outputs)
-            self._drop_drawn(inst)
-            ports = [p for p in inst.manifest.outputs if p.id in inst.outputs]
+            self.bare.discard(iid)
             inst.outputs = {}
-            self._give_pictures(inst, ports)
+            self._picture(inst)
             for fbo in self._framebuffers(inst):
                 fbo.clear()
-            inst.drew = None
+            if not self._warming:
+                self.given += len(inst.outputs)
+
+    def _take_pictures(self):
+        """The pictures of what has been idle for over KEEP_IDLE frames go back to the pool, and of
+        what only an inspection ran (a thumbnail's). What a pass keeps from frame to frame (its
+        histories and pass targets) stays."""
+        loops = {(self._loop_shown(source) or source)[0] for source in self.previous}
+        for iid, inst in self.instances.items():
+            if iid in self.bare or iid in self.looped or iid in loops or not inst.manifest.outputs \
+                    or self.frame - self._ran_at.get(iid, -KEEP_IDLE) <= KEEP_IDLE:
+                continue
+            for wire in inst.outputs.values():
+                self._read_fbos.pop(wire.texture.glo, None)
+                self.pool.give_back(wire.texture)
+            self._strip(inst)
+            self.bare.add(iid)
             self._current.pop(iid, None)
+            self._picture(inst)
 
-    def _darken(self, iid):
-        """Take instance iid's pictures away: it has been idle a while."""
-        inst = self.instances[iid]
-        self.dark.add(iid)
+    def _strip(self, inst):
+        """inst draws into nothing now: neither its framebuffers nor its half size textures are left."""
+        inst.fbo, inst.port_fbos, inst.drew = None, {}, None
         if inst.half is not None:
             inst.half.release(self.pool)
             inst.half = None
-        ports = [p for p in inst.manifest.outputs if p.id in inst.outputs]
-        for wire in inst.outputs.values():
-            self._read_fbos.pop(wire.texture.glo, None)
-            self.pool.give_back(wire.texture)
-        self._give_pictures(inst, ports)
-        inst.drew = None
-
-    def _drop_drawn(self, inst):
-        """Release what a dark instance's warm-up made for itself: its Half and pass targets."""
-        if inst.half is not None:
-            inst.half.release(self.pool)
-            inst.half = None
-        for t in inst.targets.values():
-            t.release(self.pool)
-        inst.targets, inst.target_size = {}, None
 
     @staticmethod
     def _samplers(m):
@@ -828,10 +831,13 @@ class Graph:
 
     def _textures(self, kinds):
         """Wires' textures for outputs of `kinds`, drawn by one pass."""
-        textures = self.pool.textures([(self.size, self.picture_wires if kind == "picture" else "f4") for kind in kinds])
+        textures = self.pool.textures([(self.size, self._dtype(kind)) for kind in kinds])
         for tex in textures:
             tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         return textures
+
+    def _dtype(self, kind):
+        return self.picture_wires if kind == "picture" else "f4"
 
     def _target(self, fmt, scale=1, size=None):
         size = tuple(max(1, -(-n // scale)) for n in (size or self.size))     # rounded up
@@ -889,29 +895,27 @@ class Graph:
         patch load); a live edit's graph built a frame before it lands (Host) doesn't wait.
         old: the graph a live edit's will take over (heirs)."""
         self.heirs = {id(service) for service, _ in self._carried(old)} if old is not None else set()
-        skip = set()
-        if VISIBLE_ONLY:
-            if old is not None:
-                self.watching = old.watching
-                skip = {iid for iid, i in self.instances.items() if iid in old._proven and i.error is None
-                        and old.instances[iid].manifest == i.manifest and set(old.instances[iid].outputs) == set(i.outputs)
-                        and not i.services}
-            self._proven = set(self.instances)
+        if old is not None:
+            self.watching = old.watching        # (what the window shows has its pictures as the edit lands)
         self.on_air, self._warming = False, True
         try:
-            self.run(time, everything=True, skip=skip)
+            self.run(time, everything=True)
         finally:
             self.on_air, self._warming, self.heirs = True, False, set()
-        self.ran, self._fresh, self.held = set(), set(), set()
-        for tex in self._shared.values():
+        for iid in self.bare:                   # drawn once: what that took is of no use until it runs
+            inst = self.instances[iid]
+            self._strip(inst)
+            for t in inst.targets.values():
+                t.release(self.pool)
+            inst.targets, inst.target_size = {}, None
+        for tex in self._scratch.values():
+            self.pool.give_back(tex)
+        self._scratch = {}
+        for tex in self._black.values():        # (one at half size was scaled up into it)
             self.pool.framebuffer([tex]).clear()
+        self.ran, self._fresh, self.held = set(), set(), set()
         for inst in self.order:
             inst.drew = None                    # its picture is cleared: it draws on the first live frame
-            if inst.id in self.dark:
-                self._drop_drawn(inst)
-                for service in inst.services:
-                    service.reset()
-                continue
             for fbo in self._framebuffers(inst):
                 fbo.clear()
             if inst.half is not None:
@@ -931,8 +935,8 @@ class Graph:
     def shapes(self):
         """(size, dtype) of each texture this graph draws into from the pool (gl_pool.py): its
         wires', its pass targets' and its Outputs'."""
-        found = [w.texture for inst in self.instances.values() if inst.id not in self.dark for w in inst.outputs.values()]
-        found += self._shared.values()
+        found = [w.texture for inst in self.instances.values() if inst.id not in self.bare for w in inst.outputs.values()]
+        found += self._black.values()
         found += [t for inst in self.instances.values() for target in inst.targets.values() for t in target.textures]
         found += [t for inst in self.instances.values() if inst.half is not None for t in inst.half.outputs.values()]
         found += [s.texture for inst in self.instances.values() for s in inst.services
@@ -956,7 +960,7 @@ class Graph:
                 inst.values, inst.name, inst.seed, inst.extra, inst.wire_extra, inst.kept)
         return True
 
-    def run(self, time, clock=ClockReading(), everything=False, skip=()):
+    def run(self, time, clock=ClockReading(), everything=False):
         """Run a frame at `time` seconds, the master clock reading `clock` (a ClockReading): what
         is on air or watched (on_air.py), or `everything` (the warm-up)."""
         self.clock = clock
@@ -972,9 +976,10 @@ class Graph:
                 active = kept = set(self.instances)
                 read = None                     # every output is drawn
                 lit = on_air.live(self) | on_air.previewed(self, self.watching)    # not the warm-up's all
-                if VISIBLE_ONLY:
-                    active = kept = active - (set(skip) - lit)
-                    self._light(lit)
+                self._give_pictures(lit)        # they run on the first frame
+                for inst in (self.instances[iid] for iid in self.bare):     # the others draw this once into
+                    kinds = [w.texture.dtype for w in inst.outputs.values()]    # textures they share
+                    self._draw_into(inst, [self._shared(self._scratch, dtype, n) for n, dtype in enumerate(kinds)])
             else:
                 read = on_air.live_outputs(self)
                 shown = read | on_air.previewed_outputs(self, self.watching)
@@ -992,14 +997,10 @@ class Graph:
                         service.idle(inst)
         self.ran, self._fresh, self.lit = kept, set(active), set(lit)
         self.time = time
-        if VISIBLE_ONLY and not everything:
-            self._lit_at.update(dict.fromkeys(kept, self.frame))
-            if self.frame % 30 == 0:            # (what a feedback wire shows, through a Router's cut, stays: the frame
-                looped = self._loopable | {(self._loop_shown(k) or k)[0] for k in self.previous}     # it is next read shows it)
-                for iid, inst in self.instances.items():
-                    if inst.manifest.outputs and iid not in self.dark and iid not in looped \
-                            and self.frame - self._lit_at.setdefault(iid, self.frame) > DARK_AFTER:
-                        self._darken(iid)
+        if not everything and not KEEP_ALL:
+            self._ran_at.update(dict.fromkeys(kept, self.frame))
+            if self.frame % IDLE_LOOK == 0:
+                self._take_pictures()
         if self.on_air:
             self.sends.end_frame(set(self.instances))
             self.receives.end_frame(set(self.instances))
@@ -1014,10 +1015,10 @@ class Graph:
         picture, so the first frame that reads a wire again reads the frame before it, as every
         other."""
         self._reading = read
-        if self.dark and not self._warming:
-            self._light(ids)
         try:
             self._copy_loops(ids, read)
+            if self.bare and not self._warming:
+                self._give_pictures(ids)
             for inst in self.order:
                 if inst.id in ids:
                     self._run(inst, time)
@@ -1077,13 +1078,17 @@ class Graph:
         """Before a round's passes (_run_these): last frame's copy of each output a feedback wire
         that is read leaves. An output whose instance has run this frame already (an inspection
         of what reads it, after the frame) keeps the copy made before it ran; where none was, the
-        wire nobody read is copied as it is now, this frame's."""
+        wire nobody read is copied as it is now, this frame's. One that shows a bare instance from
+        this frame (a cut, a bypass) has no last frame of it: it keeps the last copy made, of what it
+        showed before."""
         for source, (kept, fbo, src) in self.previous.items():
             if source[0] not in ids and self._copied.get(source) == self.frame:
                 continue
             if not any(self._loop_read(reader, source, ids, read) for reader in self.loops[source]):
                 continue
             shown = self._loop_shown(source)
+            if shown is not None and shown[0] in self.bare:
+                continue
             self._copied[source] = self.frame
             self.copies[source] = self.copies.get(source, 0) + 1
             if shown == source:
@@ -1728,8 +1733,10 @@ class Graph:
 
     def shown(self, instance_id, port):
         """The Wire (texture and kind) the output `port` of an instance shows this frame, behind
-        a bypass too (through), or None: nothing, or an output that isn't drawn."""
+        a bypass too (through), or None: nothing, an output that isn't drawn, or one of a bare instance."""
         source = self.through((instance_id, port))
+        if source and source[0] in self.bare:
+            return None
         wire = self.instances[source[0]].outputs.get(source[1]) if source else None
         return Wire(wire.texture, self._describe(source)[0]) if wire else None
 
@@ -1821,9 +1828,8 @@ class Graph:
         self.read_out = {moved(k) for k in self.read_out}
         self.looped = {new if k == old else k for k in self.looped}
         self.closing = {new if k == old else k for k in self.closing}
-        self.dark, self._proven, self._loopable = (
-            {new if k == old else k for k in ids} for ids in (self.dark, self._proven, self._loopable))
-        self._lit_at = {(new if k == old else k): v for k, v in self._lit_at.items()}
+        self.bare = {new if k == old else k for k in self.bare}
+        self._ran_at = {(new if k == old else k): v for k, v in self._ran_at.items()}
         self.loops = {moved(k): {new if i == old else i for i in v} for k, v in self.loops.items()}
         self.fed_back = {(new if k == old else k): {new if i == old else i for i in v} for k, v in self.fed_back.items()}
         self.feedback = {moved(k) for k in self.feedback}
@@ -1866,12 +1872,13 @@ class Graph:
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
             was = old._loop_shown(source) if source[0] in old.instances else None
             if mine is not None:
-                self._light([mine[0]])
+                self._give_pictures([mine[0]])
             wire = old.instances[was[0]].outputs.get(was[1]) if was is not None else None
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
             if wire is None or to is None or old.time is None:
                 continue
-            src = old.pool.framebuffer([wire.texture])
+            bare = was[0] in old.bare           # (_copy_loops: the last copy made is what there is)
+            src = old.pool.framebuffer([old.previous[source][0] if bare and source in old.previous else wire.texture])
             dst = self.pool.framebuffer([to.texture])
             self.ctx.copy_framebuffer(dst, src)
             self._draws += 1                                # a new picture in it: what reads it draws again
@@ -1958,11 +1965,11 @@ class Graph:
                     inst.half = None
                 for t in inst.targets.values():
                     t.release(self.pool)
-                for w in inst.outputs.values() if inst.id not in self.dark else ():
+                for w in inst.outputs.values() if inst.id not in self.bare else ():
                     self.pool.give_back(w.texture)
                 for service in inst.services:
                     service.release()
-            for tex in self._shared.values():
+            for tex in (*self._black.values(), *self._scratch.values()):
                 self.pool.give_back(tex)
             self.empty.release()
             self.no_history.release()
