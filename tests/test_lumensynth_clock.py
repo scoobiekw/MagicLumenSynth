@@ -4,6 +4,7 @@ beats reaching modules in rendered frames.
 
 Time is the Host's own (set_time), so nothing here sleeps. A fake source stands in for the
 network sources (#57, #58) through the same adapter interface they use."""
+import math
 import os
 import sys
 
@@ -17,8 +18,11 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth.clock import TEMPO_GLIDE  # noqa: E402
 from lumensynth.clock import BeatSource  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.midi import rtpmidi_source  # noqa: E402
+from lumensynth.midi import usb_midi_source  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -272,3 +276,86 @@ def test_the_clock_settings_survive_a_save_and_load(ctx, tmp_path):
         assert clock["beats_per_bar"] == 3
         ids = [s["id"] for s in clock["sources"]]
         assert ids.index("resolume") < ids.index("pulse")
+
+
+# ---------------------------------------------------------------- on the source's beats
+
+CLOCK, START, STOP, SONG_POSITION = 0xF8, 0xFA, 0xFC, 0xF2
+PHASE_SOURCES = ("pulse", "pulse_beats", "rtpmidi", "usb_midi")     # "pulse_beats": /beat without /measure
+
+
+def plays(host, kind, bpm, start, stop=math.inf):
+    """A source that sends a phase, its beats falling every 60 / bpm from `start` until `stop`;
+    call it each frame, before the frame. Pulse sends /bpm and /beat on each beat (and, as
+    "pulse", /measure every frame); the MIDI ones Start and then 24 pulses a beat."""
+    sent = [0]
+    if kind in ("rtpmidi", "usb_midi"):
+        source, gap = (rtpmidi_source() if kind == "rtpmidi" else usb_midi_source()), 60 / bpm / 24
+        host.add_clock_source(source)
+
+        def every(t):
+            while (due := start + sent[0] * gap) <= t and due < stop:
+                source.receive(bytes([START, CLOCK] if not sent[0] else [CLOCK]), due)
+                sent[0] += 1
+        return every
+    period = 60 / bpm
+
+    def every(t):
+        while (due := start + sent[0] * period) <= t and due < stop:
+            host.set_time(due)                  # it arrives when its beat falls
+            assert host.apply_control_message("/bpm", [float(bpm)])
+            assert host.apply_control_message("/beat", [sent[0] % 4])
+            sent[0] += 1
+        if kind == "pulse" and start <= t < stop:
+            host.set_time(t)
+            assert host.apply_control_message("/measure", [(t - start) / period % 4])
+    return every
+
+
+def off_the_beat(t, beat, bpm, start):
+    """How far the master's `beat` at `t` is from whole when the source's beat is, in beats
+    (-0.5 to 0.5), for a source whose beats fall every 60 / bpm from `start`."""
+    return (beat - (t - start) * bpm / 60 + 0.5) % 1.0 - 0.5
+
+
+@pytest.mark.parametrize("bpm, start", [(90, 2.0), (120, 3.31), (174, 5.77)])
+@pytest.mark.parametrize("kind", PHASE_SOURCES)
+def test_after_a_takeover_the_masters_whole_beats_are_the_sources(host, kind, bpm, start):
+    seen = watch(host, 14.0, plays(host, kind, bpm, start))
+    assert_continuous(seen)                 # never back, no whole beat passed over or met twice
+    took = next(t for t, leader, _, _ in seen if leader != "tap")
+    settled = took + TEMPO_GLIDE + 60 / bpm + 2 * FRAME         # the glide, then at most a beat
+    off = {round(t, 3): off_the_beat(t, b, bpm, start) for t, _, b, _ in seen if t >= settled}
+    assert off and max(map(abs, off.values())) < 1e-6, max(off.items(), key=lambda kv: abs(kv[1]))
+    assert seen[-1][1] == kind.removesuffix("_beats")
+
+
+def test_a_handover_from_one_source_to_another_puts_the_beats_on_the_new_ones(host):
+    pulse = plays(host, "pulse", 128, start=1.0, stop=9.0)
+    midi = plays(host, "rtpmidi", 128, start=1.2)          # 0.43 of a beat off Pulse's
+    seen = watch(host, 20.0, pulse, midi)
+    assert_continuous(seen)
+    for (t, leader, beat, _), whose, start in ((at(seen, 8.0), "pulse", 1.0), (seen[-1], "rtpmidi", 1.2)):
+        assert leader == whose and abs(off_the_beat(t, beat, 128, start)) < 1e-6
+
+
+def test_a_midi_start_or_song_position_brings_the_beats_onto_the_songs(host):
+    """A song stopped mid-beat and started again off the beat, and then a Song Position that
+    moves it a sixteenth: each time the master's whole beats come onto the song's."""
+    source = rtpmidi_source()
+    host.add_clock_source(source)
+    gap, sent = 60 / 120 / 24, [0]
+    restart, moved = 24 * 12 + 13, 24 * 20 + 13             # in pulses from the first
+    before = {0: [START], 24 * 8 + 7: [STOP], restart: [START], moved: [SONG_POSITION, 1, 0]}
+
+    def every(t):
+        while (due := 1.0 + sent[0] * gap) <= t:
+            source.receive(bytes([*before.get(sent[0], []), CLOCK]), due)
+            sent[0] += 1
+
+    seen = watch(host, 1.0 + (moved + 24 * 6) * gap, every)
+    assert_continuous(seen)
+    # where the song's beat 0 falls after each, in pulses from the first; a sixteenth on is 6 of them
+    for beat_0, until in ((0, 24 * 8), (restart, moved), (moved - 6, moved + 24 * 6)):
+        t, _, beat, _ = at(seen, 1.0 + (until - 2) * gap)
+        assert abs(off_the_beat(t, beat, 120, 1.0 + beat_0 * gap)) < 1e-6, (beat_0, t, beat)

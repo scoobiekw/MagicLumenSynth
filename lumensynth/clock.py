@@ -8,6 +8,12 @@ in on a handover, and a source that went silent leads again only after 4 steady 
 Every time is the host's (seconds, as Host.set_time sets it), passed in as `now`, so tests
 never sleep.
 
+On the source's beats: a leader that sends where its beats fall (`phase`) has the master's whole
+beats brought onto its own, so what lands on a beat lands on its beat. After a takeover's glide
+(and when a MIDI Start or Song Position moves the song's beats) the master's beat runs between
+half and one and a half times as fast as the leader's until the two agree, the shorter way round:
+a beat of the leader's at most. It never runs back for it and passes no quantize point over.
+
 Lag compensation (#943): the picture is seen late, by the delay of what comes after the host
 (`lag_ms`, one amount for the rig). There are two beats:
     beat          the counted beat, as the source and the performer have it: what Tap and Resync
@@ -30,6 +36,8 @@ Clock sources sit behind one adapter interface (ClockSource). A source:
     beat(now)    its own continuous beat count (42.5: half way from beat 42 to 43), or None for a
                  source that gives only a tempo (the master then counts beats at that tempo)
 Optionally:
+    phase(now)   how far into its own beat `now` is, 0-1 (0: on a beat), or None while it doesn't
+             know (Resolume sends no beats; a stopped MIDI song has none)
     bars     True for a source whose beats carry the bar (Link): while it leads, the master lines
              its bars up with them, moving its count by whole bars only. Such a source has a
              `quantum`, which the master keeps at its beats per bar.
@@ -60,6 +68,7 @@ DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 16
 LAG_RANGE = (-200.0, 500.0)  # ms of Lag compensation: how late the picture is seen (minus: early)
 LAG_GLIDE = 0.5             # the share of the counted beat's step the picture beat may gain or lose on it
+PHASE_GLIDE = 0.5           # the share of the leader's step the beat may gain or lose coming onto its beats
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 DEFAULT_QUANTIZE = "next_beat"                          # the global one's (MasterClock.quantize, #903)
 
@@ -156,6 +165,9 @@ class ClockSource:
     def beat(self, now):
         return None
 
+    def phase(self, now):
+        return None
+
 
 class BeatSource(ClockSource):
     """A sender of beats and tempo: on_beat for each beat, on_bpm for a tempo, on_position for
@@ -201,6 +213,10 @@ class BeatSource(ClockSource):
         if self.clock.last_beat is None:
             return None
         return self.clock.position(now, self.bpm(now))
+
+    def phase(self, now):
+        beat = self.beat(now)                   # its count's whole numbers are its beats
+        return None if beat is None else beat % 1.0
 
 
 class TapTempo(ClockSource):
@@ -275,6 +291,7 @@ class MasterClock:
         self._early = 0.0               # beats the picture beat is ahead of the counted one now
         self._offset = 0.0              # master beat - leader's beat, while following it
         self._following = None          # whose beats the offset is for
+        self._own = 0.0                 # the leader's beat at the last update, while following it
         self._glide = None              # (start time, from bpm) while the tempo glides in
         self._alive_since = {}          # id -> when it last became alive (None: not alive)
         self._returning = set()         # sources that went silent: they wait 4 steady bars
@@ -501,7 +518,21 @@ class MasterClock:
                 bar = self.beats_per_bar
                 self._offset = bar * round(self._offset / bar)
             self._following = leader.id
+        else:                                               # its whole beats come onto ours
+            self._offset += self._onto(leader.phase(now), own + self._offset, own - self._own)
+        self._own = own
         self.beat = own + self._offset
+
+    @staticmethod
+    def _onto(phase, beat, step):
+        """What to add to `beat` this update to bring its whole numbers onto the leader's beats
+        (`phase`: how far into one the leader is; None: it doesn't say, so nothing): the shorter
+        way round, by at most PHASE_GLIDE of the leader's own `step`, so it never runs back."""
+        if phase is None:
+            return 0.0
+        short = (phase - beat + 0.5) % 1.0 - 0.5
+        most = PHASE_GLIDE * max(step, 0.0)
+        return min(max(short, -most), most)
 
     def _move_early(self, step, first):
         """Move how far ahead the picture beat is towards what the amount, the leader's switch and

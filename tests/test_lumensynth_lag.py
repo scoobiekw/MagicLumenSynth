@@ -25,6 +25,8 @@ from controller_browser import until_true  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth.clock import ClockSource  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from test_lumensynth_clock import PHASE_SOURCES  # noqa: E402
+from test_lumensynth_clock import plays  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
 
@@ -129,8 +131,8 @@ def rig(ctx, **kw):
     return host
 
 
-def show(host, t):
-    play(host, t)
+def show(host, t, every=None):
+    play(host, t, every)
     host.run_frame()
 
 
@@ -142,15 +144,15 @@ def program(host):
     return host.graph.instances["router1"].values.targets["program"]
 
 
-def assert_lands(host, source, beat, ahead):
+def assert_lands(host, time_of, beat, ahead, every=None):
     """The Strobe lights, and a Take pressed half a beat before lands, `ahead` beats before the
-    source's `beat`."""
-    show(host, source.time_of(beat - ahead - 0.5))
+    source's `beat` (which falls at time_of(beat); every(t) sends the source's messages)."""
+    show(host, time_of(beat - ahead - 0.5), every)
     was = program(host)
     assert say(host, "/lumensynth/router1/take")
-    show(host, source.time_of(beat - ahead - 0.02))
+    show(host, time_of(beat - ahead - 0.02), every)
     assert (lit(host), program(host)) == (False, was)
-    show(host, source.time_of(beat - ahead + 0.02))
+    show(host, time_of(beat - ahead + 0.02), every)
     assert lit(host) and program(host) != was
 
 
@@ -161,7 +163,7 @@ def test_a_strobe_and_a_next_beat_take_land_the_amount_before_the_sources_beat(c
     with rig(ctx) as host:
         host.add_clock_source(source)
         assert say(host, LAG, ms)
-        assert_lands(host, source, 16, ms / 1000 * bpm / 60)    # at 100 ms and 120 BPM, 0.2 beats
+        assert_lands(host, source.time_of, 16, ms / 1000 * bpm / 60)    # at 100 ms and 120 BPM, 0.2 beats
 
 
 @pytest.mark.parametrize("bpm", TEMPOS)
@@ -170,10 +172,25 @@ def test_with_compensate_off_both_land_on_the_sources_beat_and_the_amount_is_kep
     with rig(ctx) as host:
         host.add_clock_source(source)
         assert say(host, LAG, 100) and say(host, COMPENSATE.format("fake"), 0)
-        assert_lands(host, source, 16, 0.0)
+        assert_lands(host, source.time_of, 16, 0.0)
         assert host.status()["clock"]["lag"]["ms"] == 100
         assert say(host, COMPENSATE.format("fake"), 1)
-        assert_lands(host, source, 32, 0.1 * bpm / 60)
+        assert_lands(host, source.time_of, 32, 0.1 * bpm / 60)
+
+
+@pytest.mark.parametrize("bpm", TEMPOS)
+@pytest.mark.parametrize("ms", [0, 500, -100])
+@pytest.mark.parametrize("kind", PHASE_SOURCES)
+def test_after_a_takeover_they_land_on_a_pulse_or_midi_clocks_own_beats(ctx, kind, ms, bpm):
+    """Tap tempo leading, then a source whose beats fall 0.62 of a beat off tap's: the counted
+    beat slides onto them, the picture beat with it, and both run on all the way."""
+    start = 1.0 + 0.62 * 60 / bpm
+    with rig(ctx) as host:
+        every = plays(host, kind, bpm, start)
+        assert say(host, LAG, ms)
+        play(host, 0.5, every)
+        assert_runs_on(play(host, 9.0, every))
+        assert_lands(host, lambda beat: start + beat * 60 / bpm, 32, ms / 1000 * bpm / 60, every)
 
 
 def test_the_shaders_beat_rates_and_modulators_run_ahead(ctx):

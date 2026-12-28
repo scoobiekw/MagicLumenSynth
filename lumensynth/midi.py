@@ -315,6 +315,10 @@ class MidiClockSource(ClockSource):
     def beat(self, now):
         return self.tracker.played_beats(now)
 
+    def phase(self, now):
+        position = self.tracker.position(now)   # the song's beats: beat()'s count runs on past a
+        return None if position is None else position % 1.0     # Start or Song Position
+
 
 def rtpmidi_source():
     return MidiClockSource(RTPMIDI, "network")
