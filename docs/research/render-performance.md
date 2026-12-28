@@ -1209,13 +1209,13 @@ are loose (its frames with no edit went between 6 and 50 ms while the card was t
 
 ### Other costs found on the way
 
-A scan of what else runs beside the drawing, on the show patch at Medium, 1920x1080. **Nothing here is
-built.** Only the first is known to save dropped frames. The rest dropped none there, and would matter, if at
+A scan of what else runs beside the drawing, on the show patch at Medium, 1920x1080. **Only the first is
+built.** It is also the only one known to save dropped frames. The rest dropped none there, and would matter, if at
 all, when the frame is nearly full.
 
 | What | Cost now | Tried | Effect |
 | --- | --- | --- | --- |
-| `gl_pool.LIMIT`: 1 GB of spare pictures, where the patch needs 2.12 GB | over half are freed and made again at every edit | 2.5 GB | an edit 134 → 105 ms, for 1.2 GB more of the card. At High no gain and no memory left, so it has to follow what is free |
+| `gl_pool.LIMIT`: 1 GB of spare pictures, where the patch needs 2.12 GB | over half were freed and made again at every edit | built: a limit that follows the card's free memory (`edit_room.spares`) | on the show patch a Swap 153, 148 → 117, 120 ms and adding a module 137, 140 → 111, 107; on the instrument 130 → 104 and 133 → 105. 1.2 to 1.3 GB less of the card is free between edits. High is as it was |
 | The page's poll, up to ten times a second (`App._state`) | 6 ms with nothing changed, 13 ms beside the frames; 4 % of frames start over 2 ms late, the slowest 1 % go from 8 to 12 ms | short labels and Matrix grids kept until the patch or a route changes | the poll 13.5 → 5.6 ms, but the slowest frames stay as slow; 1.5 to 3.4 % start late |
 | `last_patch.json`, once a second while anything is changed (`patch.write`) | 20 ms: `json` with an indent is Python's slow writer | no indent | 4 ms. No clear effect on the frames here: 0.5 % started late, and none after |
 | A MilkDrop's code, compiled again at every edit (`_setup`) | 4.2 ms a preset, two in the show patch | not tried | at most 8 ms an edit |
