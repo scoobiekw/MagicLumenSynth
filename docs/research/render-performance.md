@@ -1157,6 +1157,74 @@ under the gather's.
 - **Read the source as RGBA16F**, which the host already converts ISF inputs to.
 - **Keep the fast path**: a Lens with every aberration at 0 must cost nothing.
 
+## Addendum, 2026-12-27: a live edit on the instrument (#892, #893)
+
+**The question.** What a Swap and the ordinary edits cost on a patch the size of the show's, and how
+much of that was copying the patch.
+
+**The short answer.** #893 takes about a third off at Quality Medium: a Swap on the show patch went
+from 217 to 145 ms over two frames, adding a module from 192 to 136 ms. **An edit still drops about
+six frames.** What is left is mostly the second graph (docs/research/live-edit-cost.md). At High there
+is no clear gain on an 8 GB card: running out of graphics memory costs about 2 s an edit, before and
+after.
+
+**What changed.** An edit shares the parts of the patch it leaves alone with the patch before, where it
+did the work of three to six copies of the whole patch; `Host.patch()` and `Host._instances` are made once where they
+were made two or three times; only the Groups an edit touched are checked; undo keeps patches, not
+copies; and a Swap's edits are made without `copy.deepcopy`. What an edit gives is the same: 4,012 results
+of the old code and the new, over 31 patches, didn't differ.
+
+**How it was measured.** The Zephyrus (i7-10875H, RTX 2070 Super Max-Q), nothing else running (CPU under
+10 %, `ROGER` idle, the app closed), 1920x1080: `tools/swap_bench.py --patch <patch> --group <group>
+--switches 8` on the old code (8795b5fc) and the new by turns, two rounds. The show patch is a copy of it
+(104 instances, 48 running, 2.12 GB of pictures); the instrument is `patches/performance_instrument.json`
+(103, 55 running, 2.01 GB). "In all" is the call and the frames after it, less what those frames take
+anyway. Medians, ms, one per round:
+
+| Medium | Show patch, old | new | Instrument, old | new |
+| --- | --- | --- | --- | --- |
+| Swap (`side_a`; `fx_loop`) | 213, 220 | 146, 145 | 192, 190 | 130, 133 |
+| Add a module | 191, 193 | 134, 137 | 175, 173 | 128, 128 |
+| Wire it | 207, 210 | 133, 138 | 177, 174 | 125, 125 |
+| Move its box | 27, 28 | 8, 8 | 19, 19 | 7, 7 |
+| Remove it | 191, 193 | 134, 136 | 184, 183 | 124, 125 |
+| A frame with no edit | 5.5, 5.6 | 5.4, 5.6 | 4.3, 4.2 | 4.1, 4.2 |
+
+A Swap on the show patch: the call 35 → 17 ms, the frame that builds the graph 114 → 88, the frame it
+lands on 74 → 49.
+
+One run each of the show patch in the two harder cases:
+
+| | Swap, old | new | Add, old | new |
+| --- | --- | --- | --- | --- |
+| Medium, a controller connected | 243 | 179 | 231 | 174 |
+| the frame its layout is made again in | 594 | 555 | 552 | 619 |
+| High (3.91 GB of pictures, 0.6 GB free) | 2024 | 2144 | 1840 | 1780 |
+
+**With a controller connected the layout is worse than the edit**: about 0.6 s later in one frame, since it is
+made under the Host's lock (`served_touchosc_layout`, 217 ms alone). #893 doesn't touch it. High's numbers
+are loose (its frames with no edit went between 6 and 50 ms while the card was that full).
+
+**Not measured**: 4K, any other graphics card, and an edit with real cameras, NDI, projectors and sound.
+
+### Other costs found on the way
+
+A scan of what else runs beside the drawing, on the show patch at Medium, 1920x1080. **Only the first is
+built.** It is also the only one known to save dropped frames. The rest dropped none there, and would matter, if at
+all, when the frame is nearly full.
+
+| What | Cost now | Tried | Effect |
+| --- | --- | --- | --- |
+| `gl_pool.LIMIT`: 1 GB of spare pictures, where the patch needs 2.12 GB | over half were freed and made again at every edit | built: a limit that follows the card's free memory (`edit_room.spares`) | on the show patch a Swap 153, 148 → 117, 120 ms and adding a module 137, 140 → 111, 107; on the instrument 130 → 104 and 133 → 105. 1.2 to 1.3 GB less of the card is free between edits. High is as it was |
+| The page's poll, up to ten times a second (`App._state`) | 6 ms with nothing changed, 13 ms beside the frames; 4 % of frames start over 2 ms late, the slowest 1 % go from 8 to 12 ms | short labels and Matrix grids kept until the patch or a route changes | the poll 13.5 → 5.6 ms, but the slowest frames stay as slow; 1.5 to 3.4 % start late |
+| `last_patch.json`, once a second while anything is changed (`patch.write`) | 20 ms: `json` with an indent is Python's slow writer | no indent | 4 ms. No clear effect on the frames here: 0.5 % started late, and none after |
+| A MilkDrop's code, compiled again at every edit (`_setup`) | 4.2 ms a preset, two in the show patch | not tried | at most 8 ms an edit |
+| Every value listed for feedback, once a second | 7 ms | (lets frames through already, #683) | under 1 % of frames start late |
+
+Lowercasing names, which the scan began with, is not one of them: a Swap called `lower()` 9,900 times
+for about 4 ms with the profiler on, a frame six times. Numbering a Swap's boxes was the part of it that
+paid, and is in #893. Drawing the warm-up into one pixel saves 1 to 2 ms: not worth it.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.

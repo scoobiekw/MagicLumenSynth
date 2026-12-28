@@ -72,6 +72,7 @@ import re
 from . import controller_flag
 from . import short_labels
 from .manifest import ManifestError
+from .plain_copy import plain_copy
 
 FIELD = "groups"                    # the patch's field
 PREFIX = "group"                    # a new Group's id: group<n> (edits.free_id)
@@ -100,6 +101,17 @@ def find(patch, gid):
     if not isinstance(gid, str):
         return None
     return next((g for g in of(patch) if str(g.get("id", "")).lower() == gid.lower()), None)
+
+
+def own(patch, gid):
+    """find(), as a copy of the patch's own (edits.apply's, whose Groups are the original's until an
+    edit changes one) in the record's place."""
+    g = find(patch, gid)
+    if g is None:
+        return None
+    n = next(n for n, x in enumerate(patch[FIELD]) if x is g)
+    patch[FIELD][n] = g = plain_copy(g)
+    return g
 
 
 def owner(patch, iid):
@@ -204,15 +216,15 @@ def router_problems(patch, members):
     and each Bus router among them fed from outside them."""
     inside, found = set(members), {}
     for inst in patch["instances"]:
-        if inst["id"] not in inside:
+        if inst["id"] not in inside or not (inst.get("module") == "router" or inst.get("module") == "matrix" and inst.get(SALVOS)):
             continue
         across = [w for w in patch["wires"] if (w["to"][0] == inst["id"] and w["from"][0] not in inside)
                   or (w["from"][0] == inst["id"] and w["to"][0] not in inside)]
         shown = inst.get("name") or inst["id"]
-        if inst.get("module") == "matrix" and inst.get(SALVOS) and across:
+        if inst["module"] == "matrix" and across:
             found[inst["id"]] = (f"{shown} has Salvos that route ports wired outside its Group: group it with what "
                                  "it's wired to, or leave it out")
-        elif inst.get("module") == "router" and any(w["to"][0] == inst["id"] for w in across):
+        elif inst["module"] == "router" and any(w["to"][0] == inst["id"] for w in across):
             found[inst["id"]] = (f"{shown} is fed from outside its Group, and a Look loaded onto it would replace "
                                  "boxes outside the Group: group it with its inputs, or leave it out")
     return found
@@ -227,12 +239,26 @@ def _check_routers(patch, members):
 def check(before, after):
     """Raises ManifestError if a batch that turned `before` into `after` (patch dicts) left a
     Group with a router problem (router_problems) that it didn't have before, so a Group never
-    gets into the state grouping refuses (a patch opened with one keeps it until it's fixed)."""
-    had = {(g["id"], i) for g in of(before) for i in router_problems(before, g.get("members", []))}
-    for g in of(after):
+    gets into the state grouping refuses (a patch opened with one keeps it until it's fixed). Only
+    the Groups the batch touched are looked at: the others have what they had."""
+    touched = _touched(before, after)
+    was = {g["id"]: g.get("members", []) for g in of(before)}
+    changed = [g for g in of(after) if g["id"] not in was or was[g["id"]] != g["members"] or not touched.isdisjoint(g["members"])]
+    had = {(g["id"], i) for g in changed for i in router_problems(before, was.get(g["id"], []))}
+    for g in changed:
         for iid, why in router_problems(after, g["members"]).items():
             if (g["id"], iid) not in had:
                 raise ManifestError(why)
+
+
+def _touched(before, after):
+    """The ids of the instances a batch that turned `before` into `after` may have changed: those whose
+    dict isn't the same one (edits.apply shares what its edits leave alone) and those at either end
+    of a wire only one of the two patches has."""
+    was = {i["id"]: i for i in before.get("instances", [])}
+    wires = [{(*w["from"], *w["to"]) for w in p.get("wires", [])} for p in (before, after)]
+    return ({i["id"] for i in after["instances"] if was.get(i["id"]) is not i}
+            | {iid for src, _, dst, _ in wires[0] ^ wires[1] for iid in (src, dst)})
 
 
 def _point(v):
@@ -244,7 +270,7 @@ def _point(v):
 
 
 def make(patch, edit, free_id, find_instance):
-    """Apply a group edit to `patch` (edits.apply's, a copy): adds the Group. free_id(patch,
+    """Apply a group edit to `patch` (edits.apply's): adds the Group. free_id(patch,
     prefix) gives a new id; find_instance(patch, iid) the instance's id as the patch has it
     (raises ManifestError). Returns the Group."""
     wanted = edit.get("ids")
@@ -311,7 +337,7 @@ def _shown(gid):
 
 def _show(group, param, name=None, cid=None, shown=True, page=None, reveal=False, switch=False):
     controls = group.setdefault("controls", [])
-    if any(list(c["param"]) == list(param) for c in controls):
+    if any(c["param"][0] == param[0] and c["param"][1] == param[1] for c in controls):
         raise ManifestError(f"{param[0]}/{param[1]} is already a Control of {group.get('name')}")
     cid = _unique(str(cid or param[1]), [c["id"] for c in controls])
     controls.append({"id": cid, "name": name.strip() if isinstance(name, str) and name.strip() else readable(param[1]),
@@ -328,7 +354,7 @@ def on_controller(control):
 
 def show_on_controller(patch, edit):
     """Apply an on_controller edit (controller_flag.py) that names a Group's Control to `patch`
-    (edits.apply's own copy). Raises ValueError."""
+    (edits.apply's). Raises ValueError."""
     c, shows = _known_control(_known(patch, edit.get("id")), edit.get("control")), controller_flag.asked(edit)
     c.pop(TOUCHOSC, None)
     c.pop(ON_CONTROLLER, None)
@@ -354,7 +380,8 @@ def switches(control):
 
 
 def _known(patch, gid):
-    g = find(patch, gid)
+    """own(). Raises ManifestError for a Group the patch hasn't."""
+    g = own(patch, gid)
     if g is None:
         raise ManifestError(f"no Group {gid!r} in the patch")
     return g
@@ -368,7 +395,7 @@ def _known_control(group, cid):
 
 
 def apply(patch, edit, free_id, find_instance):
-    """Apply one Group edit (OPS) to `patch` (edits.apply's own copy). Raises ManifestError."""
+    """Apply one Group edit (OPS) to `patch` (edits.apply's). Raises ManifestError."""
     op = edit.get("op")
     if op == GROUP:
         make(patch, edit, free_id, find_instance)
@@ -383,7 +410,7 @@ def apply(patch, edit, free_id, find_instance):
         g = owner(patch, iid)
         if g is None:
             raise ManifestError(f"{iid} isn't in a Group")
-        _show(g, [iid, param[1]], edit.get("name"))
+        _show(own(patch, g["id"]), [iid, param[1]], edit.get("name"))
     elif op == HIDE:
         g = _known(patch, edit.get("id"))
         c = _known_control(g, edit.get("control"))
@@ -419,7 +446,7 @@ def prune(patch):
     """Keep the patch's Groups in step with its instances and wires (after every edit batch, and
     when a patch loads): members that went leave, with their ports and Controls; a Group with no
     members goes; a wire crossing a Group's edge has its port (refresh). A patch without Groups
-    is left as it is."""
+    is left as it is. The records it was given aren't changed: `patch` gets its own."""
     if FIELD not in patch:
         return patch
     if not isinstance(patch[FIELD], list):
@@ -435,6 +462,7 @@ def prune(patch):
         if not members:
             continue
         taken.update(members)
+        g = dict(g)                         # what changes below is made anew, not changed inside
         g["members"] = members
         _set_held(g, [s for s in held(g) if s[0] in here and s[0] not in members])
         ports, controls = g.get("ports"), g.get("controls")

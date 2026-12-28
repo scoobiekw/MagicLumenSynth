@@ -48,15 +48,15 @@ def asked(edit):
     return edit["shown"]
 
 
-def apply(patch, edit, find_instance):
-    """Apply a parameter's on_controller edit to `patch` (edits.apply's own copy; a Control's is
-    groups.show_on_controller's). Raises ValueError (edits.py makes it a ManifestError: importing
-    that here would close a loop of imports)."""
+def apply(patch, edit, own_instance):
+    """Apply a parameter's on_controller edit to `patch` (edits.apply's; a Control's is
+    groups.show_on_controller's). own_instance(patch, iid) gives the instance as a dict the edit may
+    change. Raises ValueError (edits.py makes it a ManifestError: importing that here would close a
+    loop of imports)."""
     param, shows = edit.get("param"), asked(edit)
     if not (isinstance(param, (list, tuple)) and len(param) == 2 and all(isinstance(x, str) and x for x in param)):
         raise ValueError(f"a parameter on the controller is [instance, parameter], not {param!r}")
-    iid = find_instance(patch, param[0])
-    inst = next(i for i in patch["instances"] if i["id"] == iid)
+    inst = own_instance(patch, param[0])
     had = inst.get(FIELD) if isinstance(inst.get(FIELD), dict) else {}
     inst[FIELD] = {**{k: v for k, v in had.items() if k.lower() != param[1].lower()}, **({} if shows else {param[1]: False})}
     normalize(inst)

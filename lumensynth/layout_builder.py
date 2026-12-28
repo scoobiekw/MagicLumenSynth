@@ -1296,7 +1296,7 @@ class Builder:
         at and set in one hold of the host's lock (Host.edit). Raises _Changed if it isn't."""
         host = self.host
 
-        def step():
+        def step(patch):
             if host.fields.get(controller_layout.FIELD) != was:
                 raise _Changed
             return [{"op": controller_layout.OP, "section": section}]
@@ -1307,7 +1307,7 @@ class Builder:
         step that is is looked at as it is taken, in one hold of the host's lock (Host.edit):
         looked at when the page asked, an edit of the app's that landed before the frame took this
         one would be the step taken back, a node graph's (#841). Raises ValueError when it isn't."""
-        def step():
+        def step(patch):
             if self.steps()[do] is None:
                 raise ValueError(f"Nothing of the layout to {do}: the patch's last step is the app's to {do}")
             return [{"op": do}]

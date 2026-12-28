@@ -407,6 +407,7 @@ from .params import Values
 from .params import colour_of
 from .params import to_norm
 from .patch import PATCH_FORMAT
+from .plain_copy import plain_copy
 from .presets import Presets
 from .programs import Programs
 from .ptz import ProfileStore
@@ -772,6 +773,7 @@ class Host:
         self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
         self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
         self.memory = edit_room.Memory(self.ctx)    # the graphics card's free memory: whether a live edit fits
+        self._trimming = False                  # whether the pool may have spares over its limit
         self._pictures = 0                      # bytes the running graph's pictures took when it was last read
         self._edit_lock = edit_lock.EditLock()  # on air nothing rebuilds the patch until it is unlocked
         self._cue = False                       # the edit under way may go in though editing is locked (_as_cue)
@@ -826,7 +828,9 @@ class Host:
                                             # {id(instance): (instance, {crosspoint: value})}
         self._salvo_loaded = {}             # a Matrix's Salvo loaded last: {id(instance): (instance, name)}
         self._filter_set_loaded = {}        # and its Filter set loaded last, the same way
-        self._pending_edits = []            # (edits, label) (apply_edits) from other threads, for the next frame
+        self._pending_edits = []            # (edits, label, what they were checked with, _staged_graph's, or None)
+                                            # (apply_edits) from other threads, for the next frame
+        self._edits_applied = 0             # live edits applied: what an edit was checked with is the patch still
         self._staged = None                 # (edits, the graph then, its Graph or None) for the first of them that
                                             # compiles: built and warmed up as a frame ended (_stage_pending)
         self._ready = None                  # that Graph while its edits apply (_swap_in takes it)
@@ -1018,22 +1022,27 @@ class Host:
                                        "kept_by": sorted(i.id for i in g.instances.values() if i.manifest.history)
                                        if g is not None else []}}
 
-    def _instances(self, patch):
-        """The patch's instances, wired, as {id: Instance}, with no GL work yet. Raises
+    def _instances(self, patch, running=None):
+        """The patch's instances, wired, as {id: Instance}, with no GL work yet: nothing in them is
+        the patch's own. `running` ({id: Instance}): one of those takes the values it has there, as a
+        live edit's do as it lands (_carry_values), rather than new ones nothing would play. Raises
         ManifestError for an unknown module or a bad wire."""
-        instances = {}
+        instances, taken = {}, set()
         wired_in, wired_out = _wired(patch)
         for raw in patch.get("instances", []):
             iid = raw.get("id")
-            if not iid or str(iid).lower() in {i.lower() for i in instances}:
+            if not iid or str(iid).lower() in taken:
                 raise ManifestError(f"every instance needs its own id, ignoring case (got {iid!r})")
+            taken.add(str(iid).lower())
             m = self._grown(raw, wired_in, wired_out)
             seed = _seed(raw.get("seed"), iid)
-            instances[iid] = Instance(iid, m, Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"),
-                                                     _per_beat(raw), raw.get("mods"), seed,
-                                                     ranges=raw.get("range") if isinstance(raw.get("range"), dict) else None),
+            was = running.get(iid) if running else None
+            values = was.values if was is not None and _placeholder(was.manifest) == _placeholder(m) else \
+                Values(m, raw.get("params"), raw.get("glide"), raw.get("depth"), _per_beat(raw), raw.get("mods"), seed,
+                       ranges=raw.get("range") if isinstance(raw.get("range"), dict) else None)
+            instances[iid] = Instance(iid, m, values,
                                       name=str(raw.get("name", iid)), seed=seed,
-                                      extra={k: v for k, v in raw.items() if k not in INSTANCE_FIELDS},
+                                      extra={k: plain_copy(v) for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None or m.missing else {},
                                       error=m.missing)     # a stand-in: bypassed, saying what is missing
             if m.id == mapping_module.MODULE and mapping_module.FIELD in raw:
@@ -1046,7 +1055,7 @@ class Host:
             if m is None or inp not in {p.id for p in m.inputs} | {p.id for p in m.parameters if p.field}:
                 raise ManifestError(f"wire to unknown input {dst}/{inp}")
             instances[dst].wires[inp] = (src, out)
-            instances[dst].wire_extra[inp] = {k: v for k, v in wire.items() if k not in ("from", "to")}
+            instances[dst].wire_extra[inp] = {k: plain_copy(v) for k, v in wire.items() if k not in ("from", "to")}
         return instances
 
     def _grown(self, raw, wired_in, wired_out):
@@ -1140,6 +1149,8 @@ class Host:
             self.add_plugin_hints(patch.get("ffgl"))
             instances = self._instances(patch)
             settings = self._patch_settings(patch, instances)   # before renew: nothing after warm-up can fail (#208)
+            self.pool.make_room()       # its pictures may be of another size or type, and need the room
+            self.memory.look_again()
             graph = self._new_graph(size, instances)
         except BaseException:
             self.unreadable, self.unread_text = carried
@@ -1216,51 +1227,69 @@ class Host:
 
     def patch(self):
         """The running patch as it stands now (parameter values as set, names, seeds, wires),
-        with every field it was loaded with that the host doesn't read kept as it was."""
+        with every field it was loaded with that the host doesn't read kept as it was. The caller's
+        own: nothing in it is the Host's."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
-            instances, wires = [], []
-            for inst in self.graph.instances.values():
-                v = inst.values
-                kept = inst.kept
-                mods = {**kept.get("mods", {}), **v.mod_settings()}
-                ranges = {**copy.deepcopy(kept.get("range", {})), **v.range_settings()}
-                instances.append({
-                    **copy.deepcopy(inst.extra), "id": inst.id, "module": inst.manifest.id,
-                    **({"version": inst.manifest.version} if inst.manifest.version else {}),    # (a stand-in's
-                    "name": inst.name, "seed": inst.seed,                                       # may have none)
-                    "params": {**copy.deepcopy(kept.get("params", {})),
-                               **{p.id: v.targets[p.id] for p in inst.manifest.parameters
-                                  if p.type != "trigger" and (not p.follows or p.id in v.overrides)}},
-                    "glide": {**kept.get("glide", {}), **v.glide_override},
-                    "depth": {**kept.get("depth", {}), **v.depths}, **({"range": ranges} if ranges else {}),
-                    "per_beat": sorted({*kept.get("per_beat", ()), *v.per_beat}), **({"mods": mods} if mods else {})})
-                for port, (src, out) in inst.wires.items():
-                    wires.append({**copy.deepcopy(inst.wire_extra.get(port, {})),
-                                  "from": [src, out], "to": [inst.id, port]})
             shaders, plugins = {}, {}
             for inst in self.graph.instances.values():
                 m = inst.manifest
                 if m.shader is not None:
                     shaders.setdefault(m.id, {})[m.version] = shader_sources.embedded(m)
                 elif m.missing and m.version in self.unread_text.get(m.id, {}):    # as it came (#430)
-                    shaders.setdefault(m.id, {})[m.version] = copy.deepcopy(self.unread_text[m.id][m.version])
+                    shaders.setdefault(m.id, {})[m.version] = plain_copy(self.unread_text[m.id][m.version])
                 if isinstance(m.plugin, ffgl_sources.Plugin):
                     plugins[m.id] = ffgl_sources.hint(m)
                 elif m.plugin is not None:              # a placeholder keeps the hint it was given
-                    plugins[m.id] = copy.deepcopy(m.plugin.hint)
-            return {"format": PATCH_FORMAT, **copy.deepcopy(self.fields), "canvas": list(self.size),
+                    plugins[m.id] = plain_copy(m.plugin.hint)
+            return {"format": PATCH_FORMAT, **plain_copy(self.fields), "canvas": list(self.size),
                     "stage_white": self.stage_white,
                     **saved_colours_module.written(self.saved_colours),
                     "clock": self.clock.settings(),
                     **({"transport": show} if (show := self.transport.settings()) else {}),
-                    "instances": instances, "wires": wires,
+                    "instances": [self._patch_instance(inst) for inst in self.graph.instances.values()],
+                    "wires": self._patch_wires(),
                     **({"measures_out": list(self.measures_out)} if self.measures_out else {}),
-                    **({"measure_triggers": [copy.deepcopy(m) for m, _ in self.measure_triggers]}
+                    **({"measure_triggers": [plain_copy(m) for m, _ in self.measure_triggers]}
                        if self.measure_triggers else {}),
                     **({"shaders": shaders} if shaders else {}),
                     **({"ffgl": plugins} if plugins else {})}
+
+    @staticmethod
+    def _patch_instance(inst):
+        """A running instance as patch() gives it."""
+        v, kept = inst.values, inst.kept
+        mods = {**plain_copy(kept.get("mods", {})), **v.mod_settings()}
+        ranges = {**plain_copy(kept.get("range", {})), **v.range_settings()}
+        return {**plain_copy(inst.extra), "id": inst.id, "module": inst.manifest.id,
+                **({"version": inst.manifest.version} if inst.manifest.version else {}),    # (a stand-in's
+                "name": inst.name, "seed": inst.seed,                                       # may have none)
+                "params": {**plain_copy(kept.get("params", {})),
+                           **{p.id: v.targets[p.id] for p in inst.manifest.parameters
+                              if p.type != "trigger" and (not p.follows or p.id in v.overrides)}},
+                "glide": {**kept.get("glide", {}), **v.glide_override},
+                "depth": {**kept.get("depth", {}), **v.depths}, **({"range": ranges} if ranges else {}),
+                "per_beat": sorted({*kept.get("per_beat", ()), *v.per_beat}), **({"mods": mods} if mods else {})}
+
+    def _patch_wires(self):
+        """The running patch's wires as patch() gives them."""
+        return [{**plain_copy(inst.wire_extra.get(port, {})), "from": [src, out], "to": [inst.id, port]}
+                for inst in self.graph.instances.values() for port, (src, out) in inst.wires.items()]
+
+    def _patch_after(self, before, edited, was):
+        """What of patch() a history step keeps (graph_history.py), just after a live edit turned the
+        patch `before` into `edited` (host locked; `was`: {id: its module as it ran before}). An
+        instance the edit left alone is as `before` has it, so it isn't read again."""
+        kept = {i["id"]: i for i in before["instances"]}
+        kept = {i["id"]: i for i in edited["instances"] if kept.get(i["id"]) is i}
+        names = {i["id"]: i["name"] for i in before["instances"]}
+        if any(names.get(i["id"], i.get("name")) != i.get("name") for i in edited["instances"]):
+            kept = {}                           # a modulator's source is called after its instance (_rename_sources)
+        return {**{f: plain_copy(self.fields[f]) for f in graph_history.FIELDS if f in self.fields},
+                "instances": [kept[i] if i in kept and was[i] == inst.manifest else self._patch_instance(inst)
+                              for i, inst in self.graph.instances.items()],
+                "wires": self._patch_wires()}
 
     def add_shaders(self, shaders):
         """Register the shaders a patch carries ({module id: {version: embedded}}: shader_sources),
@@ -1572,7 +1601,7 @@ class Host:
                 return
             version = self.registry.get(module_id).version
             before = self.patch()
-            edited = copy.deepcopy(before)
+            edited = plain_copy(before)
             moved = [raw for raw in edited["instances"] if raw.get("module") == module_id and raw.get("version") != version]
             if not moved:
                 return
@@ -1677,8 +1706,13 @@ class Host:
                     log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
-            if self._staged is None and self.memory.look():     # (an edit half built holds memory it gives back)
-                self._pictures = sum(texture_bytes(*shape) for shape in self.graph.shapes())
+            if self._staged is None:                    # (an edit half built holds memory it gives back)
+                if self.memory.look():
+                    shapes = self.graph.shapes()
+                    self._pictures = sum(texture_bytes(*shape) for shape in shapes)
+                    self.pool.keep(edit_room.spares(self._pictures, self.pool.spare_bytes, self.memory.free), shapes)
+                    self._trimming = True
+                self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
             self._edit_lock.step(self.shown_outputs, time.monotonic())
             self._land_triggers()
             self._apply_pending_edits()
@@ -1792,11 +1826,12 @@ class Host:
             return fn()
 
     def edit(self, build, label=None):
-        """apply_edits(build(), label), the edits built and applied in one hold of the lock, so
-        they fit the patch they were built from. Returns build()'s edits."""
+        """apply_edits(build(patch), label), the edits built from the running patch (patch(), not to be
+        changed) and applied in one hold of the lock, so they fit it. Returns build()'s edits."""
         with self.lock:
-            edits = build()
-            self.apply_edits(edits, label=label)
+            patch = self.patch()
+            edits = build(patch)
+            self.apply_edits(edits, label=label, before=patch)
             return edits
 
     def control_readings(self, addresses):
@@ -3993,7 +4028,7 @@ class Host:
     def _projector_closed(self, instance_id):
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
         next frame, as the View menu's Close does."""
-        self._pending_edits.append(([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}], None))
+        self._pending_edits.append(([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}], None, None))
 
     def identify_screens(self):
         """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
@@ -4050,7 +4085,7 @@ class Host:
                 raise RuntimeError("no patch loaded")
             patch = self.patch()
             batch = swap_module.swap_edits(patch, gid, doc, self._library_name(name))
-            self.apply_edits(batch, label=swap_module.label(patch, gid, self._library_name(name)))
+            self.apply_edits(batch, label=swap_module.label(patch, gid, self._library_name(name)), before=patch)
 
     def save_look(self, router_id, input_, name):
         """Save chain to library (the deprecated /look/save): the chain upstream of a Router input
@@ -4077,7 +4112,7 @@ class Host:
                 raise ManifestError(f"the chain on {target[0]}/{target[1]} holds part of {inside.get('name')}, and "
                                     "Groups don't nest yet: save that Group, or group the chain by hand")
             gid = edits_module.free_id(patch, groups_module.PREFIX)
-            self.apply_edits([{"op": groups_module.GROUP, "ids": ids, "id": gid, "name": name.strip()}])
+            self.apply_edits([{"op": groups_module.GROUP, "ids": ids, "id": gid, "name": name.strip()}], before=patch)
             try:
                 return node_graph.save_group(self, gid, name, replace=True)
             except Exception:
@@ -4102,7 +4137,7 @@ class Host:
             else:
                 router = next(i for i in patch["instances"] if i["id"] == target[0])
                 label = f"Add {kept} on {router.get('name') or router['id']} {target[1]}"
-            self.apply_edits(swap_module.look_edits(patch, doc, target, kept), label=label)
+            self.apply_edits(swap_module.look_edits(patch, doc, target, kept), label=label, before=patch)
 
     def rename_instance(self, old, new):
         """Give an instance a new id; its control addresses follow. Ids are lowercase letters,
@@ -4128,6 +4163,7 @@ class Host:
             if new != inst.id:                              # Viewers following it follow it (#401)
                 follow_rename(self.graph.instances, inst.id, new)
             self.graph.rename(inst.id, new)
+            self._edits_applied += 1
             if new != inst.id:              # the history's steps name the old id
                 self._graph_history.clear()
         self._changed()
@@ -4144,7 +4180,7 @@ class Host:
         return inst.seed
 
     # ------------------------------------------------------------ live edits (edits.py)
-    def apply_edits(self, edits, label=None):
+    def apply_edits(self, edits, label=None, before=None):
         """Apply live edits (edits.py) to the running patch as one change: the edited patch is
         checked as load_patch checks one, compiled and run once off air, then swapped in on a
         frame boundary; instances it keeps keep their values, glides and rate positions, and
@@ -4158,11 +4194,14 @@ class Host:
         A batch that changes the graph's structure or layout is one step of the node graph's
         history (graph_history.py), named `label` (else graph_history.label says what it did);
         [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
-        (undo, redo); a reset's step (reset) sets its values back, or again, compiling nothing."""
+        (undo, redo); a reset's step (reset) sets its values back, or again, compiling nothing.
+        `before`: the running patch, from a caller that has just read it (patch()) in this same hold of
+        the lock; nothing may change it after (the history keeps it)."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
-            before = self.patch()
+            if before is None:
+                before = self.patch()
             back = self._history_op(edits)
             wanted = self._graph_history.values(back) if back is not None else None
             if wanted is not None:                  # a reset's step: its values put back as they were
@@ -4213,10 +4252,10 @@ class Host:
             self._map_marks.clear()
             self._map_marks.update(marks)
             raise
-        in_place = bool(edits) and all(isinstance(e, dict) and e.get("op") in edits_module.IN_PLACE for e in edits)
-        if not self._apply_edited(before, edited, edits, label, in_place):
+        was = {iid: inst.manifest for iid, inst in self.graph.instances.items()}
+        if not self._apply_edited(before, edited, edits, label, self._in_place(edits)):
             return False
-        after = self.patch()
+        after = self._patch_after(before, edited, was)
         self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
         return True
 
@@ -4269,9 +4308,10 @@ class Host:
         marks = [e for e in edits if isinstance(e, dict) and e.get("op") in ops and "param" in e]
         marking = {str(e["param"][0]).lower() for e in marks}
         wired_in, wired_out = _wired(edited)
-        for raw in edited["instances"]:
+        for n, raw in enumerate(edited["instances"]):
             if raw["id"].lower() not in marking:
                 continue
+            raw = edited["instances"][n] = dict(raw)        # (edits.apply's result shares its instances)
             m = self._grown(raw, wired_in, wired_out)       # as edited: its rows grown, its items held
             for e in marks:
                 if str(e["param"][0]).lower() == raw["id"].lower() and m.parameter(e["param"][1]) is None:
@@ -4344,7 +4384,11 @@ class Host:
         compiled and swapped in. False if it waits for the next frame (_swap_in)."""
         self._rename_sources(before, edited)
         if in_place and not self._regrows(before, edited):
+            same = {id(raw) for raw in before["instances"]}
             for raw in edited["instances"]:         # boxes moved or named in the node graph:
+                if id(raw) in same:                 # (the edits left this one alone)
+                    continue
+                raw = plain_copy(raw)               # what is set below is the instance's own
                 inst = self.graph.instances[raw["id"]]     # in place, nothing compiles (any thread)
                 inst.name = str(raw.get("name", raw["id"]))
                 if short_labels.own(raw):               # its own short label (#581)
@@ -4388,14 +4432,15 @@ class Host:
             return False
         self.fields.pop(groups_module.FIELD, None)      # the Groups as edited (a view: nothing compiles)
         if groups_module.of(edited):
-            self.fields[groups_module.FIELD] = copy.deepcopy(groups_module.of(edited))
+            self.fields[groups_module.FIELD] = plain_copy(groups_module.of(edited))
         self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
         if perform_module.of(edited):
-            self.fields[perform_module.FIELD] = copy.deepcopy(perform_module.of(edited))
+            self.fields[perform_module.FIELD] = plain_copy(perform_module.of(edited))
         self.fields.pop(controller_layout.FIELD, None)  # the Layout document as edited (the builder's, #688)
         if controller_layout.of(edited):
-            self.fields[controller_layout.FIELD] = copy.deepcopy(controller_layout.of(edited))
+            self.fields[controller_layout.FIELD] = plain_copy(controller_layout.of(edited))
         self._forget_surfaces(before, edited)
+        self._edits_applied += 1
         return True
 
     def _regrow_mappings(self, edited):
@@ -4705,20 +4750,25 @@ class Host:
                 raise ManifestError(f"an instance id is lowercase letters, digits and _, not {raw['id']!r}")
             if raw["id"] not in had and raw["id"] in HOST_IDS:
                 raise ManifestError(f"{raw['id']!r} is the host's own (its addresses), not an instance id")
-        instances = self._instances(edited)
-        for iid, inst in instances.items():         # a stand-in only keeps the place of one the patch
-            if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
-                raise ManifestError(inst.manifest.missing)
-        if edits and self._ready is None:           # (one built ahead has its memory; [] is the host's own rebuild)
-            if not self._cue:
-                self.check_unlocked()
-            why = self.edit_refused(len(instances))
-            if why:
-                raise ManifestError(why)
-        if threading.get_ident() != self._gl_thread or self._in_jobs:     # OSC's: at_next_frame
-            self._pending_edits.append((list(edits), label))
-            return False
+        waits = threading.get_ident() != self._gl_thread or self._in_jobs     # OSC's: at_next_frame
         old = self.graph
+        try:
+            instances = self._instances(edited, None if waits else old.instances)
+            for iid, inst in instances.items():     # a stand-in only keeps the place of one the patch
+                if iid not in had and iid not in self._standins and inst.manifest.missing:     # opened with (#430)
+                    raise ManifestError(inst.manifest.missing)
+            if edits and self._ready is None:       # (one built ahead has its memory; [] is the host's own rebuild)
+                if not self._cue:
+                    self.check_unlocked()
+                why = self.edit_refused(len(instances))
+                if why:
+                    raise ManifestError(why)
+        except Exception:
+            self._play_on(old)
+            raise
+        if waits:       # what was checked is what its graph is built of, if the patch is still the same then
+            self._pending_edits.append((list(edits), label, (old, self._edits_applied, instances)))
+            return False
         self._carry_values(instances)
         graph, self._ready = self._ready, None
         if graph is not None and not graph.adopt(instances):    # staged for a patch that has changed since
@@ -4731,8 +4781,7 @@ class Host:
                 graph.warm_up(self.time, old=old)           # off air: compiles and runs once
             graph.take_over(old)
         except Exception:
-            for inst in old.instances.values():             # they play on, their values their own again
-                inst.play(inst.values)
+            self._play_on(old)
             if staged:
                 self._release_staged(graph)
             else:
@@ -4756,6 +4805,13 @@ class Host:
         self.programs.age()         # what only `old` drew with is spare for a few edits, then released
         self.pool.age()             # and so are the textures the new graph didn't take
         return True
+
+    @staticmethod
+    def _play_on(graph):
+        """An edit of `graph` failed after its instances' values were given to the edited ones: they
+        play on, their values their own again."""
+        for inst in graph.instances.values():
+            inst.play(inst.values)
 
     def _library_changed(self):
         if self._precompiled:               # (precompiled at launch: keep it so)
@@ -4873,10 +4929,11 @@ class Host:
         """Add an instance (a patch's instance dict; without an id it gets one) to the running
         patch; returns its id. See apply_edits."""
         with self.lock:
-            instance = dict(instance)
+            instance, before = dict(instance), None
             if "id" not in instance and self.graph is not None:
-                instance["id"] = edits_module.free_id(self.patch(), instance.get("module"))
-            self.apply_edits([{"op": edits_module.ADD, "instance": instance}])
+                before = self.patch()
+                instance["id"] = edits_module.free_id(before, instance.get("module"))
+            self.apply_edits([{"op": edits_module.ADD, "instance": instance}], before=before)
             return instance.get("id")
 
     def remove_instance(self, instance_id):
@@ -4899,7 +4956,7 @@ class Host:
         Swap's work is split between two frames instead of falling on one."""
         staged, self._staged = self._staged, None
         while self._pending_edits:
-            edits, label = self._pending_edits[0]
+            edits, label, _ = self._pending_edits[0]
             mine = staged is not None and staged[0] is edits
             if not mine and not self._in_place(edits):
                 break                                       # built as this frame ends
@@ -4953,27 +5010,31 @@ class Host:
         compiles nothing, is staged with no graph: it applies, or fails, as it lands."""
         if not self._pending_edits or self._staged is not None:
             return
-        edits = self._pending_edits[0][0]
+        edits, _, checked = self._pending_edits[0]
         graph = None
         try:
-            graph = self._staged_graph(edits)
+            graph = self._staged_graph(edits, checked)
         except Exception as e:                              # it fails again as it lands, and says why there
             log.debug("couldn't build live edit %s ahead: %s", edits, e)
         self._staged = (edits, self.graph, graph)
 
-    def _staged_graph(self, edits):
-        """The Graph `edits` would swap in, warmed up, or None where it swaps nothing in."""
-        before = self.patch()
+    def _staged_graph(self, edits, checked=None):
+        """The Graph `edits` would swap in, warmed up, or None where it swaps nothing in. `checked`:
+        (the graph running, how many edits had applied, the edited patch's instances) as the edits were
+        checked: with neither changed since, their graph is built of those (#893)."""
         back = self._history_op(edits)
-        if back is not None:
+        if checked is not None and checked[0] is self.graph and checked[1] == self._edits_applied:
+            instances = checked[2]
+        elif back is not None:
             if self._graph_history.values(back) is not None or self._graph_history.states(back) is not None:
                 return None                                 # a reset's, copy's or swap's step: values only
+            before = self.patch()
             edited, _ = self._graph_history.target(before, back)
             if self._same_graph(before, edited):
                 return None
+            instances = self._instances(edited)
         else:
-            edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
-        instances = self._instances(edited)
+            instances = self._instances(edits_module.apply(self.patch(), edits, self._main_ports, self._base_name))
         for inst in instances.values():     # values of their own, as the patch has them: the running
             inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
         claims = {iid: (r, r.owner) for iid, r in self.ffgl.running.items()}

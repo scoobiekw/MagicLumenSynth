@@ -77,7 +77,6 @@ step of the node graph's Undo (graph_history.py): the Host takes [{"op": "undo"}
 [{"op": "redo"}] too, each a batch of its own; Mapping ops are left out of it (a Mapping keeps its
 own undo).
 """
-import copy
 import re
 
 from . import combine
@@ -92,6 +91,7 @@ from . import performance_marks
 from . import short_labels
 from .manifest import ManifestError
 from .messages import PREFIX
+from .plain_copy import plain_copy
 
 ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = (
     "add_instance", "insert_instance", "remove_instance", "add_wire", "remove_wire", "place", "rename",
@@ -111,19 +111,35 @@ RENAME_INSTANCE = PREFIX + "/instance/rename"   # <id> <new id> (renames in plac
 ADDRESSES = (ADD_INSTANCE, REMOVE_INSTANCE, ADD_WIRE, REMOVE_WIRE, RENAME_INSTANCE)
 
 
-def _find(patch, iid):
-    """The id of the patch's instance `iid`, ignoring case. Raises ManifestError."""
+def _place_of(patch, iid):
+    """Where in the patch's list its instance `iid` is, ignoring case. Raises ManifestError."""
     if isinstance(iid, str):
-        for inst in patch["instances"]:
-            if str(inst.get("id", "")).lower() == iid.lower():
-                return inst["id"]
+        for n, inst in enumerate(patch["instances"]):   # as written, which nearly every edit has: a Swap asks
+            if inst.get("id") == iid:                   # a hundred times, so not lowercasing every id each time
+                return n
+        low = iid.lower()
+        for n, inst in enumerate(patch["instances"]):
+            if str(inst.get("id", "")).lower() == low:
+                return n
     raise ManifestError(f"no instance {iid!r} in the patch")
 
 
 def instance(patch, iid):
     """The patch's instance dict with id `iid`, ignoring case. Raises ManifestError."""
-    found = _find(patch, iid)
-    return next(i for i in patch["instances"] if i["id"] == found)
+    return patch["instances"][_place_of(patch, iid)]
+
+
+def _find(patch, iid):
+    """The id of the patch's instance `iid`, ignoring case. Raises ManifestError."""
+    return instance(patch, iid)["id"]
+
+
+def _own(patch, iid):
+    """instance(), as a dict of apply's own in place of the one shared with the patch it was given: its
+    fields may be set and taken away, but not changed inside."""
+    n = _place_of(patch, iid)
+    inst = patch["instances"][n] = dict(patch["instances"][n])
+    return inst
 
 
 def _port(value, what):
@@ -153,10 +169,14 @@ def readable(iid):
 def renumber(instances, taken):
     """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
     the instances `taken` and of those numbered before them."""
-    taken, names = list(taken), {}
+    low, names, last = {str(i.get("id", "")).lower() for i in taken}, {}, {}
     for inst in instances:
-        names[inst.get("id")] = free_id({"instances": taken}, str(inst.get("module")))
-        taken.append({"id": names[inst.get("id")]})
+        module = str(inst.get("module"))
+        n = last.get(module, 0) + 1             # (ids are only added, so none before it came free)
+        while f"{module}{n}".lower() in low:
+            n += 1
+        last[module], names[inst.get("id")] = n, f"{module}{n}"
+        low.add(f"{module}{n}".lower())
     return names
 
 
@@ -168,16 +188,18 @@ def _position(value):
 
 
 def _add(patch, inst, base_name=None):
-    inst = copy.deepcopy(inst)
+    inst = plain_copy(inst)
     if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
         raise ManifestError(f"{ADD} needs an instance with a module")
-    inst.setdefault("id", free_id(patch, inst["module"]))
+    if "id" not in inst:
+        inst["id"] = free_id(patch, inst["module"])
     if "name" not in inst:                      # its module's own name, numbered as its id, else from its id
         base = base_name(inst) if base_name else None
         iid, module = str(inst["id"]), inst["module"]
         number = iid[len(module):] if iid.lower().startswith(module.lower()) else re.match(r"^.*?(\d*)$", iid).group(1)
         inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
-    if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
+    low = str(inst["id"]).lower()
+    if any(str(i.get("id", "")).lower() == low for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
     if groups.find(patch, str(inst["id"])) is not None:
         raise ManifestError(f"there is already a Group {inst['id']!r}")
@@ -192,15 +214,19 @@ def _add(patch, inst, base_name=None):
 
 
 def apply(patch, edits, main_ports=None, base_name=None):
-    """`patch` (a dict, as Host.patch() gives) with `edits` applied in order, as a new dict.
+    """`patch` (a dict, as Host.patch() gives) with `edits` applied in order, as a new dict. `patch`
+    is left as it was, and what the edits don't touch is shared with it, not copied (#893), so what
+    either holds isn't to be changed after: only its lists of instances and wires are its own.
     Raises ManifestError for an edit that can't apply to it; the Host checks modules and ports.
     main_ports(instance dict) gives its module's (main input, main output) port ids, None where
     it has none: insert_instance needs it. base_name(instance dict): what a box added without a name
     is called before its number (a pasted shader's: the name it was pasted with), or None: from its id."""
     original = patch
-    patch = copy.deepcopy(patch)
-    patch.setdefault("instances", [])
-    patch.setdefault("wires", [])
+    patch = dict(patch)
+    patch["instances"] = list(patch.get("instances", []))
+    patch["wires"] = list(patch.get("wires", []))
+    if isinstance(patch.get(groups.FIELD), list):
+        patch[groups.FIELD] = list(patch[groups.FIELD])
     if not isinstance(edits, (list, tuple)):
         raise ManifestError("edits are a list")
     for edit in edits:
@@ -224,13 +250,13 @@ def apply(patch, edits, main_ports=None, base_name=None):
             patch["wires"] += [{"from": list(wire["from"]), "to": [inst["id"], main_in]},
                                {"from": [inst["id"], main_out], "to": [dst, inp]}]
         elif op == short_labels.OP:
-            record = groups.find(patch, edit.get("id")) or instance(patch, edit.get("id"))
+            record = groups.own(patch, edit.get("id")) or _own(patch, edit.get("id"))
             try:
                 short_labels.apply(record, edit)
             except ValueError as e:                 # not text, or too long
                 raise ManifestError(f"{record['id']}: {e}") from None
         elif op in (PLACE, NAME) and groups.find(patch, edit.get("id")) is not None:
-            _group_box(groups.find(patch, edit.get("id")), op, edit)
+            _group_box(groups.own(patch, edit.get("id")), op, edit)
         elif op in groups.OPS:
             groups.apply(patch, edit, free_id, _find)
         elif op in perform.OPS:
@@ -241,26 +267,25 @@ def apply(patch, edits, main_ports=None, base_name=None):
             except controller_layout.LayoutDocumentError as e:
                 raise ManifestError(str(e)) from None
         elif op in performance_marks.OPS:
-            performance_marks.apply(patch, edit, _find)
+            performance_marks.apply(patch, edit, _own)
         elif op in controller_flag.OPS:
             try:
                 if "control" in edit:
                     groups.show_on_controller(patch, edit)
                 else:
-                    controller_flag.apply(patch, edit, _find)
+                    controller_flag.apply(patch, edit, _own)
             except ValueError as e:
                 raise ManifestError(str(e)) from None
         elif op == MARK:
             _mark(patch, edit)
         elif op == PLACE:
-            iid = _find(patch, edit.get("id"))
-            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            inst = _own(patch, edit.get("id"))
             if edit.get("position") is None:            # no position: the layout places it
                 inst.pop("position", None)
             else:
                 inst["position"] = _position(edit.get("position"))
         elif op in mapping.COLOUR_OPS:
-            inst = instance(patch, edit.get("id"))
+            inst = _own(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
                 raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a color")
             try:
@@ -268,7 +293,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
             except mapping.MappingError as e:
                 raise ManifestError(f"{inst['id']}: {e}") from None
         elif op == mapping.LOCK_OP:
-            inst = instance(patch, edit.get("id"))
+            inst = _own(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
                 raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a lock")
             if not isinstance(edit.get("locked"), bool):
@@ -282,8 +307,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
             name = edit.get("name")
             if not isinstance(name, str):
                 raise ManifestError(f"a name is text, not {name!r}")
-            inst = next(i for i in patch["instances"] if i["id"] == iid)
-            inst["name"] = name.strip() or iid
+            _own(patch, iid)["name"] = name.strip() or iid
         elif op == REMOVE:
             iid = _find(patch, edit.get("id"))
             patch["instances"] = [i for i in patch["instances"] if i["id"] != iid]
@@ -301,14 +325,14 @@ def apply(patch, edits, main_ports=None, base_name=None):
             if not isinstance(port, str) or not isinstance(hide, bool):
                 raise ManifestError(f"a view edit names a port and hidden true/false, not {edit!r}")
             if hide:
-                inst = next(i for i in patch["instances"] if i["id"] == iid)
+                inst = _own(patch, iid)
                 inst[HIDDEN] = sorted({*inst.get(HIDDEN, []), port})
             else:
                 _show(patch, iid, port)
         elif op == LABEL:
-            _label(instance(patch, edit.get("id")), edit)
+            _label(_own(patch, edit.get("id")), edit)
         elif op == mapping.MAP_SCREEN and instance(patch, edit.get("id")).get("module") == combine.MODULE:
-            inst = instance(patch, edit.get("id"))      # a Combine's projector window: as a Mapping's
+            inst = _own(patch, edit.get("id"))          # a Combine's projector window: as a Mapping's
             try:
                 screen = edit.get("screen")
                 inst[combine.FIELD] = combine.with_screen(
@@ -316,7 +340,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
             except (mapping.MappingError, combine.CombineError) as e:
                 raise ManifestError(f"{inst['id']}: {e}") from None
         elif op in combine.OPS:
-            inst = instance(patch, edit.get("id"))
+            inst = _own(patch, edit.get("id"))
             if inst.get("module") != combine.MODULE:
                 raise ManifestError(f"{inst['id']} isn't a Combine")
             try:
@@ -324,7 +348,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
             except combine.CombineError as e:
                 raise ManifestError(f"{inst['id']}: {e}") from None
         elif op in mapping.OPS:
-            inst = instance(patch, edit.get("id"))
+            inst = _own(patch, edit.get("id"))
             iid = inst["id"]
             if inst.get("module") != mapping.MODULE:
                 raise ManifestError(f"{iid} isn't a Mapping")
@@ -338,7 +362,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
                 order = compositor.check_order(edit.get("order"))
             except ValueError as e:
                 raise ManifestError(str(e)) from None
-            inst = next(i for i in patch["instances"] if i["id"] == iid)
+            inst = _own(patch, iid)
             if inst.get("module") != compositor.SERVICE:
                 raise ManifestError(f"{iid} isn't a Compositor: only a Compositor has an order")
             if order:
@@ -364,7 +388,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
 
 def _mark(patch, edit):
     """mark_library: the Group's "library" ({"name", "revision"}: where it came from)."""
-    g = groups.find(patch, edit.get("id"))
+    g = groups.own(patch, edit.get("id"))
     lib = edit.get("library")
     if g is None:
         raise ManifestError(f"no Group {edit.get('id')!r} in the patch")
@@ -411,9 +435,9 @@ def _group_box(group, op, edit):
 def _unorder(patch, iid, port):
     """Take `port` out of instance iid's order (a Compositor's; the key goes when none are left),
     so a layer wired again lands on top rather than where it was."""
-    inst = next(i for i in patch["instances"] if i["id"] == iid)
-    order = inst.get(compositor.ORDER)
+    order = instance(patch, iid).get(compositor.ORDER)
     if isinstance(order, list) and port in order:
+        inst = _own(patch, iid)
         inst[compositor.ORDER] = [p for p in order if p != port]
         if not inst[compositor.ORDER]:
             del inst[compositor.ORDER]
@@ -421,8 +445,8 @@ def _unorder(patch, iid, port):
 
 def _show(patch, iid, port):
     """Take `port` off instance iid's hidden ports (the key goes when none are left)."""
-    inst = next(i for i in patch["instances"] if i["id"] == iid)
-    if port in inst.get(HIDDEN, []):
+    if port in instance(patch, iid).get(HIDDEN, []):
+        inst = _own(patch, iid)
         inst[HIDDEN] = [p for p in inst[HIDDEN] if p != port]
         if not inst[HIDDEN]:
             del inst[HIDDEN]

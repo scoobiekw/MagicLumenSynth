@@ -17,6 +17,7 @@ drawing to 4 GB, 10.2 GB asked for, 1 GB "free", and the same edit held it 2.3 t
     memory.free             # bytes of room on the card, or None where the driver doesn't tell
     needed(pictures, spare, grows)
     refusal(names, free, need) -> why not, or ""
+    spares(pictures, spare, free)   # bytes of spare pictures the pool (gl_pool.py) may keep for the next edit
 
 The driver's figure is NVIDIA's GL_NVX_gpu_memory_info, on Windows. Elsewhere nothing is refused."""
 import ctypes
@@ -24,11 +25,16 @@ import sys
 import threading
 import time
 
+from . import gl_pool
 from . import pdh
 
 EVERY = 1.0             # seconds between looks
 SHARE = 1.25            # of the pictures an edit makes: what modules make for themselves, and rounding
 MARGIN = 256 << 20      # bytes left free beside that, for the other programs
+LEAVE = 1 << 30         # bytes the spares kept past the pool's own limit leave free on the card. With
+                        # 0.55 GB free the show PC's frames were late with no edit at all (NYEE at
+                        # High, 2026-12-27); this is about twice that, for what a camera, a projector
+                        # or another program takes before the next look
 AVAILABLE = 0x9049      # GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, in KB
 DEDICATED = 0x9047      # GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX: the card's own memory, in KB
 EXTENSION = "GL_NVX_gpu_memory_info"
@@ -120,11 +126,24 @@ class Memory:
         self.free = self._read()
         return True
 
+    def look_again(self):
+        """Read it on the next look(), however soon: a lot of memory was just given back."""
+        self._due = None
+
 
 def needed(pictures, spare, grows=1.0):
     """The bytes an edit takes beside the running graph: `pictures`, that graph's, `grows` times
     as many after the edit, less the `spare` ones the pool has ready."""
     return int(max(0, pictures * grows - spare) * SHARE) + MARGIN
+
+
+def spares(pictures, spare, free):
+    """The bytes of spares the pool may keep: as many as an edit of a graph with `pictures` can take,
+    while LEAVE stays free on the card beside the `spare` ones it has now. Never less than
+    gl_pool.LIMIT, which is all where the driver doesn't tell what is `free`."""
+    if free is None:
+        return gl_pool.LIMIT
+    return int(max(gl_pool.LIMIT, min(pictures * SHARE, spare + free - LEAVE)))
 
 
 def _gb(n):

@@ -40,7 +40,6 @@ Control addresses (Host): /lumensynth/library/place <name> [<instance> <input>] 
 the wire into that input), /lumensynth/library/save <group> <name> saves one, never over a Group
 the library has (the page asks first; a controller can't).
 """
-import copy
 import json
 import os
 
@@ -53,6 +52,7 @@ from .edits import ADD_WIRE_OP
 from .edits import MARK
 from .manifest import ManifestError
 from .messages import PREFIX
+from .plain_copy import plain_copy
 from .rig import looks as built_in_looks
 from .store import check_name
 from .store import read_json
@@ -112,8 +112,8 @@ def from_clip(clip, name, description=""):
             "instances": clip["instances"], "wires": clip["wires"],
             GROUP: {"name": record.get("name") or _last(name),
                     **({short_labels.FIELD: short_labels.own(record)} if short_labels.own(record) else {}),
-                    "ports": copy.deepcopy(record.get("ports", [])),
-                    "controls": copy.deepcopy(record.get("controls", []))}}
+                    "ports": plain_copy(record.get("ports", [])),
+                    "controls": plain_copy(record.get("controls", []))}}
 
 
 def from_patch(patch, gid, name, description=""):
@@ -167,8 +167,8 @@ def to_clip(doc, name=None):
                 and p["port"][0] in ids and p.get("dir") in (groups_module.IN, groups_module.OUT)):
             raise ManifestError(f"a Group port is {{id, dir, port: [instance, port]}} of its instances, not {p!r}")
     record.update({"id": "group", "members": ids})
-    return {"format": looks.LOOK_FORMAT, "instances": copy.deepcopy(instances), "wires": copy.deepcopy(wires),
-            groups_module.FIELD: [copy.deepcopy(record)]}
+    return {"format": looks.LOOK_FORMAT, "instances": plain_copy(instances), "wires": plain_copy(wires),
+            groups_module.FIELD: [plain_copy(record)]}
 
 
 def parse(text):
@@ -299,7 +299,7 @@ class GroupLibrary:
         built_in = next((v for n, v in BUILT_IN.items() if n.lower() == key), None)
         if built_in is None:
             raise ValueError(f'there is no Group called "{name}" in the Group library')
-        return copy.deepcopy(built_in)
+        return plain_copy(built_in)
 
     def save(self, name, doc, replace=False):
         """Keep the Group file `doc` as `name`: {"name" as kept, "revision"}. Raises GroupExists
@@ -352,12 +352,12 @@ class GroupLibrary:
             except OSError:
                 stamp.append((name, None, None))
         if self._listed[0] == stamp:
-            return copy.deepcopy(self._listed[1])
+            return plain_copy(self._listed[1])
         out = []
         for name in self.names():
             builtin = name not in own
             try:
-                doc = copy.deepcopy(BUILT_IN[name]) if builtin else read_json(own[name])
+                doc = plain_copy(BUILT_IN[name]) if builtin else read_json(own[name])
             except (OSError, ValueError):
                 continue
             parts = name.split("/")
@@ -365,7 +365,7 @@ class GroupLibrary:
             out.append({"name": name, "label": parts[-1], "folder": parts[:-1], "description": description,
                         "revision": doc.get("revision", 1), "builtin": builtin, "look": GROUP not in doc})
         self._listed = (stamp, out)
-        return copy.deepcopy(out)
+        return plain_copy(out)
 
     def menu(self):
         """The add menu's Groups items: {"label", "title", "library_group": name}, each folder a

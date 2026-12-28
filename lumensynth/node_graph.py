@@ -613,7 +613,7 @@ def tidy(host):
     position}, a Group's too."""
     laid = {}
 
-    def build():
+    def build(patch):
         shown = describe(host)
         boxes, wires = top_level(shown)
         laid.update(layout(boxes, wires))
@@ -653,8 +653,8 @@ def _paste(host, clip, at, offset, inputs, label, group=None):
     _check_at(at)
     ids = []
 
-    def build():
-        batch, new = looks.paste_edits(host.patch(), clip() if callable(clip) else clip, at=at, offset=offset,
+    def build(patch):
+        batch, new = looks.paste_edits(patch, clip() if callable(clip) else clip, at=at, offset=offset,
                                        inputs=inputs, group=group)
         ids.extend(new)
         # an input from an instance of this patch without that output (another patch's, same id) is left out
@@ -739,8 +739,8 @@ def place_group(host, group, at=None, on=None, into=None, label=None):
     shown = name or (doc.get("name") if isinstance(doc, dict) else None) or "Group"
     ids = []
 
-    def build():
-        batch, new = group_library.place_edits(host.patch(), doc, name=name, at=at, on=on, into=into)
+    def build(patch):
+        batch, new = group_library.place_edits(patch, doc, name=name, at=at, on=on, into=into)
         ids.extend(new)
         return pins(host) + batch
     host.edit(build, label=label or f"Add {shown}")
