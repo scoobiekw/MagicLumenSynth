@@ -141,7 +141,7 @@ const graphPane = (() => {
   const KIND_COLOURS = {picture: "#e6c35c", phase: "#6bd68f", coordinates: "#c38bff", polarization: "#ff7fae"};
   const NS = "http://www.w3.org/2000/svg";
   let W, HEAD, THUMB_H, PORTS, ROW, PAD;     // the boxes' geometry: CFG.graph_box (node_graph.BOX)
-  let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn;
+  let root = null, hint, fitBtn, view, svg, wiresG, boxesG, bar, msg, removeBtn, tidyBtn, lockBtn;
   let findInput, findList = null, findAt = 0, findHits = [];  // the find box (#670): its matches, the one marked
   let fitNext = false;
   let graph = null, state = null, sig = "", places = {}, ports = {}, thumbs = {};
@@ -411,6 +411,14 @@ const graphPane = (() => {
     if (was.every(b => samePlace(b.position, r.positions[b.id]))) return fitAll();     // already tidy: nothing moves
     fitNext = true;                         // when the tidied graph arrives
   }
+  function showLock(lock) {
+    const live = ((lock && lock.on_air) || []).join(", "), locked = !!(lock && lock.locked);
+    setHidden(lockBtn, !live);
+    lockBtn.classList.toggle("locked", locked);
+    setText(lockBtn, locked ? "On air: unlock editing" : "Editing on air: lock");
+    setTitle(lockBtn, locked ? `${lock.why}. An edit can hold the picture for a moment. It locks again next time an Output goes on air`
+                             : `${live}: edits change what is on air, and can hold the picture for a moment. Click to lock editing`);
+  }
   const undo = () => edit([{op: "undo"}]);  // the host's history: what Edit > Undo names
   const redo = () => edit([{op: "redo"}]);
   function make() {
@@ -430,6 +438,12 @@ const graphPane = (() => {
     hint = el("span", {className: "legend hint"});
     tidyBtn = el("button", {className: "small", textContent: "Tidy", title: CFG.graph_tidy_tip});
     tidyBtn.onclick = tidy;
+    lockBtn = el("button", {className: "small edit-lock", hidden: true});       // on air only (edit_lock.py)
+    lockBtn.onclick = async () => {
+      msg.textContent = "";
+      const r = await api("/api/edit_lock", {locked: !lockBtn.classList.contains("locked")});
+      if (r.ok) showLock(r.edit_lock); else msg.textContent = r.error || "That didn't work";
+    };
     crumb = el("span", {className: "crumb breadcrumb", hidden: true});
     findInput = el("input", {type: "search", className: "graph-find", placeholder: "Find a box…",
                              title: "Find a box by its name or its module's, inside Groups too: pick one to open its Group "
@@ -438,7 +452,7 @@ const graphPane = (() => {
     findInput.addEventListener("focus", showFound);
     findInput.addEventListener("blur", () => setTimeout(closeFound, 150));    // a click on a match lands first
     findInput.addEventListener("keydown", findKey);
-    bar.append(crumb, removeBtn, fitBtn, tidyBtn, findInput, hint, legend, msg);
+    bar.append(crumb, lockBtn, removeBtn, fitBtn, tidyBtn, findInput, hint, legend, msg);
     view = el("div", {className: "graph-view", tabIndex: 0});
     svg = node("svg", {width: "100%", height: "100%"});
     world = node("g", {});
@@ -1205,6 +1219,8 @@ const graphPane = (() => {
     removeBtn.disabled = !(selected.size || wire);
     [hint.textContent, hint.title] = graphHint(mouseNav);
     if (s.thumbs_paused) { hint.textContent += " · Thumbnails paused: an Output is on air"; hint.title += ". Thumbnails don't update while an Output is on air (File > Settings > Thumbnails)"; }
+    showLock(s.edit_lock);
+    if (s.edit_refused) { hint.textContent += " · Edits locked: not enough graphics memory while on air"; hint.title += ". " + s.edit_refused; }
     fitBtn.title = `Every box in view (F); middle-drag or ${mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag"} pans, `
       + `the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, a drag on the background ${mouseNav.background_drag === "pan" ? "pans" : "selects"}`;
     const byId = Object.fromEntries(s.instances.map(i => [i.id, i]));

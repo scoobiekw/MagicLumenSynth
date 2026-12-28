@@ -620,9 +620,11 @@ local memory = {}                       -- target -> var -> the value last heard
 local where = nil                       -- an address in lower case -> {{var, target}, ...}: a control may play one on several tabs
 local listed = 0                        -- the addresses listed: the receive-only messages at the end
 local resume = nil                      -- the messages' enabled flags, restored next frame
+local downs = ""                        -- "1" for each target whose Y the pad turns over (down_word)
 
 local function learn()
   where, listed = {}, 0
+  downs = string.match(self.tag, "ydown:(%d+)") or ""
   for word in string.gmatch(self.tag, "%S+") do
     local var, list = string.match(word, "^(%w+)=(.+)$")
     if var ~= nil then
@@ -656,7 +658,11 @@ function onReceiveOSC(message)
   if places == nil then return false end
   local arg, shown = message[2][1], false
   for _, w in ipairs(places) do
-    if arg ~= nil then keep(w[2], w[1], arg.value) end
+    if arg ~= nil then
+      local v = arg.value
+      if w[1] == "y" and string.sub(downs, w[2], w[2]) == "1" then v = 1 - v end
+      keep(w[2], w[1], v)
+    end
     if w[2] == (target or 1) then shown = true end
   end
   return not shown                      -- other targets' alone: kept, not shown
@@ -704,9 +710,11 @@ local down, tapped = nil, nil           -- when this touch began; when a first t
 local landed, moved = {}, false         -- this touch's values once landed; whether it moved since
 local rest, prior, rest_at = {}, {}, -1000   -- where it rests (the host's feedback), and before that
 local before = {}                       -- where it was before a double-tap's first tap
+local downs = ""                        -- "1" for each block whose Y the pad turns over (down_word)
 
 local function parse()
   resets = {}
+  downs = string.match(self.tag or "", "ydown:(%%d+)") or ""
   local list = string.match(self.tag or "", "reset:(%%S+)")
   if list == nil then return end
   for entry in string.gmatch(list, "[^|]+") do
@@ -726,7 +734,9 @@ local function reset()
     local first = msgs[(i - 1) * #vars + 1]
     if #addresses > 0 and first ~= nil and first.enabled then
       for j, address in ipairs(addresses) do
-        if before[vars[j]] ~= nil then sendOSC(address .. "/norm", before[vars[j]]) end
+        local v = before[vars[j]]
+        if v ~= nil and vars[j] == "y" and string.sub(downs, i, i) == "1" then v = 1 - v end
+        if v ~= nil then sendOSC(address .. "/norm", v) end
       end
       for _, address in ipairs(addresses) do sendOSC(address .. "/reset") end
       return
@@ -785,6 +795,23 @@ def reset_word(entries):
     parameter's address ("/lumensynth/<instance>/<param>"), an XY pad's two joined by ",", or
     None ("-"): a block that plays nothing."""
     return "reset:" + "|".join(",".join(e) if isinstance(e, (list, tuple)) else (e or "-") for e in entries)
+
+
+def turned(ip):
+    """Whether an XY pad turns `ip`'s value over, as its Y: one that counts down the picture
+    (manifest "down"), where a pad counts up."""
+    return ip is not None and ip[1].down
+
+
+def down_word(ys):
+    """" ydown:" and "1" for each block of an XY pad's messages whose Y, of `ys`, it turns over,
+    "0" for the rest: for the scripts that hear or send one themselves; "" where none is."""
+    return " ydown:" + "".join(str(int(turned(ip))) for ip in ys) if any(map(turned, ys)) else ""
+
+
+def y_message(address, ip, enabled):
+    """An XY pad's message for its Y, `ip`, at `address`."""
+    return osc(address, "ANY", partial("VALUE", "FLOAT", "y", *((1, 0) if turned(ip) else (0, 1))), receive=True, enabled=enabled, var="y")
 
 
 TAB_OFF = 0.5                           # a tab not picked: its colour, this opaque (picked: full)
@@ -3028,7 +3055,8 @@ def _nest_nodes(pp, name, inst, ports, colour):
         if any(springs):
             lines.append(spring_word([ips[0] if s else None for s, (_, _, ips) in zip(springs, here)]))
         lines += [reset_word([None if stick or spring else [PARAM_ADDRESS.format(instance=ip[0].id, param=ip[1].id) for ip in ips]
-                             for stick, spring, (_, _, ips) in zip(sticks, springs, here)])]    # (#652)
+                             for stick, spring, (_, _, ips) in zip(sticks, springs, here)])    # (#652)
+                  + (down_word([None if stick else ips[1] for stick, (_, _, ips) in zip(sticks, here)]) if kind == "xy" else "")]
         moves = [frame_line(n, pad_moves[k][n]) for n, _, _ in here] if kind == "xy" else []
         tag = "\n".join([" ".join(words)] + [f"{n}={text}" for n, text, _ in here] + moves + lines)
 
@@ -3037,7 +3065,9 @@ def _nest_nodes(pp, name, inst, ports, colour):
                                partial("VALUE", "FLOAT", var, 0, 1), receive=False, send=False, enabled=on, var=var)
                            for var, sp in zip("xy", map(joystick, ips)))
         msgs = "".join(stick_block(ips, n == routed[0]) if stick else
-                       norm(ips[0], "x", n == routed[0]) + (norm(ips[1], "y", n == routed[0]) if kind == "xy" else "")
+                       norm(ips[0], "x", n == routed[0])
+                       + (y_message(PARAM_ADDRESS.format(instance=ips[1][0].id, param=ips[1][1].id) + "/norm", ips[1], n == routed[0])
+                          if kind == "xy" else "")
                        for stick, (n, _, ips) in zip(sticks, here))
         msgs += "".join(osc(a, "ANY", receive=True, send=False) for a in crosspoints)
         script = (NEST_FADER_SCRIPT + (JOYSTICK_SCRIPT if any(sticks) else "") + (SPRING_SCRIPT if any(springs) else "")
@@ -3053,7 +3083,7 @@ def _nest_nodes(pp, name, inst, ports, colour):
                             + value("touch", "false"), messages=msgs))
         else:
             out.append(node("XY", fname, frame, props, values=value("x", pp.saved_norm(shown[0]))
-                            + value("y", pp.saved_norm(shown[1])) + value("touch", "false"), messages=msgs))
+                            + value("y", pp.saved_y(shown[1])) + value("touch", "false"), messages=msgs))
         out.append(label(fname + "_name", first or "", below, nest_name_size(first or ""), visible=first is not None))
     routes = " ".join(f"{a}={r}" for a, r in zip(crosspoints, routed))
     for n, (where, items, _) in panels.items():     # a PTZ camera's own panel: its controls as on Setup
@@ -4282,6 +4312,11 @@ class _Patch:
         except (TypeError, ValueError, ZeroDivisionError):
             return 0
         return round(min(max(n, 0.0), 1.0), 6)
+
+    def saved_y(self, ip):
+        """saved_norm, as an XY pad stands for it as its Y."""
+        n = self.saved_norm(ip)
+        return round(1 - n, 6) if turned(ip) else n
 
     def short(self, iid):
         """An instance's or Group's short label (#581), as feedback sends it (Host._short_labels)."""
@@ -5555,16 +5590,16 @@ def _fader_nodes(pp, name, slot, frame, colour, orientation=0, spring=False, bar
 def _xy_nodes(pp, name, xs, ys, frame, colour):
     if is_joystick(xs.params, ys.params):
         return _joystick_nodes(name, xs, ys, frame, colour)
-    pairs = [None if a is None else (a, b) for a, b in zip(xs.addresses("/norm"), ys.addresses("/norm"))]
+    pairs = [None if a is None else (a, b, ip) for a, b, ip in zip(xs.addresses("/norm"), ys.addresses("/norm"), ys.params)]
     msgs = _blocks(pairs, lambda ab, e: osc(ab[0], "ANY", partial("VALUE", "FLOAT", "x", 0, 1), receive=True, enabled=e)
-                   + osc(ab[1], "ANY", partial("VALUE", "FLOAT", "y", 0, 1), receive=True, enabled=e, var="y"))
+                   + y_message(ab[1], ab[2], e))
     remember = [("x", xs.addresses("/norm")), ("y", ys.addresses("/norm"))] if len(xs.params) > 1 else []
     msgs += _remembering(remember)
-    word = reset_word([None if a is None else (a, b) for a, b in zip(xs.addresses(), ys.addresses())])
+    word = reset_word([None if a is None else (a, b) for a, b in zip(xs.addresses(), ys.addresses())]) + down_word(ys.params)
     props = _shared_props(xs, colour, remember=remember, word=word) + _script(xs, DOUBLE_TAP_SCRIPT, remember=bool(remember))
     first = next(k for k, ip in enumerate(xs.params) if ip is not None)
     return node("XY", name, frame, props,
-                values=value("x", pp.saved_norm(xs.params[first])) + value("y", pp.saved_norm(ys.params[first]))
+                values=value("x", pp.saved_norm(xs.params[first])) + value("y", pp.saved_y(ys.params[first]))
                 + value("touch", "false"), messages=msgs)
 
 

@@ -65,8 +65,9 @@ parameter.
 
 ## 6. Save it
 
-**File > Save as…** keeps the patch in your own list under **File > Open patch**. The app also remembers
-where you left off: the next time you start it, the same patch opens.
+**File > Save as…** asks for a name, in your Patches folder. A patch kept there is listed under
+**File > Open patch**. After that, **File > Save** (<kbd>Ctrl</kbd>+<kbd>S</kbd>) writes to the same patch without
+asking. The app also remembers where you left off: the next time you start it, the same patch opens.
 
 ## Next
 

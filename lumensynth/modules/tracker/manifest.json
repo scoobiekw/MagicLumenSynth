@@ -26,7 +26,7 @@
      "tip": "Keep the current frame as the background: the brightness key then measures what changed from it"},
     {"id": "clear_plate", "type": "trigger", "group": "Key", "tip": "Forget the clean plate"},
     {"id": "dish_x", "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
-    {"id": "dish_y", "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
+    {"id": "dish_y", "down": true, "type": "float", "range": [-1, 1], "default": 0, "group": "Dish"},
     {"id": "dish_radius", "type": "float", "range": [0.05, 2], "default": 1, "group": "Dish"},
     {"id": "soften", "type": "float", "range": [0, 0.25], "default": 0.02, "group": "Mask",
      "tip": "Feathers the mask's edge over this radius, in half the picture's height (the Measurements stay hard-keyed)"},

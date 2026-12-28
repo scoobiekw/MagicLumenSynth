@@ -21,7 +21,7 @@
      "tip": "How fast the swirls move. The film loops seamlessly, once every 1/Speed minutes (2: every 30 s); at 0 it stands still"},
     {"id": "stir_x", "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Stir",
      "tip": "The stir point, from the frame's left: a vortex in the film that follows it"},
-    {"id": "stir_y", "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Stir",
+    {"id": "stir_y", "down": true, "perform": true, "type": "float", "range": [0, 1], "curve": "linear", "default": 0.5, "group": "Stir",
      "tip": "The stir point, from the frame's top"},
     {"id": "stir_strength", "perform": true, "type": "float", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Stir",
      "tip": "How far the stir point twists the film: 1 a turn and a half at its center, clockwise; negative the other way; 0 no vortex"},

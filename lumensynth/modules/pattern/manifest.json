@@ -30,7 +30,7 @@
     {"id": "spin", "perform": true, "type": "float", "unit": "deg/s", "range": [-90, 90], "curve": "linear", "default": 0, "group": "Motion", "rate": true},
     {"id": "flow", "perform": true, "type": "float", "unit": "cycles/s", "range": [-4, 4], "curve": "linear", "default": 0, "group": "Motion", "rate": true},
     {"id": "offset_x", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
-    {"id": "offset_y", "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
+    {"id": "offset_y", "down": true, "perform": true, "type": "float", "unit": "canvas", "range": [-1, 1], "curve": "linear", "default": 0, "group": "Position"},
     {"id": "color", "perform": true, "type": "color", "default": "#ffffff", "group": "Color"},
     {"id": "opacity", "perform": true, "type": "float", "unit": "", "range": [0, 1], "curve": "linear", "default": 1, "group": "Color"},
     {"id": "background", "perform": true, "type": "color", "default": "#000000", "group": "Background",

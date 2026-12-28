@@ -45,8 +45,9 @@ when there is little room left, and red when frames are late.
 ## Patches
 
 A **patch** is a saved graph: its boxes, wires, values and window layout. **File > Open patch** lists your
-own first, the last saved on top, then the ones that come with the app. **File > Save as file…** writes a
-patch anywhere, to take to another computer.
+own first, the last saved on top, then the ones that come with the app. **File > Save** writes the patch where
+you opened it from or last saved it. **File > Save as…** opens your Patches folder; to take a patch to another
+computer, pick another folder there, such as a USB drive.
 
 The app writes the running patch to its settings folder a moment after every change, and opens it again the
 next time. That is a safety net, not a replacement for saving.
@@ -90,7 +91,29 @@ You can wire a loop. The wire that closes it carries the previous frame, so the 
 
 All the keys are in [Settings and troubleshooting](settings.md#keyboard-shortcuts), and you can change them.
 
-Edits are safe during a show. The app prepares the change first, then swaps it in between two frames.
+During a show, the app prepares the change first, then swaps it in between two frames.
+
+Adding or removing a module can still hold the picture for a moment, so do that off air when you can.
+
+Editing locks by itself when an Output goes on air. Here that means a Full Screen or a projector that is showing,
+or an NDI or OMT Output with a receiver. Spout and Syphon Outputs don't lock it, because the app can't tell
+whether anyone is watching. To edit anyway, click **On air: unlock editing** above the node graph, or choose
+**Edit > Unlock editing**. Click the same button to lock it again. It also locks again the next time an Output
+goes on air.
+
+While editing is locked:
+
+- You can't add, remove or wire modules, undo those changes, open another patch, change the canvas size or change
+  **Quality**.
+- Faders, buttons, routers and cameras work as usual, and you can still move and rename boxes.
+- A Group's **Swap** and opening a patch still work from a controller or over OSC, because a show may use them as cues.
+
+Even with editing unlocked, the app refuses an edit on air that the graphics card has no room for, because it could
+freeze the picture. The hint above the graph then says **Edits locked**. To make room, close other programs that use the
+graphics card, or switch the Output off first. On Windows, the app names the programs that hold the most graphics
+memory when it starts, such as a web browser. With **Quality** at Medium in **File > Settings**, an edit needs
+about half the room it needs at High, so change that before a show. Moving and renaming boxes always works. The app checks this only on
+Windows with an NVIDIA graphics card.
 
 ## Parameters
 

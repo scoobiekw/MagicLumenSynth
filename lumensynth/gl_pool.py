@@ -32,11 +32,15 @@ LIMIT = 1 << 30         # bytes of spares kept at most
 _BYTES = {"f1": 1, "f2": 2, "f4": 4, "u1": 1, "u2": 2, "u4": 4, "i1": 1, "i2": 2, "i4": 4}
 
 
+def texture_bytes(size, dtype):
+    return size[0] * size[1] * 4 * _BYTES.get(dtype, 4)
+
+
 class _Spare:
     def __init__(self, texture, key):
         self.texture, self.key = texture, key
         self.age = 0
-        self.bytes = key[0][0] * key[0][1] * 4 * _BYTES.get(key[1], 4)
+        self.bytes = texture_bytes(*key)
 
 
 class Pool:
@@ -55,6 +59,11 @@ class Pool:
 
     def __bool__(self):
         return True             # (an empty one is still the pool)
+
+    @property
+    def spare_bytes(self):
+        """What the spare textures kept now take."""
+        return sum(s.bytes for s in self._spares)
 
     def texture(self, size, dtype):
         """A 4-component texture of `size` and `dtype`: a spare, else made now."""

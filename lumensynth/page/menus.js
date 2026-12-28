@@ -1318,13 +1318,11 @@ const menubar = (() => {
     patch_new: () => api("/api/patch/new", {}).then(done),
     patch_open: a => api("/api/patch/open", {name: a.name, bundled: !!a.bundled}).then(done).then(aboutPatch(a.name)),
     open_file: async () => { if (winApi()) done(await winApi().open_patch_file()); },
-    save: async () => {
-      const name = STATE && STATE.patch_name;
-      if (!name) return saveAs("");
-      return done(await api("/api/patch/save", {name, overwrite: true}));
+    save: async () => {           // where it was opened from or last saved to, after a restart too
+      const r = await api("/api/patch/save", {again: true});
+      return r.unnamed ? ACTIONS.save_as() : done(r);
     },
-    save_as: () => saveAs(),
-    save_file: async () => { if (winApi()) done(await winApi().save_patch_file(STATE && STATE.patch_name)); },
+    save_as: async () => winApi() ? done(await winApi().save_patch_file()) : saveAs(),    // the system's dialog
     download: async a => {        // the app window has no downloads folder: ask where to save it
       if (!winApi()) { location.href = a.url; return; }
       const r = await done(await winApi().save_touchosc_layout());
@@ -1406,6 +1404,7 @@ const menubar = (() => {
     graph_tidy: () => { if (window.graphTidy) window.graphTidy(); },
     graph_undo: () => { if (window.graphUndo) window.graphUndo(); },
     graph_redo: () => { if (window.graphRedo) window.graphRedo(); },
+    edit_lock: a => api("/api/edit_lock", {locked: !!a.locked}).then(done),
     midi_learn: () => showMidiLearn(!midiLearnShown()),
     midi_input: a => switchInput("midi", a.on),
     osc_input: a => switchInput("osc", a.on),

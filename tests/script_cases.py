@@ -567,6 +567,10 @@ case("DOUBLE_TAP", "an XY pad resets both its parameters",
      node("pad", "XY", tag="reset:/p/pan,/p/tilt", messages=(True, True)), [
          at(-5000), hand("x", 0.2), hand("y", 0.7), *tap(0, 0.6), *tap(200, 0.6),
          expect(sent=[["/p/pan/norm", [0.2]], ["/p/tilt/norm", [0.7]], ["/p/pan/reset", []], ["/p/tilt/reset", []]])])
+case("DOUBLE_TAP", "a Y that counts down the picture goes back turned over, only in its own block",
+     node("pad", "XY", tag="reset:/t/x,/t/y|/g/x,/g/y ydown:01", messages=(False, False, True, True)), [
+         at(-5000), hand("x", 0.2), hand("y", 0.75), *tap(0, 0.6), *tap(200, 0.6),
+         expect(sent=[["/g/x/norm", [0.2]], ["/g/y/norm", [0.25]], ["/g/x/reset", []], ["/g/y/reset", []]])])
 
 # ------------------------------------------------------------ a page shared by several Groups
 case("TARGET", "follows tab t's block in its colour, hidden for a Group without it",
@@ -588,6 +592,10 @@ case("TARGET+MEMORY", "one address on every tab: the host's value shows on which
      node("fx", "FADER", tag=f"11 x={FX_A}|{FX_A}", messages=(True, False, True, True)), [
          hear(FX_A, 0.3), expect(took=[False]), target(2, 2), expect(x=0.3), update(), hear(FX_A, 0.7), expect(took=[False]),
          target(1, 2), expect(x=0.7)])
+case("TARGET+MEMORY", "a pad keeps a Y that counts down the picture as it stands: turned over",
+     node("pad", "XY", tag="11 x=/t/x|/g/x y=/t/y|/g/y ydown:01", messages=(True, True, False, False, True, True, True, True)), [
+         hear("/t/y", 0.25), hear("/g/y", 0.25), hear("/g/x", 0.25), target(2, 2), expect(x=0.25, y=0.75), update(),
+         hand("y", 1), target(1, 2), expect(y=0.25), update(), target(2, 2), expect(y=1)])
 case("TARGET+MEMORY+DOUBLE_TAP", "a double-tap resets the block the tab plays",
      node("fx", "FADER", tag=f"{MEMO} reset:{FX_A}|{FX_B}", messages=(True, False, True, True)), [
          target(2, 2), update(), at(-5000), hand("x", 0.4), *tap(0, 0.8), *tap(200, 0.8),

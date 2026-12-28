@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
+from lumensynth import edit_lock  # noqa: E402
 from lumensynth import menu  # noqa: E402
 from lumensynth import projectors  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
@@ -660,6 +661,34 @@ def test_a_patch_with_a_screen_opens_its_window_with_the_mapping_at_its_own_size
         assert w.swaps == 0                             # run_frame draws it; the swap waits for a screen
         host.present()
         assert w.swaps == 1
+
+
+def test_a_projector_showing_locks_editing_and_an_edit_let_in_leaves_it_unlocked(ctx, monkeypatch):
+    # edit_lock.py: the edit swaps every service, the projector's window included, and that isn't the end of the show
+    now = [100.0]
+    monkeypatch.setattr("lumensynth.host.time.monotonic", lambda: now[0])
+    screen = {"name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200}
+    add = [{"op": "add_instance", "instance": {"id": "extra", "module": "color"}}]
+    with make_host(ctx, Backend()) as host:
+        host.load_patch(mapping_patch(on(screen)))
+        assert not host.edit_lock()["locked"]           # nothing shown yet
+        host.run_frame()
+        assert host.edit_lock()["locked"]
+        with pytest.raises(ValueError, match="Editing is locked"):
+            host.apply_edits(add)
+        host.lock_edits(False)
+        host.apply_edits(add)
+        for _ in range(5):
+            now[0] += edit_lock.RELOCK_AFTER / 2        # a slow edit's frames
+            host.run_frame()
+            assert not host.edit_lock()["locked"] and host.edit_lock()["on_air"]
+        host.apply_edits([{"op": "map_screen", "id": "map1", "screen": None}])      # its window closed
+        for _ in range(3):
+            host.run_frame()
+            now[0] += edit_lock.RELOCK_AFTER
+        host.apply_edits([{"op": "map_screen", "id": "map1", "screen": screen}])
+        host.run_frame()
+        assert host.edit_lock()["locked"]
 
 
 def test_the_host_says_when_a_mappings_size_isnt_its_screens(ctx):

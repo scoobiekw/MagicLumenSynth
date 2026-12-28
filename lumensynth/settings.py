@@ -35,6 +35,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 
 from . import blackout
 from . import keys
@@ -50,6 +51,8 @@ from .store import write_json
 ENV = "LUMENSYNTH_CONFIG_DIR"
 FOLDER = "MagicLumenSynth"
 LAST_PATCH = "last_patch.json"
+KEPT_AS = "kept_as"                          # in LAST_PATCH: where that patch was opened from or saved to
+KEPT_WITHIN = 10.0                           # seconds between that entry's time and the file's own
 UNOPENED = "last_patch.unopened.json"        # a last patch that wouldn't open, kept for later
 PORTS = "ports.json"
 # The ports, as they come: the page's HTTP server (app.HTTP_PORT: the next free of 20 if it's
@@ -935,13 +938,19 @@ def write_shaders_folder(folder, path):
 class Session:
     """Keeps a Host's patch in the settings folder: start() reopens the last patch (or starts
     the starter patch), and every change is written `delay` seconds after the last one (so
-    dragging a control doesn't write on every step). close() writes what's pending."""
+    dragging a control doesn't write on every step). close() writes what's pending.
+    kept: where the running patch was opened from or saved to, {"name": its name in the Patches
+    library} or {"file": path}, or None; keep() sets it. It is written with the patch, under
+    KEPT_AS, and read back by start(). An older version of the app keeps that entry whatever patch
+    it goes on to write, and Save would then write over the wrong patch: so it carries the time it
+    was written, and doesn't count in a file written later."""
 
     def __init__(self, host, folder, delay=1.0):
         self.host = host
         self.path = os.path.join(folder, LAST_PATCH)
         self.delay = delay
         self.error = None            # why the last patch didn't reopen, for the UI
+        self.kept = None
         self._lock = threading.Lock()
         self._writing = threading.Lock()  # one save at a time, so an older one never lands last
         self._timer = None
@@ -950,7 +959,10 @@ class Session:
     def start(self):
         if os.path.exists(self.path):
             try:
-                self.host.open_patch(self.path)
+                doc = patch_file.read(self.path)
+                kept = doc.pop(KEPT_AS, None)
+                self.host.load_patch(doc)
+                self.kept = self._still_kept(kept)
             except (OSError, ValueError) as e:          # ManifestError is a ValueError
                 self.error = f"couldn't reopen the last patch: {e}"
                 try:
@@ -960,6 +972,20 @@ class Session:
         if self.host.graph is None:                     # the first start: the starter rig
             self.host.open_starter_rig()
         self.host.listeners.append(self._changed)
+        self._changed()
+
+    def _still_kept(self, kept):
+        """What `kept`, the file's KEPT_AS entry, says, or None if it isn't of this writing of it."""
+        try:
+            if abs(os.path.getmtime(self.path) - float(kept["at"])) > KEPT_WITHIN:
+                return None
+        except (OSError, KeyError, TypeError, ValueError):
+            return None
+        return next(({k: kept[k]} for k in ("name", "file") if isinstance(kept.get(k), str)), None)
+
+    def keep(self, kept):
+        """The running patch was opened from, or saved to, `kept` (see the class)."""
+        self.kept = kept
         self._changed()
 
     def _changed(self):
@@ -980,7 +1006,11 @@ class Session:
             if not dirty:
                 return
             try:
-                patch_file.write(self.path, self.host.patch())
+                doc = self.host.patch()
+                doc.pop(KEPT_AS, None)
+                if self.kept is not None:
+                    doc[KEPT_AS] = {**self.kept, "at": time.time()}
+                patch_file.write(self.path, doc)
             except (OSError, RuntimeError, TypeError, ValueError):
                 pass                 # a full or read-only disk mustn't stop the show
 

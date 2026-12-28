@@ -47,8 +47,8 @@ CANVAS_WIZARD_LABEL = "Canvas wizard…"     # in File and in Edit > Canvas size
 CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds it, then the largest canvas "
                      "this computer draws at the frame rate, and how much it is scaled to the projectors")
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
-ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "save_file", "download", "touchosc_patch", "quit",
-           "graph_undo", "graph_redo", "delete_selected", "rename_selected", "copy_narrowed_ranges", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
+ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "download", "touchosc_patch", "quit",
+           "graph_undo", "graph_redo", "edit_lock", "delete_selected", "rename_selected", "copy_narrowed_ranges", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
            "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
@@ -142,7 +142,6 @@ def _file(ctx):
             _item("Open file…", "open_file", app_window=True, **asks),
             _item("Save", "save", {"name": ctx.get("patch_name")}),
             _item("Save as…", "save_as"),
-            _item("Save as file…", "save_file", app_window=True),
             SEPARATOR,
             _item("Export TouchOSC layout for this patch", "touchosc_patch", {"url": TOUCHOSC_PATCH_URL},
                   title="Its Routers' and Matrices' basics, its Perform view and its Groups' Controls, one row each"),
@@ -183,10 +182,17 @@ def _edit(ctx):
                        title="Type a width and height: a projection rig's canvas, the shape of its screen"))
     history = ctx.get("history") or {}
     undo, redo = history.get("undo"), history.get("redo")
+    lock = ctx.get("edit_lock") or {}
+    live = ", ".join(lock.get("on_air") or [])
     return [_item(f"Undo {undo}" if undo else "Undo", "graph_undo", enabled=bool(undo),
                   **({} if undo else {"title": "Nothing to undo in the node graph"})),
             _item(f"Redo {redo}" if redo else "Redo", "graph_redo", enabled=bool(redo),
                   **({} if redo else {"title": "Nothing to redo in the node graph"})),
+            SEPARATOR,
+            _item("Unlock editing" if lock.get("locked") else "Lock editing", "edit_lock",
+                  {"locked": not lock.get("locked")}, enabled=bool(live),
+                  title=f"On air: {live}. Editing locks by itself each time an Output goes on air" if live
+                  else "Editing locks by itself while an Output is on air"),
             SEPARATOR,
             _item("Copy", "graph_copy", title="The boxes selected in the node graph, as text on the clipboard"),
             _item("Paste", "graph_paste", title="Boxes copied in the node graph (of this patch or another)"),

@@ -74,7 +74,8 @@ HTTP API (JSON in and out):
                               why a TextPlus shows nothing or not in its font ("text_plus":
                               TextPlusService.report, with "names_font"),
                               the Patches library's names ("patches") and the running patch's
-                              name there ("patch_name": None until it is saved or opened),
+                              name there ("patch_name": None until it is saved or opened), or
+                              the name of the file elsewhere it is kept in ("patch_file"),
                               whether it has changed since it was opened or saved ("unsaved":
                               Host.unsaved; the header marks it "Patch: Name •"),
                               a Router's inputs ("inputs"),
@@ -96,7 +97,11 @@ HTTP API (JSON in and out):
                               its module's histories hold or need)
                               and each instance's "thumb_frame" (the frame its thumbnail is from),
                               and "thumbs_paused": the thumbnails don't update now (an Output is
-                              on air, File > Settings > Thumbnails)
+                              on air, File > Settings > Thumbnails), "edit_lock": {"on_air": the
+                              Outputs' names, "locked", "why"} (Host.edit_lock), and
+                              "edit_refused": why the node graph can't be edited now even
+                              unlocked, or "" (Host.edit_refused), and "gpu_apps": the note about
+                              programs holding a lot of graphics memory, or "" (gpu_apps.py)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -120,7 +125,9 @@ HTTP API (JSON in and out):
                               (the settings folder's patches/<name>.json, store.Library) and make
                               it the patch's name; {"ok", "name"}, {"ok": false, "exists": <the
                               name kept>} for a name taken (the page asks, then sends overwrite)
-                              or {"ok": false, "error"} (a name that can't be a file name)
+                              or {"ok": false, "error"} (a name that can't be a file name).
+                              {"again": true}: where it was opened from or last saved to (a file
+                              elsewhere too); {"ok": false, "unnamed": true} if it never was
   POST /api/patch/open        {"name", "bundled"?}: open a patch from the library (or, bundled true,
                               one that ships with the app, bundled.py, unsaved), between frames;
                               {"ok", "name", "frame"} or {"ok": false, "error"}: nothing changed;
@@ -141,6 +148,10 @@ HTTP API (JSON in and out):
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/edit_lock         {"locked"}: lock editing on air, or unlock it until the Outputs have
+                              gone off air (edit_lock.py): {"ok", "edit_lock"}. While it is locked,
+                              whatever would rebuild the running patch is refused: such an edit,
+                              another patch, a canvas size, a Quality that changes the wires
   POST /api/scan              a camera-mapping scan (#342, scanner.py): {"action": "start", "mapping",
                               "camera", "ptz"?, "surface"?, "region"?} (Host.start_scan: lights all the
                               output, a region of it or a surface's part), {"action": "cancel"} or {"action":
@@ -295,6 +306,7 @@ HTTP API (JSON in and out):
                               messages); the panes a page shows go in Host.watch, so they run
   GET  /api/update            the update check (updater.Updater.status): what it found, whether
                               one has finished ("checked") and "check_on_start"
+  POST /api/gpu_apps/dismiss  {}: hide state's "gpu_apps" note until the app starts again; {"ok"}
   POST /api/update/check      {}: check again now (on a thread of its own); {"ok"}
   POST /api/update/settings   {"check_on_start"}: check when the app starts, or not; {"ok"}
   POST /api/update/open       {}: open the update's release page in the browser; {"ok"}
@@ -438,6 +450,7 @@ from . import mesh as mesh_module
 from . import node_graph
 from . import page_source
 from . import page_state
+from . import patch as patch_file
 from . import performance_marks
 from . import qr
 from . import quality
@@ -476,6 +489,7 @@ from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
 from .feedback import OscFeedback
 from .gamepad import GamepadInput
+from .gpu_apps import GpuApps
 from .graph import STAGE_WHITE
 from .group_library import GroupExists
 from .group_library import parse as parse_group
@@ -869,6 +883,8 @@ class App:
         self.shader_thumbs = ShaderThumbs(folder)   # the Shader manager's (#474), one a frame at most
         self.patches = store.Library(os.path.join(folder, PATCHES))
         self.patch_name = None                  # the running patch's name in the library, if it has one
+        self.patch_file = None                  # or the file elsewhere it was opened from or saved to
+        self._kept_opened = 0                   # Host.patches_opened as those were set
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.posts = 0                          # counts the pages' posts other than control messages (page_state.py)
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
@@ -876,6 +892,7 @@ class App:
         self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
         self.controller_feed = ControllerFeed(self.fps)    # the web controller's Viewer pop-out (controller_feed.py)
         self.updater = Updater.for_this_app(folder)    # the update check; __main__ starts it at launch
+        self.gpu_apps = GpuApps(lambda: self.host.memory.card if self.host is not None else None)    # as the updater
         self._threads = []
         self.server = None
         self.url = None
@@ -959,11 +976,14 @@ class App:
                 print(host.gpu_warning, flush=True)
             self.session = settings.Session(host, self.folder)
             self.session.start()
+            self._recall_patch()
+            host.listeners.append(self._forget_replaced)
             if self.session.error:
                 print(self.session.error, flush=True)
             if self.patch_path:
                 try:
                     host.open_patch(self.patch_path)
+                    self._patch_kept(**self._kept_at(self.patch_path))
                 except (OSError, ValueError) as e:      # ManifestError is a ValueError
                     self.session.error = f"can't open the patch: {e}"
                     print(self.session.error, flush=True)
@@ -1358,6 +1378,8 @@ class App:
                 if field == "now_playing" and isinstance(doc, dict):    # what it leaves out: as kept
                     doc = {**settings.read_now_playing(self.folder), **doc}
                 checked[field] = check(doc) if field in body else None
+                if field == "quality" and checked[field] is not None and self.host is not None:
+                    self.host.check_quality(checked[field])     # raises while editing is locked
             field = None
             ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, names, controller, playing = checked.values()
             out = {"ok": True}
@@ -1510,7 +1532,7 @@ class App:
                "unsaved": host is not None and host.unsaved()}
         if host is not None and host.graph is not None:
             names.update({layout.VIEWER_PANE_PREFIX + v["id"]: v["name"] for v in self.viewer_state(host)})
-            ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history())
+            ctx.update(canvas=list(host.size), layout=host.layout(), history=host.history(), edit_lock=host.edit_lock())
             ctx.update(projector_outputs=[{"id": i.id, "name": i.name, "screen": i.send.projector_screen(i)}
                                  for i in list(host.graph.instances.values())
                                  if mapping_module.is_mapping(i) or combine_module.is_combine(i)],
@@ -1620,12 +1642,14 @@ class App:
                 "group_library": kept.listed("group_library", host.group_library.listing),
                 "mappings": kept.listed("mappings", host.mapping_names),
                 "patches": kept.listed("patches", self.patches.names), "patch_name": self.patch_name,
+                "patch_file": os.path.basename(self.patch_file) if self.patch_file else None,
                 "fonts": kept.listed("fonts", fonts_module.SYSTEM.names),
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
+                "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),
@@ -2085,6 +2109,7 @@ class App:
             return {"ok": False, "error": str(e)}
 
         def resize():
+            self.host.check_unlocked()
             patch = self.host.patch()
             patch["canvas"] = [w, h]
             self.host.load_patch(patch, opened=False)     # a new size is an unsaved change
@@ -2293,6 +2318,68 @@ class App:
         return buf.getvalue()
 
     # ------------------------------------------------------------ patches
+
+    def _patch_kept(self, name=None, file=None):
+        """The running patch is the library's `name`, or the `file`, or (neither) no saved one yet."""
+        self.patch_name, self.patch_file = name, file
+        self._kept_opened = self.host.patches_opened
+        if self.session is not None:
+            self.session.keep({"name": name} if name else {"file": file} if file else None)
+
+    def _forget_replaced(self):
+        """The host's listener: another patch opened that the app didn't name (an OSC message's)
+        isn't the one that was: Save mustn't write it over that."""
+        if self.host.patches_opened != self._kept_opened:
+            self._patch_kept()
+
+    def _recall_patch(self):
+        """As the app starts: where the patch it reopened was kept, so Save writes there and what
+        is unsaved is what has changed since it was. None if that is gone."""
+        kept = self.session.kept or {}
+        try:
+            if "name" in kept:
+                name = self.patches.find(kept["name"])
+                doc, where = self.patches.read(kept["name"]), {"name": name}
+            elif "file" in kept:
+                doc, where = patch_file.read(kept["file"]), {"file": kept["file"]}
+            else:
+                return
+        except (KeyError, OSError, ValueError):
+            return self._patch_kept()
+        self._patch_kept(**where)
+        self.host.saved(doc)
+
+    def save_again(self):
+        """File > Save: write the running patch where it was opened from or last saved to;
+        {"ok": False, "unnamed": True} if it never was."""
+        if self.patch_name:
+            return self.save_patch(self.patch_name, overwrite=True)
+        if self.patch_file:
+            return self.save_patch_file(self.patch_file)
+        return {"ok": False, "unnamed": True, "error": "this patch hasn't been saved yet"}
+
+    def save_where(self):
+        """(folder, file name) the system's save dialog starts at: the running patch's, or a new
+        one in the Patches library."""
+        folder = self.patches.folder
+        if self.patch_file:
+            return os.path.split(self.patch_file)
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            pass                                # the dialog opens where it last was
+        return str(folder), (self.patch_name or "patch") + store.EXT
+
+    def _kept_at(self, path):
+        """What _patch_kept takes for a patch file at `path`: its name in the Patches library, or
+        the file where it is elsewhere."""
+        def real(folder):
+            return os.path.normcase(os.path.realpath(folder))
+        path = os.path.abspath(path)
+        stem, ext = os.path.splitext(os.path.basename(path))
+        inside = real(os.path.dirname(path)) == real(self.patches.folder)
+        return {"name": stem} if inside and ext.lower() == store.EXT else {"file": path}
+
     @needs_host
     def save_patch(self, host, name, overwrite=False):
         """Keep the running patch in the Patches library as `name` (see the docstring)."""
@@ -2307,7 +2394,7 @@ class App:
             name = host.keep_patch(lambda patch: self.patches.write(name, patch))
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        self.patch_name = name
+        self._patch_kept(name=name)
         return {"ok": True, "name": name}
 
     def open_patch(self, name, from_bundled=False):
@@ -2340,17 +2427,28 @@ class App:
 
     def open_patch_file(self, path):
         """Open a patch file chosen in the window's file dialog (WindowApi.open_patch_file)."""
-        return self._load(lambda: self.host.open_patch(path), None)
+        kept = self._kept_at(path)
+        return self._load(lambda: self.host.open_patch(path), kept.get("name"), kept.get("file"))
 
     @needs_host
     def save_patch_file(self, host, path):
-        """Write the running patch to a file chosen in the window's file dialog."""
+        """Write the running patch to a file chosen in the window's file dialog, which has asked
+        about replacing one: in the Patches library's folder, as the patch of that name."""
+        if not path.lower().endswith(store.EXT):
+            path += store.EXT
+            if os.path.exists(path):        # not the file the dialog asked about
+                return {"ok": False, "error": f"there is a {os.path.basename(path)} there already: "
+                                              "pick it in the dialog to replace it"}
+        kept = self._kept_at(path)
+        if "name" in kept:
+            return self.save_patch(kept["name"], overwrite=True)
+        path = kept["file"]
         try:
             host.save_patch(path)
         except OSError as e:
             return {"ok": False, "error": f"can't save the patch: {e}"}
-        self.patch_name = None              # kept as a file, as one opened from a file: the library's
-        return {"ok": True}                 # copy of the name it had doesn't hold these changes
+        self._patch_kept(file=path)         # the library's copy of the name it had doesn't hold these changes
+        return {"ok": True}
 
     def touchosc_layout(self):
         """A TouchOSC layout of the running patch (touchosc_export.for_patch: its Perform view on a
@@ -2402,10 +2500,7 @@ class App:
         if host is None or host.graph is None:
             return "No patch is running"
 
-        def watched(o):
-            return (any((o.get(k) or {}).get("showing") for k in ("screen", "projector"))
-                    or bool(o.get("sending")) and o.get("system") in ("ndi", "omt"))
-        live = sorted(iid for iid, o in host.status()["outputs"].items() if watched(o))
+        live = host.shown_outputs()
         if not live:
             return ""
         def named():
@@ -2561,8 +2656,9 @@ class App:
             return {"ok": False, "error": f"can't save the layout: {e}"}
         return {"ok": True, "path": path, **info}
 
-    def _load(self, load, name):
+    def _load(self, load, name, file=None):
         def run():
+            self.host.check_unlocked()          # another patch in place of the one on air
             if devices.local_build() and self.host.graph is not None:
                 try:                        # the running patch's cameras, for the next time it opens
                     devices.remember(self.folder, self.host.patch(),
@@ -2574,7 +2670,7 @@ class App:
         ok, result = self.on_frame_thread(run)
         if not ok:
             return {"ok": False, "error": result}
-        self.patch_name = name
+        self._patch_kept(name, file)
         return {"ok": True, "name": name, "frame": result}
 
     @staticmethod
@@ -2604,6 +2700,13 @@ class App:
             return {"ok": False, "error": result}
         frame, added = result
         return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
+
+    @needs_host
+    def lock_edits(self, host, locked):
+        """Lock editing on air, or unlock it by hand (POST /api/edit_lock; Host.lock_edits): {"ok",
+        "edit_lock"}."""
+        host.lock_edits(locked)
+        return {"ok": True, "edit_lock": host.edit_lock()}
 
     def tidy(self):
         """Tidy the node graph (node_graph.tidy, one undo step): {"ok", "frame", "positions": {box
@@ -3010,13 +3113,16 @@ def _handler(app):
             if path == "/api/full_screen/check":
                 return self._json(app.check_full_screen(body.get("display", "")))
             if path == "/api/patch/save":
-                return self._json(app.save_patch(body.get("name"), bool(body.get("overwrite"))))
+                return self._json(app.save_again() if body.get("again") is True
+                                  else app.save_patch(body.get("name"), bool(body.get("overwrite"))))
             if path == "/api/patch/open":
                 return self._json(app.open_patch(body.get("name"), bool(body.get("bundled"))))
             if path == "/api/patch/new":
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/edit_lock":
+                return self._json(app.lock_edits(body.get("locked") is not False))
             if path == "/api/shader":
                 return self._json(app.add_shader(body))
             if path == "/api/import_shaders":
@@ -3078,6 +3184,9 @@ def _handler(app):
                 return self._json(app.midi_pad(body))
             if path == "/api/midi/dmx":
                 return self._json(app.midi_dmx(body))
+            if path == "/api/gpu_apps/dismiss":
+                app.gpu_apps.dismiss()
+                return self._json({"ok": True})
             if path == "/api/update/check":
                 app.updater.check_async()
                 return self._json({"ok": True})

@@ -67,7 +67,7 @@ def test_nothing_typed_or_no_patch_finds_nothing_and_a_box_without_a_name_shows_
 
 def test_the_find_box_is_in_the_graph_bar_and_ctrl_f_and_edit_open_it():
     text = page()
-    assert 'className: "graph-find"' in text and "bar.append(crumb, removeBtn, fitBtn, tidyBtn, findInput" in text
+    assert 'className: "graph-find"' in text and "bar.append(crumb, lockBtn, removeBtn, fitBtn, tidyBtn, findInput" in text
     assert keys.BY_ID["graph_find"].keys == ("Mod+F",) and keys.BY_ID["graph_find"].scope == keys.NODE_GRAPH
     found = item(menu_of(menu.build("main", CTX), "Edit"), "Find in node graph…")
     assert found["action"] == "graph_find" and "graph_find" in menu.ACTIONS

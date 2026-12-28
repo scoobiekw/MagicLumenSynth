@@ -94,6 +94,17 @@ function dimIdle(inst, paused) {
   if (thumb.title !== title) thumb.title = title;
 }
 
+// The programs holding a lot of the graphics card's memory (gpu_apps.py): in the main window until
+// they are closed, or dismissed until the app starts again.
+function gpuAppsNote(text) {
+  const b = $("gpuApps");
+  if (WINDOW !== "main" || (b.dataset.text || "") === (text || "")) return;
+  b.dataset.text = b.textContent = text || "";
+  if (!text) return;
+  const ok = Object.assign(document.createElement("button"), {textContent: "Got it", title: "Hide this until the app starts again"});
+  ok.onclick = () => api("/api/gpu_apps/dismiss", {});
+  b.append(" ", ok);
+}
 // The host's tally (#396): "on_air" (red), "previewed" (green) or "idle", as classes on el.
 const TALLY_WORDS = {on_air: "On air", previewed: "Previewed", idle: "Idle"};
 function frameText(o) {                 // the frame an Output sends (services.py SendService.frame, #427)
@@ -272,6 +283,7 @@ function render(s) {
   if (s.host_error) return tiles.update(s);
   blackoutBadge(s.blackout);
   $("gpuWarning").textContent = s.gpu_warning ? "GPU: " + s.gpu_warning : "";
+  gpuAppsNote(s.gpu_apps);
   $("sessionError").textContent = s.session_error || "";
   const sig = s.instances.map(i => i.id + ":" + i.module + ":" + (i.inputs || []).length       // a Router's inputs grow
     + ":" + (i.layers ? i.layers.length : "")                     // a Compositor's layers grow
@@ -294,7 +306,7 @@ function render(s) {
   renderClock(s.clock);
   renderLink(s.link);
   renderFps(s.fps);
-  $("patchName").textContent = (s.patch_name ? `Patch: ${s.patch_name}` : "Patch: not saved") + (s.unsaved ? " •" : "");
+  $("patchName").textContent = (s.patch_name || s.patch_file ? `Patch: ${s.patch_name || s.patch_file}` : "Patch: not saved") + (s.unsaved ? " •" : "");
   $("patchName").title = s.unsaved ? "Changed since it was opened or saved" : "";
   const sw = $("stageWhite");
   if (document.activeElement !== sw) sw.value = s.stage_white;
