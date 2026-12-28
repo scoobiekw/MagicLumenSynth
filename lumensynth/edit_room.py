@@ -1,10 +1,11 @@
 """Whether the graphics card has room for a live edit while an Output is on air.
 
 A live edit builds a whole new Graph beside the running one (ADR 0017), so for a moment the card
-holds the patch twice: on NYEE at 1600 x 900, about 750 MB more. Without that room the driver moves
-pictures out to the computer's memory and back, and the picture stops meanwhile. So an edit that
-rebuilds the patch is refused while an Output is shown or received and the card has less free than
-the edit needs. Off air no edit is refused, and neither is one that only places or names boxes.
+holds the pictures of what runs twice (ADR 0018; every module's, when this was measured: on NYEE at
+1600 x 900, about 750 MB more). Without that room the driver moves pictures out to the computer's
+memory and back, and the picture stops meanwhile. So an edit that rebuilds the patch is refused while
+an Output is shown or received and the card has less free than the edit needs. Off air no edit is
+refused, and neither is one that only places or names boxes.
 
 The driver's figure alone misses a card that is already overfull: it counts the room the driver
 made by moving pictures out. So the room is also what is left of the card after everything all

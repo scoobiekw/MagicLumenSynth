@@ -265,7 +265,10 @@ def test_spares_over_the_limit_go_one_at_a_time_the_oldest_first(ctx, monkeypatc
 
 @pytest.fixture
 def small_pool(host, monkeypatch):
-    """The host with a pool that keeps one picture where the card's free memory doesn't let it keep more."""
+    """The host with a pool that keeps one picture where the card's free memory doesn't let it keep more.
+    The window shows all of its patch, whose pictures only what runs has (ADR 0018)."""
+    host.watch(["fringes", "left", "right", "other"])
+    host.run_frame()
     one = max(gl_pool.texture_bytes(*shape) for shape in host.graph.shapes())
     monkeypatch.setattr(gl_pool, "LIMIT", one)
     host.card = 8 * GB

@@ -1225,6 +1225,44 @@ Lowercasing names, which the scan began with, is not one of them: a Swap called 
 for about 4 ms with the profiler on, a frame six times. Numbering a Swap's boxes was the part of it that
 paid, and is in #893. Drawing the warm-up into one pixel saves 1 to 2 ms: not worth it.
 
+## Addendum, 2026-12-27: pictures only for the modules that run (#893)
+
+**The question.** Whether an edit at Quality High fits an 8 GB card once idle modules hold no pictures (ADR 0018),
+and what that costs a cut to a hidden chain.
+
+**The short answer.** It fits: an edit on the show patch at High goes from 1.6 to 2 s down to about 125 ms, and the
+frames between edits are steady again. **An edit still drops frames at both qualities**, and at Medium
+it is hardly faster. A cut is up to about 1 ms longer while the pool has spares. With none, a whole
+hidden side at High takes one frame of 28 ms.
+
+**How it was measured.** As in the addendum above, on a copy of the show patch at 1920x1080: main (8ab0d7c4) and
+the new code by turns, two rounds of 6 edits each. "In all" is a median, ms, one per round:
+
+| | Medium, before | after | High, before | after |
+| --- | --- | --- | --- | --- |
+| Swap `side_a` | 114, 117 | 110, 112 | 1679, 1890 | 127, 127 |
+| Add a module | 108, 107 | 106, 102 | 1940, 1951 | 121, 120 |
+| Wire it | 107, 108 | 104, 102 | 2050, 1672 | 120, 121 |
+| Remove it | 108, 108 | 106, 104 | 1623, 1686 | 122, 125 |
+| A frame between edits, 95th percentile | 5.9, 5.9 | 6.2, 6.1 | 85, 115 | 6.6, 6.8 |
+| Pictures at most, spares included | 4.46 GB | 2.91 GB | 8.19 GB | 5.23 GB |
+| Free on the card between edits | 1.21 GB | 2.9 GB | 0.57 GB | 1.00 GB |
+
+**Cuts.** The longest frame of a cut to what was hidden, ms, the median of 4 cuts at Medium and 2 at High. "No
+spares" empties the pool first, which is the worst case; an edit or a cut back fills it again:
+
+| | Medium, before | after | after, no spares | High, before | after | after, no spares |
+| --- | --- | --- | --- | --- | --- | --- |
+| Program to a hidden source | 5.0 | 5.1 | 6.1 | 6.4 | 6.0 | 9.4 |
+| Side A's effects, dry to wet | 4.8 | 5.2 | 7.4 | 5.8 | 5.6 | 17.1 |
+| Crossfader to a hidden Side B | 5.5 | 6.1 | 10.1 | 6.6 | 7.2 | 28.1 |
+| Another effect on the FX return | 5.4 | 5.5 | 5.9 | 7.2 | 7.3 | 7.5 |
+
+The first pick of the Delay after a patch load takes a frame of 38 to 40 ms, before and after: its frames are made then.
+
+**Not measured**: real cameras, NDI, projectors and sound, 4K, any other graphics card, and a card another program
+has filled.
+
 ## Candidate tickets
 
 Not filed. Each is a title and two lines.

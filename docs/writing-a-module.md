@@ -48,7 +48,8 @@ Some words you will meet:
 1. **It moves the parameters on.** Floats glide to their new values, rate parameters add up, and
    modulators swing (`lumensynth/params.py`).
 2. **It decides who runs.** An instance runs if its picture reaches an Output or a Viewer that is
-   showing (and a Tracker always runs). The rest are idle and keep their last frame (`lumensynth/on_air.py`).
+   showing (and a Tracker always runs). The rest are idle (`lumensynth/on_air.py`),
+   and soon hold no picture of their own ([ADR 0018](adr/0018-an-idle-module-has-no-pictures-of-its-own.md)).
 3. **It runs them in wire order**, each after what feeds it. In a loop, one wire carries the
    previous frame (`_ordered` in `graph.py`).
 4. **It skips work where it can** (`_run` in `graph.py`):
