@@ -69,9 +69,9 @@ as many spares as the next edit can take, while 1 GB of the card stays free, and
 | Remove it | 136, 139 | 107, 108 | 2069, 1933 | 1865, 1718 |
 | Free on the card between edits | 2.51 GB | 1.22 GB | 0.56 GB | 0.56 GB |
 
-At High nothing changes: the card has no room for more. The gain goes with the memory, about 5 ms an edit
-for each 0.25 GB of spares, with no smaller amount that gives most of it (a Swap with 1.25, 1.5 and 1.75 GB:
-142, 134 and 128 ms).
+At High nothing changes: the card has no room for more. Fewer spares gain less. With 1.25, 1.5,
+1.75, 2.0 and 2.2 GB of them, one run each, a Swap took 142, 134, 128, 128 and 116 ms and adding a module 129,
+128, 120, 111 and 110: 2 GB is enough for adding a module, and a Swap wants all of it.
 
 ## The idea
 
