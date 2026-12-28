@@ -127,6 +127,9 @@ FOCUS_REST = 0.2, 0.9, 0.5  # seconds after its stop until it is sent once more,
                         # since: still moving, the stop was missed (_rest)
 FOCUS_STALL = 1.5       # seconds without getting nearer: it can't get there
 REFOCUS = 1.0           # seconds the zoom rests before manual focus is asked for again (Settings._keep_manual)
+ZOOM_STEP = 0.025       # a change of `zoom` this small is a step, a tap of + or -: a run timed, at the slowest speed (_step_zoom)
+ZOOM_NEAR = 0.004       # it is where it was asked to be when it rests this close
+ZOOM_QUEUE = 0.6        # seconds of steps still to run beyond which it is followed instead (a fader, or fast taps)
 ZOOM_SLACK = 0.02       # the zoom's landing: its lens rests in steps of up to 1.6% of the Tongveo's range
 
 
@@ -434,6 +437,9 @@ class Drive:
         self.following = False                  # the zoom is on its way to cmd by drives (_follow_zoom)
         self.zoom_way = 0.0                     # the drive following sent last: raw units/s, signed
         self.asked = collections.deque()        # (from when, raw units/s) of its drives and stops, FOLLOW_LAG back
+        self.zoom_steps = 0.0                   # seconds of small steps still to run, tele + (_step_zoom)
+        self.zoom_ran = 0.0                     # when they were last reckoned
+        self.zoom_rest = None                   # after their stop, until the lens rests: (the way it drove, the readback, since when, stopped twice)
         self.zoom_to = False                    # in speed mode: on its way to a zoom that was set
         self.zoom_still = None                  # following: (the readback, since when, when last asked again)
         self.zoom_stuck = None                  # the readback of a zoom that didn't move when driven
@@ -511,12 +517,13 @@ class Drive:
             self.held[axis] = None
             if min(max(want, lo), hi) != c:
                 if axis == "zoom" and p.zoom_drive and a is not None:
-                    self.cmd[axis], self.following = min(max(want, lo), hi), True
+                    self.cmd[axis] = min(max(want, lo), hi)
+                    self._zoom_set(self.cmd[axis] - c)
                 else:
                     self.cmd[axis] = glide(c, want, lo, hi, limit * p.top(axis) * dt)
                 self.moved_at[axis] = now
                 self.pushed.add(axis)
-            elif axis == "zoom" and self.following:
+            elif axis == "zoom" and (self.following or self._stepping()):
                 pass                            # on its way there
             elif axis == "zoom" and self.zoom_to:
                 self.zoom_to = False            # there, or sent there: speed mode reads it back again
@@ -529,10 +536,63 @@ class Drive:
         self.zoom_seen = float(params["zoom"]), m.adopt.get("zoom")
         if self.following and (self.zoom_to or params["zoom_mode"] == "position") and actual.get("zoom") is not None:
             self._follow_zoom(m, float(actual["zoom"]), ranges["zoom"], now, limit)
+        elif self._stepping() and not speeds["zoom"]:
+            self._step_zoom(m, actual.get("zoom"), ranges["zoom"], now)
         else:
             self._unfollow()                    # a rocker took over, or the readback is lost
             self._zoom(m, params, ranges, speeds, limit)
         return m
+
+    def _zoom_set(self, by):
+        """`zoom` was set, `by` from where it was going: a small step more to run, or a way to follow."""
+        run = by * abs(self.profile.span("zoom")) / self.profile.drive_table("zoom")[0][1]
+        self.following = self.following or abs(by) > ZOOM_STEP or abs(self.zoom_steps + run) > ZOOM_QUEUE
+        self.zoom_steps, self.zoom_rest = (0.0, None) if self.following else (self.zoom_steps + run, self.zoom_rest)
+
+    def _stepping(self):
+        return bool(self.zoom_steps) or self.zoom_rest is not None
+
+    def _step_zoom(self, m, a, limits, now):
+        """Run the small steps asked for: a drive at the slowest speed, ended by time, as the focus's
+        are (Settings._steps), so taps a finger's pace apart are one movement. A jump to a position
+        for each made the lens start and stop, and one sent during another's paused it: measured on
+        the Tongveo, a second before the first showed, and past the last and back. The stop goes twice, and again
+        until readback `a` rests (a missed one would run on to the lens's end), which `zoom` then takes
+        unless it is as good as there."""
+        way = 1 if self.profile.span("zoom") > 0 else -1        # the raw direction of tele
+        going = (self.zoom_way > 0) - (self.zoom_way < 0) if self.driving["zoom"] else 0
+        if going:                               # it has run since the last frame
+            left = self.zoom_steps - going * (now - self.zoom_ran)
+            self.zoom_steps = 0.0 if left * self.zoom_steps <= 0 and self.zoom_steps * going > 0 else left
+        self.zoom_ran = now
+        to = (self.zoom_steps > 0) - (self.zoom_steps < 0)
+        if going and to != going:               # done, or turned round: stopped first
+            self.driving["zoom"], self.zoom_rest = False, (going, None, now, False)
+            self._going(0.0, now)
+            self._ask(m, "zoom", visca.zoom_stop())
+        elif to and not going:
+            if self.zoom_rest is None or self.zoom_rest[0] == to or now - self.zoom_rest[2] >= FOCUS_TURN:
+                self.driving["zoom"], self.zoom_rest = True, None
+                speed, rate = self.profile.drive_table("zoom")[0]
+                self._going(to * rate, now)
+                self._ask(m, "zoom", visca.zoom_drive(to * way, speed))
+        elif not to and self.zoom_rest is not None:
+            gone, was, since, twice = self.zoom_rest
+            again, caught_up, watch = FOCUS_REST
+            if was is None:
+                if not twice and now - since >= again:
+                    m.commands["zoom"] = visca.zoom_stop()
+                    self.zoom_rest = gone, None, since, True
+                elif a is not None and now - since >= caught_up:
+                    self.zoom_rest = gone, a, now, True
+            elif a is not None and now - since >= watch:
+                if abs(a - was) > 1e-4:
+                    m.commands["zoom"] = visca.zoom_stop()
+                    self.zoom_rest = gone, None, now, False
+                else:
+                    self._unfollow()
+                    if abs(a - self.cmd["zoom"]) > ZOOM_NEAR:
+                        self._take(m, "zoom", a, *limits, now)
 
     def _follow_zoom(self, m, a, limits, now, limit):
         """Take the zoom to cmd["zoom"], which may be moving (a fader), smoothly. Absolute moves in
@@ -599,6 +659,7 @@ class Drive:
 
     def _unfollow(self):
         self.following, self.zoom_way, self.zoom_still = False, 0.0, None
+        self.zoom_steps, self.zoom_rest = 0.0, None
         self.asked.clear()
 
     def _take(self, m, axis, a, lo, hi, now, moved=True):
