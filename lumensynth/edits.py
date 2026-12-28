@@ -111,30 +111,33 @@ RENAME_INSTANCE = PREFIX + "/instance/rename"   # <id> <new id> (renames in plac
 ADDRESSES = (ADD_INSTANCE, REMOVE_INSTANCE, ADD_WIRE, REMOVE_WIRE, RENAME_INSTANCE)
 
 
-def _find(patch, iid):
-    """The id of the patch's instance `iid`, ignoring case. Raises ManifestError."""
+def _place_of(patch, iid):
+    """Where in the patch's list its instance `iid` is, ignoring case. Raises ManifestError."""
     if isinstance(iid, str):
-        for inst in patch["instances"]:         # as written, which nearly every edit has: a Swap asks a
-            if inst.get("id") == iid:           # hundred times, so not lowercasing every id each time
-                return iid
+        for n, inst in enumerate(patch["instances"]):   # as written, which nearly every edit has: a Swap asks
+            if inst.get("id") == iid:                   # a hundred times, so not lowercasing every id each time
+                return n
         low = iid.lower()
-        for inst in patch["instances"]:
+        for n, inst in enumerate(patch["instances"]):
             if str(inst.get("id", "")).lower() == low:
-                return inst["id"]
+                return n
     raise ManifestError(f"no instance {iid!r} in the patch")
 
 
 def instance(patch, iid):
     """The patch's instance dict with id `iid`, ignoring case. Raises ManifestError."""
-    found = _find(patch, iid)
-    return next(i for i in patch["instances"] if i["id"] == found)
+    return patch["instances"][_place_of(patch, iid)]
+
+
+def _find(patch, iid):
+    """The id of the patch's instance `iid`, ignoring case. Raises ManifestError."""
+    return instance(patch, iid)["id"]
 
 
 def _own(patch, iid):
     """instance(), as a dict of apply's own in place of the one shared with the patch it was given: its
     fields may be set and taken away, but not changed inside."""
-    found = _find(patch, iid)
-    n = next(n for n, i in enumerate(patch["instances"]) if i["id"] == found)
+    n = _place_of(patch, iid)
     inst = patch["instances"][n] = dict(patch["instances"][n])
     return inst
 
@@ -166,10 +169,14 @@ def readable(iid):
 def renumber(instances, taken):
     """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
     the instances `taken` and of those numbered before them."""
-    taken, names = list(taken), {}
+    low, names, last = {str(i.get("id", "")).lower() for i in taken}, {}, {}
     for inst in instances:
-        names[inst.get("id")] = free_id({"instances": taken}, str(inst.get("module")))
-        taken.append({"id": names[inst.get("id")]})
+        module = str(inst.get("module"))
+        n = last.get(module, 0) + 1             # (ids are only added, so none before it came free)
+        while f"{module}{n}".lower() in low:
+            n += 1
+        last[module], names[inst.get("id")] = n, f"{module}{n}"
+        low.add(f"{module}{n}".lower())
     return names
 
 
@@ -184,7 +191,8 @@ def _add(patch, inst, base_name=None):
     inst = plain_copy(inst)
     if not isinstance(inst, dict) or not isinstance(inst.get("module"), str):
         raise ManifestError(f"{ADD} needs an instance with a module")
-    inst.setdefault("id", free_id(patch, inst["module"]))
+    if "id" not in inst:
+        inst["id"] = free_id(patch, inst["module"])
     if "name" not in inst:                      # its module's own name, numbered as its id, else from its id
         base = base_name(inst) if base_name else None
         iid, module = str(inst["id"]), inst["module"]

@@ -337,7 +337,7 @@ def _shown(gid):
 
 def _show(group, param, name=None, cid=None, shown=True, page=None, reveal=False, switch=False):
     controls = group.setdefault("controls", [])
-    if any(list(c["param"]) == list(param) for c in controls):
+    if any(c["param"][0] == param[0] and c["param"][1] == param[1] for c in controls):
         raise ManifestError(f"{param[0]}/{param[1]} is already a Control of {group.get('name')}")
     cid = _unique(str(cid or param[1]), [c["id"] for c in controls])
     controls.append({"id": cid, "name": name.strip() if isinstance(name, str) and name.strip() else readable(param[1]),

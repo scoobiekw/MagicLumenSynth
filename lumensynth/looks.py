@@ -15,7 +15,6 @@ instances and wires are as in a patch (host.py's docstring): versions pinned, pa
 glides, depths and modulators, so a copy made with an older module version opens as a patch
 does. cut and paste_edits are Copy and Paste's (node_graph.py, #242).
 """
-import copy
 import json
 import os
 import re
@@ -29,6 +28,7 @@ from .edits import readable
 from .edits import renumber
 from .manifest import ManifestError
 from .on_air import reach
+from .plain_copy import plain_copy
 from .store import Library
 from .viewers import OUTPUT
 from .viewers import VIEWER
@@ -58,9 +58,9 @@ def _cut(patch, ids):
     outside, all copies of the patch's."""
     ids = set(ids)
     inside = lambda end: end[0] in ids      # noqa: E731
-    return ([copy.deepcopy(i) for i in patch["instances"] if i["id"] in ids],
-            [copy.deepcopy(w) for w in patch["wires"] if inside(w["from"]) and inside(w["to"])],
-            [copy.deepcopy(w) for w in patch["wires"] if not inside(w["from"]) and inside(w["to"])])
+    return ([plain_copy(i) for i in patch["instances"] if i["id"] in ids],
+            [plain_copy(w) for w in patch["wires"] if inside(w["from"]) and inside(w["to"])],
+            [plain_copy(w) for w in patch["wires"] if not inside(w["from"]) and inside(w["to"])])
 
 
 def cut(patch, ids):
@@ -75,7 +75,7 @@ def cut(patch, ids):
     for i in ids:
         g = groups_module.find(patch, i)
         if g is not None:
-            records.append(copy.deepcopy(g))
+            records.append(plain_copy(g))
             chosen += g["members"]
         else:
             chosen.append(edits_module.instance(patch, i)["id"])
@@ -142,7 +142,7 @@ def _add_edits(patch, instances, wires, fresh_names=False, offset=(0, 0)):
     names = renumber(instances, taken)                   # new names: none the patch has, or had
     if len(names) != len(instances):
         raise ManifestError("two of the boxes to add have the same id")
-    copies = [{**copy.deepcopy(i), "id": names[i.get("id")]} for i in instances]
+    copies = [{**plain_copy(i), "id": names[i.get("id")]} for i in instances]
     for new in copies:                                   # a Viewer copied with the Output it follows
         params = new.get("params")
         if new["module"] == VIEWER and isinstance(params, dict) and params.get(OUTPUT) in names:
@@ -197,7 +197,7 @@ def _group_edits(patch, records, names, offset, outside):
     Group's held input follows a source copied with it, else it is kept if `outside`
     ({lowercase id: id}: Paste with inputs' sources) has it."""
     taken = {"instances": [*patch["instances"], *({"id": n} for n in names.values())],
-             groups_module.FIELD: copy.deepcopy(groups_module.of(patch))}
+             groups_module.FIELD: [*groups_module.of(patch)]}
     shown = {str(g.get("name", "")).lower() for g in groups_module.of(patch)}
     out, new_ids = [], {}
     for g in records:
