@@ -408,12 +408,46 @@ than 3.
 - Weak spots: half the votes came within 2 seconds, under four beats; 69% hot (52% and 38%
   before) leaves little to tell apart; every vote was at 120 beats a minute.
 
-**For Fishered, now:** two colours, slow by default with speed left to the performer, and the swell
-as a choice, since none of them came out ahead. Line count stays a control with a sparse default.
-
 **Round 4, pairs, predictions written before it was shown.** 45 pairs of moving patterns, the better
 one picked: 15 between kinds of swell, 6 between swell lengths (1, 2 and 4 beats), 6 between movement
 speeds, 6 between numbers of colours and 12 between shapes. In the first four the two sides differ in
 one thing only. Predicted: the slower movement wins, the longer swell wins, and two colours beat
 both one and three. No prediction for which kind of swell or which shape. With 6 to a question, only
 a near clean sweep will mean anything.
+
+**Round 4 results:** 10 of the 45 got "can't choose", none of them between shapes.
+
+- **Shapes could be told apart.** All 12 shape pairs got a pick: two shapes won all three of theirs
+  and two lost all three.
+- **Faster won.** Round 3's speed beat half and quarter speed in all 4 pairs that got a pick
+  (p = 0.12). I had predicted the reverse, from "faster is less appealing", so that comment did not
+  mean slower than this. Nothing faster was shown.
+- **Swell length: no answer.** 4 of 6 could not choose.
+- **Swell kind: no clear answer.** Of 5 pairs each, ties counting half: size 4, none 3.5, glow 3,
+  ripple 2, shape swell 1.5, turn swell 1. Size never lost. My reading after the fact: the two that
+  bend or turn the drawing came last.
+- **Colours: no support for two over three.** Three beat two in 2 of 3 pairs; one against two went
+  1, 1 and a tie. Round 3's 0 of 6 may have been that shape.
+- **Predictions:** right in 0 of 4 decided pairs on speed, 1 of 2 on length, 1 of 2 on one or two
+  colours and 1 of 3 on two or three.
+
+The two shapes that won all their pairs:
+
+| | A | B |
+| --- | --- | --- |
+| movement | two pens turning against each other | pen morph |
+| corners | 4 | 4 |
+| bulge | 0.563 | 0.794 |
+| corner depth | 1.541 | 1.743 |
+| inner radius | 1.247 | 1.291 |
+| arm | 1.440 | 1.378 |
+| pen | -0.084 - 0.920i | -0.249 - 0.656i |
+
+Shape A was also hot with both its motions in round 2 and with all six swells in round 3, so it is
+the best supported of any.
+
+**For Fishered, now** (replacing the advice above on speed and colour): the shape controls matter
+most, with A and B as starting presets. Move at round 3's speed (a counter-turning pen goes once
+round in 32 beats, the pen morph cycles in 8) with a control either side of it. Colour is the
+performer's, two by default. The swell is a choice, size first. Line count stays a control with a
+sparse default.
