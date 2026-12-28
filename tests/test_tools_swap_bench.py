@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import swap_bench  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
+from lumensynth import ptz  # noqa: E402
 
 INSTRUMENT = os.path.join(ROOT, "patches", "performance_instrument.json")
 SMALL = ["--size", "96", "54", "--switches", "1"]
@@ -91,8 +92,32 @@ def test_a_patch_is_read_so_that_nothing_in_it_moves_shows_or_sounds():
                            {"id": "full", "module": "fullscreen_out", "params": {"display": "Projector", "on": True}},
                            {"id": "map", "module": "mapping", "mapping": {"screen": {"name": "P1", "window": True}}}]}
     quiet = {i["id"]: i for i in swap_bench.quiet(patch)["instances"]}
-    assert quiet["head"]["params"]["address"] == ""
+    assert quiet["head"]["params"]["address"] == "none"
     assert quiet["clip"]["params"]["volume"] == 0
     assert quiet["full"]["params"] == {"display": "none", "on": True}        # still on air: what it shows still runs
     assert "screen" not in quiet["map"]["mapping"]
     assert patch["instances"][0]["params"]["address"] == "auto"
+
+
+def test_a_head_that_finds_its_camera_by_its_ndi_source_opens_none(ctx, tmp_path, monkeypatch):
+    """Through the Host: an address it doesn't take (as "" is) would leave the head on auto, and so on
+    the camera the NDI source's name gives."""
+    opened = []
+
+    class Camera(ptz.PtzService.client_factory):
+        def __init__(self, address, *args, **kwargs):
+            opened.append(address)
+            super().__init__(("127.0.0.1", 9), *args, **kwargs)      # (the discard port: no camera)
+
+    monkeypatch.setattr(ptz.PtzService, "client_factory", Camera)
+    patch = {"instances": [{"id": "head", "module": "ptz"},
+                           {"id": "cam", "module": "ndi_in", "params": {"source": "CAMERA (Cam, 192.0.2.1)"}}],
+             "wires": [], "groups": [{"id": "ptz_cam", "name": "Cam", "members": ["head", "cam"]}]}
+    for given, found in ((patch, [("192.0.2.1", 52381)]), (swap_bench.quiet(patch), [])):
+        opened.clear()
+        with swap_bench.open_host((64, 36), ctx, str(tmp_path)) as host:
+            host.load_patch(given)
+            for n in range(3):
+                host.set_time(n / 60)
+                host.run_frame()
+        assert opened == found

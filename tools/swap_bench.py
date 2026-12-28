@@ -124,7 +124,7 @@ def quiet(patch):
     for inst in patch.get("instances", []):
         module, given = inst.get("module"), inst.setdefault("params", {})
         if module == "ptz":
-            given["address"] = ""
+            given["address"] = "none"       # ("" isn't an address it takes: it would find its camera by itself)
         elif module == "media":
             given["volume"] = 0
         elif module == "fullscreen_out":
