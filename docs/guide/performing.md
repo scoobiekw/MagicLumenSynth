@@ -68,9 +68,11 @@ The app follows the best tempo source it can find, in the order you set with **O
 **÷2** and **×2** halve and double the tempo. **Resync** makes the nearest beat the start of a bar.
 
 Link, Pulse and MIDI clock (while its song plays) say where their beats fall, and the app's beats fall with
-theirs. When one takes over, the tempo glides to it over 2 seconds; with Pulse and MIDI clock the beat then runs
-a little faster or slower, for a beat at most, to meet them. Resolume sends only its tempo, so the app counts its
-own beats at it.
+theirs. Over Link its bars match too. When one takes over, the tempo glides to it over 2 seconds, and then the
+beat runs a little faster or slower until it meets theirs: for a beat at most with Pulse and MIDI clock, for a bar
+at most with Link (2 seconds at 120 BPM in 4/4). It eases the same way when Link's bar moves, as when a peer joins.
+Nothing jumps, so until it has met them a Strobe or a Take can land off the music. Resolume sends only its tempo,
+so the app counts its own beats at it.
 
 On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
 in a bar, and buttons that move the tempo by 1 BPM.

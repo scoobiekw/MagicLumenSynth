@@ -9,10 +9,13 @@ Every time is the host's (seconds, as Host.set_time sets it), passed in as `now`
 never sleep.
 
 On the source's beats: a leader that sends where its beats fall (`phase`) has the master's whole
-beats brought onto its own, so what lands on a beat lands on its beat. After a takeover's glide
-(and when a MIDI Start or Song Position moves the song's beats) the master's beat runs between
-half and one and a half times as fast as the leader's until the two agree, the shorter way round:
-a beat of the leader's at most. It never runs back for it and passes no quantize point over.
+beats brought onto its own, so what lands on a beat lands on its beat, and one whose beats carry
+the bar (`bars`: Link) has the master's place in the bar brought onto its own. After a takeover's
+glide (and when a MIDI Start or Song Position moves the song's beats, or Link's beat moves, or the
+beats per bar change under it) the master's beat runs between half and one and a half times as
+fast as the leader's until the two agree, the shorter way round: for a beat of the leader's at
+most, or a bar with Link. It never jumps or runs back for it and passes no quantize point over.
+Only the first leader, before anything is on the beat, takes its place at once.
 
 Lag compensation (#943): the picture is seen late, by the delay of what comes after the host
 (`lag_ms`, one amount for the rig). There are two beats:
@@ -39,8 +42,9 @@ Optionally:
     phase(now)   how far into its own beat `now` is, 0-1 (0: on a beat), or None while it doesn't
              know (Resolume sends no beats; a stopped MIDI song has none)
     bars     True for a source whose beats carry the bar (Link): while it leads, the master lines
-             its bars up with them, moving its count by whole bars only. Such a source has a
-             `quantum`, which the master keeps at its beats per bar.
+             its bars up with them, its count ending up whole bars away from theirs. The master's
+             beat runs at its tempo and is steered onto their place, so when they move it eases
+             after them. Such a source has a `quantum`, which the master keeps at its beats per bar.
     on_master(now, bpm, leading)   called after every update with the master's tempo and
              whether it follows this source (how Link offers the host's tempo to its peers)
     take_tempo(bpm, now)   a tempo tapped while this source leads (MasterClock.tap_tempo): a
@@ -68,7 +72,7 @@ DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 16
 LAG_RANGE = (-200.0, 500.0)  # ms of Lag compensation: how late the picture is seen (minus: early)
 LAG_GLIDE = 0.5             # the share of the counted beat's step the picture beat may gain or lose on it
-PHASE_GLIDE = 0.5           # the share of the leader's step the beat may gain or lose coming onto its beats
+PHASE_GLIDE = 0.5           # the share of the leader's step the beat may gain or lose coming onto its place
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 DEFAULT_QUANTIZE = "next_beat"                          # the global one's (MasterClock.quantize, #903)
 
@@ -486,14 +490,14 @@ class MasterClock:
             self.leader = leader.id
             self._returning.discard(leader.id)
             self._glide = None if first else (now, self.bpm)
-        self._advance(leader, now, dt)
+        self._advance(leader, now, dt, first)
         self._move_early(self.beat - counted, first)
         for s in self.sources.values():
             hook = getattr(s, "on_master", None)
             if hook is not None:
                 hook(now, self.bpm, s.id == self.leader)
 
-    def _advance(self, leader, now, dt):
+    def _advance(self, leader, now, dt, first):
         target = leader.bpm(now)
         target = target if valid_bpm(target) else self.bpm
         own = leader.beat(now)
@@ -514,25 +518,28 @@ class MasterClock:
             return
         if self._following != leader.id:                    # its beats, carrying on from ours
             self._offset = self.beat - own
-            if leader.bars:                                 # ...in whole bars: its bars are ours
-                bar = self.beats_per_bar
-                self._offset = bar * round(self._offset / bar)
             self._following = leader.id
-        else:                                               # its whole beats come onto ours
-            self._offset += self._onto(leader.phase(now), own + self._offset, own - self._own)
+            if first:                                       # nothing is on the beat yet: there at once
+                self._offset += self._short(leader, now, own)
+        else:
+            step = own - self._own
+            if leader.bars and valid_bpm(leader.bpm(now)):  # its beat may move (a peer joins): ours runs
+                step = dt * target / 60.0                   # on at the tempo and eases after it
+                self._offset = self.beat + step - own
+            most = PHASE_GLIDE * max(step, 0.0)             # of the leader's step: so never back
+            self._offset += min(max(self._short(leader, now, own), -most), most)
         self._own = own
         self.beat = own + self._offset
 
-    @staticmethod
-    def _onto(phase, beat, step):
-        """What to add to `beat` this update to bring its whole numbers onto the leader's beats
-        (`phase`: how far into one the leader is; None: it doesn't say, so nothing): the shorter
-        way round, by at most PHASE_GLIDE of the leader's own `step`, so it never runs back."""
-        if phase is None:
+    def _short(self, leader, now, own):
+        """The shorter way, in beats, from where `own` plus the offset stands to the leader's
+        place: in its bar for one whose beats carry it (Link), else in its beat; 0 for one that
+        says neither."""
+        length = self.beats_per_bar if leader.bars else 1
+        place = own % length if leader.bars else leader.phase(now)
+        if place is None:
             return 0.0
-        short = (phase - beat + 0.5) % 1.0 - 0.5
-        most = PHASE_GLIDE * max(step, 0.0)
-        return min(max(short, -most), most)
+        return (place - (own + self._offset) + length / 2) % length - length / 2
 
     def _move_early(self, step, first):
         """Move how far ahead the picture beat is towards what the amount, the leader's switch and

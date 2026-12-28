@@ -20,9 +20,11 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth.clock import TEMPO_GLIDE  # noqa: E402
 from lumensynth.clock import BeatSource  # noqa: E402
+from lumensynth.clock import MasterClock  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.midi import rtpmidi_source  # noqa: E402
 from lumensynth.midi import usb_midi_source  # noqa: E402
+from lumensynth.osc_clock import PulseSource  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -328,6 +330,18 @@ def test_after_a_takeover_the_masters_whole_beats_are_the_sources(host, kind, bp
     off = {round(t, 3): off_the_beat(t, b, bpm, start) for t, _, b, _ in seen if t >= settled}
     assert off and max(map(abs, off.values())) < 1e-6, max(off.items(), key=lambda kv: abs(kv[1]))
     assert seen[-1][1] == kind.removesuffix("_beats")
+
+
+@pytest.mark.parametrize("bpm", [90, 120, 174])
+def test_a_first_source_with_a_phase_takes_its_place_at_once(bpm):
+    """Nothing is on the beat yet: it isn't eased onto the source's."""
+    clock, pulse = MasterClock(), PulseSource()
+    clock.add_source(pulse)
+    since = 0.6 * 60 / bpm                                  # 0.6 of a beat before the first update
+    pulse.handle("/bpm", [float(bpm)], -since)
+    pulse.handle("/beat", [0], -since)
+    clock.update(0.0)
+    assert clock.leader == "pulse" and clock.beat % 1.0 == pytest.approx(0.6)
 
 
 def test_a_handover_from_one_source_to_another_puts_the_beats_on_the_new_ones(host):

@@ -5,7 +5,8 @@ on and another Link app (a peer) is in the session: alone, it would only echo th
 tempo. While it leads, the master's bars line up with the session's: Link's quantum is the
 host's beats per bar (Link apps such as Pulse assume 4/4; a host set to 3 beats a bar counts its
 bars in 3s), so the master's position in the bar is Link's phase, and its beat count carries on
-from where it was, moved by whole bars only. While another source leads, the host offers its
+from where it was, moved by whole bars only. It gets there, and follows a move of Link's phase,
+by running a little faster or slower, never by a jump or back. While another source leads, the host offers its
 tempo to the session, so Link peers follow a tap, MIDI clock or Resolume. Start/stop sync is
 off. Link is off until switched on (/lumensynth/link 1|0, kept in the settings folder).
 
@@ -29,6 +30,7 @@ from lumensynth.link_clock import LINK  # noqa: E402
 from lumensynth.link_clock import LinkSource  # noqa: E402
 
 FRAME = 1 / 60
+TEMPOS_AND_BARS = [(90, 3), (120, 4), (174, 7)]
 
 
 class FakeSession:
@@ -162,7 +164,7 @@ def test_taking_the_lead_moves_the_beat_count_by_whole_bars_only():
     assert phase(clock.beat, 4) == pytest.approx(phase(session.beat(clock.now, None), 4))
 
 
-def test_the_tempo_glides_to_links_and_the_bars_align_once_it_has():
+def test_the_tempo_glides_to_links_and_the_bars_ease_into_line_once_it_has():
     clock = MasterClock()
     session = FakeSession(peers=0)
     clock.add_source(source(session))
@@ -171,9 +173,21 @@ def test_the_tempo_glides_to_links_and_the_bars_align_once_it_has():
     session.peer_sets(90.0, 5.0)
     clock.update(5.0 + FRAME)
     assert clock.bpm > 90.0                                # gliding from tap tempo's 120
-    run(clock, 5.0 + FRAME, 5.0 + TEMPO_GLIDE + 0.5)
+    run(clock, 5.0 + FRAME, 5.0 + TEMPO_GLIDE + 4 * 60 / 90 + FRAME)     # ...then at most a bar
     assert clock.bpm == pytest.approx(90.0)
     assert phase(clock.beat, 4) == pytest.approx(phase(session.beat(clock.now, None), 4))
+
+
+@pytest.mark.parametrize("bpm, bar", TEMPOS_AND_BARS)
+def test_link_as_the_very_first_source_takes_its_place_at_once(bpm, bar):
+    """Nothing is on the beat yet: no glide of the tempo, and no easing of the beat."""
+    clock = MasterClock()
+    clock.set_beats_per_bar(bar)
+    session = FakeSession(bpm=bpm, peers=1, b0=1.3)
+    clock.add_source(source(session))
+    clock.update(0.0)
+    assert (clock.leader, clock.bpm) == (LINK, bpm)
+    assert clock.beat % bar == pytest.approx(1.3)
 
 
 def test_a_new_bar_length_realigns_to_links_phase_in_it():
@@ -274,6 +288,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import rig  # noqa: E402
 from lumensynth.host import LINK_ADDRESS  # noqa: E402
+from test_lumensynth_lag import assert_runs_on  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -338,3 +353,167 @@ def test_a_saved_priority_order_without_link_keeps_link_after_the_sources_it_lis
                          "instances": [], "wires": []})
         ids = [s["id"] for s in host.status()["clock"]["sources"]]
         assert ids.index(LINK) > ids.index("resolume") and ids[-1] == "tap"
+
+
+# ------------------------------------------------------------------ eased in, never a jump
+@pytest.fixture
+def eased(ctx, sessions):
+    """eased(bpm, bar, place, lag): a Host on tap tempo's 120 BPM with `lag` ms of Lag
+    compensation, and Link on, its session at `bpm` and `place` of a bar ahead of the host's
+    place in its own, without a peer until join()."""
+    made = []
+
+    def make(bpm, bar, place=0.4, lag=0):
+        host = make_host(ctx, sessions)
+        made.append(host)
+        host.load_patch({"format": 1, "instances": [{"id": "pattern1", "module": "pattern"}],
+                         "clock": {"beats_per_bar": bar}})
+        assert host.apply_control_message("/lumensynth/lag_compensation", [lag])
+        assert host.apply_control_message(LINK_ADDRESS, [1])
+        session = sessions[-1]
+        session.peers_ = 0
+        play(host, 3.0)
+
+        def join():
+            session.peer_sets(bpm, host.time)
+            session.b0 += host.clock.beat + place * bar - session.beat(host.time, bar)
+            session.peers_ = 1
+        return host, session, join
+    yield make
+    for host in made:
+        host.release()
+
+
+def play(host, until):
+    """[(t, counted beat, picture beat)] now and a frame at a time to `until` seconds: a jump at
+    the first of them shows."""
+    seen, t = [(host.time, host.clock.beat, host.clock.picture_beat)], host.time
+    while t < until - 1e-9:
+        t = min(t + FRAME, until)
+        host.set_time(t)
+        seen.append((t, host.clock.beat, host.clock.picture_beat))
+    return seen
+
+
+def play_for(host, seconds):
+    return play(host, host.time + seconds)
+
+
+def off_the_bar(host, session):
+    """How far the counted beat's place in the bar is from Link's, in beats (-bar/2 to bar/2)."""
+    bar = host.clock.beats_per_bar
+    return (host.clock.beat - session.beat(host.time, bar) + bar / 2) % bar - bar / 2
+
+
+def assert_no_jump(seen, bpm):
+    """Neither beat runs back, nor passes a whole beat (so no bar line) over or meets one twice
+    (assert_runs_on), and the counted one moves at most half as fast again as the faster tempo."""
+    assert_runs_on(seen)
+    assert max(b - a for (_, a, _), (_, b, _) in zip(seen, seen[1:])) <= 1.5 * max(bpm, 120) / 60 * FRAME + 1e-9
+
+
+def assert_in_line(host, session):
+    """On Link's beat and bar, and staying there."""
+    bar = host.clock.beats_per_bar
+    for t, beat, _ in play_for(host, 1.0):
+        off = (beat - session.beat(t, bar) + bar / 2) % bar - bar / 2
+        assert off == pytest.approx(0, abs=1e-6), t
+
+
+@pytest.mark.parametrize("place", [0.3, 0.7, 0.499])      # Link ahead, behind, and half a bar off
+@pytest.mark.parametrize("lag", [0, 500, -200])
+@pytest.mark.parametrize("bpm, bar", TEMPOS_AND_BARS)
+def test_link_taking_over_is_eased_in_onto_its_bar_the_shorter_way(eased, bpm, bar, lag, place):
+    host, session, join = eased(bpm, bar, place, lag)
+    join()
+    seen = play_for(host, TEMPO_GLIDE + 4 * FRAME)          # just past the glide, following
+    assert host.clock.leader == LINK
+    off, beat, link = off_the_bar(host, session), host.clock.beat, session.beat(host.time, bar)
+    seen += play_for(host, bar * 60 / bpm)                 # half a bar at most, at half speed: a bar
+    assert_no_jump(seen, bpm)
+    moved = (host.clock.beat - beat) - (session.beat(host.time, bar) - link)
+    assert moved == pytest.approx(-off, abs=1e-6)          # the shorter way, by what it was off
+    assert_in_line(host, session)
+
+
+@pytest.mark.parametrize("lag", [0, 500])
+@pytest.mark.parametrize("bpm, bar", TEMPOS_AND_BARS)
+def test_a_move_of_links_phase_while_it_leads_is_eased_too(eased, bpm, bar, lag):
+    """A peer joining or restarting the session's bar moves the beat Link gives: on, back, a
+    little, half a bar, or back to 0."""
+    host, session, join = eased(bpm, bar, lag=lag)
+    join()
+    play_for(host, TEMPO_GLIDE + bar * 60 / bpm + 1.0)
+    for move in (1.3, -1.3, 0.04, -0.04, bar / 2, "restart"):
+        if move == "restart":
+            session.b0, session.t0 = 0.0, host.time
+        else:
+            session.b0 += move
+        assert_no_jump(play_for(host, bar * 60 / bpm + 3 * FRAME), bpm)
+        assert off_the_bar(host, session) == pytest.approx(0, abs=1e-6), move
+
+
+def test_a_link_tempo_past_the_clocks_range_still_has_its_beat_followed():
+    clock = MasterClock()
+    session = FakeSession(bpm=120.0, peers=1)
+    clock.add_source(source(session))
+    run(clock, 0.0, 1.0)
+    session.peer_sets(600.0, 1.0)                           # Link allows it; the clock's tempo stays
+    start = clock.beat
+    run(clock, 1.0, 3.0)
+    assert clock.beat - start == pytest.approx(2.0 * 600 / 60, abs=1e-6)
+
+
+@pytest.mark.parametrize("bpm, bar", TEMPOS_AND_BARS)
+def test_a_new_bar_length_while_link_leads_is_eased_too(eased, bpm, bar):
+    host, session, join = eased(bpm, bar)
+    join()
+    play_for(host, TEMPO_GLIDE + bar * 60 / bpm + 1.0)
+    for new in (5, 2, bar):
+        assert host.apply_control_message("/lumensynth/beats_per_bar", [new])
+        assert_no_jump(play_for(host, new * 60 / bpm + 3 * FRAME), bpm)
+        assert off_the_bar(host, session) == pytest.approx(0, abs=1e-6), new
+
+
+@pytest.mark.parametrize("bpm, bar", TEMPOS_AND_BARS)
+def test_resync_and_tap_while_link_eases_in_act_as_ever(eased, bpm, bar):
+    """Resync keeps Link's bars (moving nothing), and a tap's tempo goes into the session."""
+    host, session, join = eased(bpm, bar)
+    join()
+    play_for(host, TEMPO_GLIDE + 3 * FRAME)
+    beat = host.clock.beat
+    assert host.apply_control_message("/lumensynth/resync", [])
+    assert host.clock.beat == beat
+    seen = []
+    for _ in range(3):                                      # taps half a second apart: 120 BPM
+        assert host.apply_control_message("/lumensynth/tap", [])
+        seen += play_for(host, 0.5)
+    assert session.bpm == pytest.approx(120)
+    seen += play_for(host, bar * 0.5 + 1.0)
+    assert_no_jump(seen, bpm)
+    assert off_the_bar(host, session) == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("bpm, bar", TEMPOS_AND_BARS)
+def test_restart_on_the_bar_restarts_once_a_bar_and_then_on_links_bars(eased, bpm, bar):
+    """A saw over a bar that restarts on it, through Link's takeover: it drops back once for each
+    bar line the clock passes, and once the beat is in line, on Link's."""
+    host, session, join = eased(bpm, bar, place=0.6)
+    lfo = "/lumensynth/pattern1/angle/mod/"
+    for setting, value in (("shape", "saw_up"), ("rate", "1 bar"), ("restart", "bar"), ("depth", 0.25)):
+        assert host.apply_control_message(lfo + setting, [value])
+    play_for(host, FRAME)
+    first, last, drops = host.clock.beat, None, []
+    join()
+    start = host.time
+    while host.time < start + TEMPO_GLIDE + 3 * bar * 60 / bpm:
+        play_for(host, FRAME)
+        host.run_frame()
+        value = dict(host.controls())["/lumensynth/pattern1/angle"][0]
+        if last is not None and value < last - 1:
+            drops.append((host.time, session.beat(host.time, bar) % bar))
+        last = value
+    assert len(drops) == host.clock.beat // bar - first // bar
+    in_line = start + TEMPO_GLIDE + bar * 60 / bpm
+    after = [place for t, place in drops if t > in_line]
+    assert after and all(place < 1.5 * bpm / 60 * FRAME for place in after), drops

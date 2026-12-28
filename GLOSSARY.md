@@ -259,7 +259,7 @@ _Avoid_: soap bubble (a bubble is curved; this is a flat film), thin-film interf
 ## Time
 
 **Master clock**:
-The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo. A source that says where its beats fall (Link, Pulse, MIDI clock) has the clock's whole beats on its own: after a takeover's tempo glide, Pulse's and MIDI clock's are met by running half to one and a half times as fast for a beat at most, never back; Link's bars are lined up in one step. Resolume sends only a tempo.
+The tempo source the host follows, chosen by a priority order: network sources first, then local ones, then tap tempo. A source that says where its beats fall (Link, Pulse, MIDI clock) has the clock's whole beats on its own, and Link its bars too. After a takeover's tempo glide, and when the source's beats move under it, the clock eases onto them: it runs half to one and a half times as fast, for a beat at most (Link: a bar), never jumping or running back. Resolume sends only a tempo.
 _Avoid_: sync, transport (the show position)
 
 **Lag compensation**:
@@ -275,7 +275,7 @@ The controller's popout for the Master clock, opened by a button left of the cro
 _Avoid_: tempo page, clock panel
 
 **Link**:
-Ableton Link: a network clock source that shares tempo and bars with other Link apps. It leads only while another Link app is in the session, and the host's bars line up with Link's.
+Ableton Link: a network clock source that shares tempo and bars with other Link apps. It leads only while another Link app is in the session, and the host's bars line up with Link's, easing there (see Master clock).
 _Avoid_: Ableton sync, network clock (Pulse, Resolume and rtpMIDI are network sources too)
 
 **Transport**:

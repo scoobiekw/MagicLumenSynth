@@ -9,7 +9,8 @@ priority order:
   bpm, beat the session's tempo and its beat at the host's time, with the host's beats per bar
             as Link's quantum: Link apps such as Pulse assume 4/4, and a host set to 3 beats a
             bar counts its bars in 3s. `bars` tells the master to line its bars up with these
-            beats (MasterClock._advance): its place in the bar becomes Link's phase.
+            beats (MasterClock._advance): its place in the bar becomes Link's phase, eased onto
+            after a takeover and whenever Link's moves.
   on_master while another source leads, the host's tempo goes into the session (only when it
             changes), so Link peers follow a tap, MIDI clock or Resolume. It never moves the
             session's beat, and start/stop sync stays off: the host has no transport.
