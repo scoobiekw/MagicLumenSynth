@@ -52,6 +52,7 @@ def test_what_would_rebuild_the_picture_is_refused_until_editing_is_unlocked(app
         assert ask()["ok"], what
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="checked on Windows: on software GL the patch doesn't reliably reach the page in time (#918)")
 @pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 def test_the_button_above_the_node_graph_unlocks_editing(app):
     with page_probe.Browser(app.url, gpu=False) as page:

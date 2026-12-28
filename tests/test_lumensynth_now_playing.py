@@ -458,10 +458,11 @@ def test_the_page_at_phone_size(monkeypatch):
     assert page.start(0, bind="127.0.0.1")
     try:
         with page_probe.Browser(f"http://127.0.0.1:{page.port}/?k={VIEW}", gpu=False) as b:
-            # a phone's viewport: a headless window is never narrower than about 490
+            until(b, "document.querySelectorAll('.np-line').length", 5)
+            # a phone's viewport: a headless window is never narrower than about 490. Set once the page is
+            # there: set before its viewport tag is read, it could stay 981 wide (#923)
             b.call("Emulation.setDeviceMetricsOverride", width=375, height=812, deviceScaleFactor=2, mobile=True)
             until(b, "innerWidth", 375)
-            until(b, "document.querySelectorAll('.np-line').length", 5)
             marks = b.evaluate("[...document.querySelectorAll('.np-line')].map(l => l.querySelector('.np-last').textContent)")
             assert marks == ["", "LAST 30", "LAST 10", "", ""]     # words, not colour alone; not a paused one, nor a loop that short
             said = b.evaluate("[...document.querySelectorAll('.np-line')].map(l => l.querySelector('.np-state').textContent)")
