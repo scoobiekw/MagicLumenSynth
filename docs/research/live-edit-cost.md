@@ -191,6 +191,37 @@ Each step is a pull request of its own that could be the last. The gate is after
 A setting for the maintainer to go back to building everything stays in until a show has been played
 with it.
 
+## Step 3, tried: it does not pass the gate (2026-12-27)
+
+A rough trial, off by default (`LUMEN_KEEP_MODULES=1`, branch `claude/partial-rebuild`): modules without
+services are kept, the rest is built as today. Step 1's one record per instance wasn't needed for it.
+By turns with every module built, two rounds of 6 edits each on a copy of the show patch at 1920x1080,
+medians, ms:
+
+| In all | Medium, all built | Kept | High, all built | Kept |
+|---|---|---|---|---|
+| Swap `side_a` | 117, 122 | 109, 106 | 1991, 1976 | 560, 543 |
+| Add a module | 108, 119 | 96, 96 | 1954, 1773 | 169, 174 |
+| Wire it | 108, 111 | 99, 99 | 2108, 1930 | 175, 171 |
+| Remove it | 110, 107 | 98, 95 | 1571, 1712 | 208, 178 |
+| Free on the card between edits | 1.2 GB | 2.2 GB | 0.56 GB | 0.52 GB |
+
+- **The gate**: adding a module at Medium had to cost less than half, and costs about a sixth less. **It fails.**
+- **Why**: 48 to 50 of the 105 modules are kept, but they were the cheap ones. The warm-up goes from 44 to 40 ms:
+  nearly all of it is in the modules with services. Were those kept too (step 4, most of the work and the risk),
+  an edit would cost about 56 ms, which is an estimate and only just half.
+- **High** no longer runs out of memory for the small edits, but they still drop 8 to 10 frames, and a Swap about 30.
+- **Handing over** 50 modules is part of a `take_over` of 0.6 to 1.0 ms, no more than today's.
+- **The pictures** were the same on every frame, over 8 edits each (a Swap and an undo among them) on the show patch
+  and the instrument and 7 on `matrix_router`, small and at Medium, with no picture leaked. That is a quick look, not step 2's comparer.
+- **Known to be wrong in the trial**: the hand-over isn't the last thing that can fail, so an error in a
+  service's `take_over` would leave the running patch without its passes.
+
+Giving pictures only to the modules on air or previewed (branch `claude/visible-only`) does more at High for
+far less: a Swap 135, 139 ms and adding a module 136, 132, with 5.5 GB of pictures at the most where today takes 8.2.
+
+**So**: stop A here, and take that one instead.
+
 ## Risks
 
 - **A wrong picture instead of a slow one.** Today an edit that goes wrong is late or refused. A
