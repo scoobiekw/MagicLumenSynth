@@ -374,8 +374,8 @@ interference patterns are neat.
 morph as a main control, for a Modulator; two pens turning against each other; and on the beat,
 swells rather than jumps. Said after round 2: the beat jump was small and abrupt, and their taste is
 swells and movement, not strobes. So the 0 of 6 is about that jump, not about following the beat.
-A swell on the beat has not been shown to them yet. Also not tried: morph and counter-turning together, a projector, or music (the mock-up was
-silent and assumed 120 beats a minute). No prediction from these has been tested yet.
+Round 3, below, showed swells and tested these. Still not tried: morph and counter-turning
+together, and a projector.
 
 **Round 3, predictions written before it was shown.** 42 moving pictures, all pulsing with a beat
 or not at all, with no jumps:
@@ -390,3 +390,23 @@ Predicted hot, 26: items 1, 2, 3, 4, 6, 7, 9, 10, 11, 12, 14, 15, 18, 21, 22, 24
 and no-swell versions. Predicted not: the size and glow versions and the 6 rule-breakers. The
 rule-breakers test the rules; which swell wins is a guess from "swells and movement", with no votes
 behind it.
+
+**Round 3 results:** 29 hot. The comment was: faster is less appealing, and 2 colours are better
+than 3.
+
+- **The predictions failed.** 23 of 42 were right, and shuffled answers do at least that well 62% of
+  the time. Calling everything hot would have scored 29.
+- **The rules did not hold up.** Rule-breakers were liked too: dense 2 of 2, pairs of discs 1 of 2,
+  nearly plain 1 of 2. The new shapes got 3 of 6.
+- **No swell won.** Of 5 each, shape swell and size got 3; ripple, speed, glow and no swell got 4.
+- **The shape decided.** Four of the liked shapes got 22 of 24 whatever the swell; the fifth got 0
+  of 6. It was the only one in three colours, so these votes cannot separate the colours from the
+  shape (and rounds 1 and 2, with few three-colour pictures, showed no preference). The comment is
+  the evidence for two colours.
+- So round 2's reading that motion matters more than shape is in doubt. Round 2 compared quite
+  different motions; this round laid gentle changes over the two liked ones.
+- Weak spots: half the votes came within 2 seconds, under four beats; 69% hot (52% and 38%
+  before) leaves little to tell apart; every vote was at 120 beats a minute.
+
+**For Fishered, now:** two colours, slow by default with speed left to the performer, and the swell
+as a choice, since none of them came out ahead. Line count stays a control with a sparse default.
