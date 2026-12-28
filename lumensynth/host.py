@@ -1150,6 +1150,7 @@ class Host:
             instances = self._instances(patch)
             settings = self._patch_settings(patch, instances)   # before renew: nothing after warm-up can fail (#208)
             self.pool.make_room()       # its pictures may be of another size or type, and need the room
+            self.memory.look_again()
             graph = self._new_graph(size, instances)
         except BaseException:
             self.unreadable, self.unread_text = carried

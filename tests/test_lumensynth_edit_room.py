@@ -350,3 +350,29 @@ def test_frames_with_no_edit_and_no_look_dont_go_through_the_spares(small_pool, 
     monkeypatch.setattr(host.pool, "trim", lambda: trims.append(1) or trim())
     host.run_frame()
     assert trims == []
+
+
+def test_a_ring_made_again_asks_only_for_what_it_takes_more(small_pool, monkeypatch):
+    host = small_pool
+    host.apply_edits([{"op": "add_instance", "instance": {"id": "late", "module": "delay"}},
+                      {"op": "add_wire", "from": ["fringes", "picture"], "to": ["late", "picture"]}])
+    host.read_output("late")
+    late, asked = host.graph.instances["late"], []
+    monkeypatch.setattr(host.pool, "make_room", asked.append)
+    before = {hid: ring.bytes for hid, ring in late.histories.items()}
+    for hid, ring in late.histories.items():
+        ring.length += 1                        # not the ring its parameters want: made again
+    host.graph._keep_history(late)
+    assert all(ring.bytes == before[hid] for hid, ring in late.histories.items())
+    assert asked == [0]
+
+
+def test_after_a_patch_load_the_card_is_read_again_on_the_next_frame(small_pool, monkeypatch):
+    host = small_pool
+    looked(host, monkeypatch)
+    host.card = 5 * GB
+    host.run_frame()
+    assert host.memory.free == 8 * GB
+    host.load_patch(one_pattern())
+    host.run_frame()
+    assert host.memory.free == 5 * GB

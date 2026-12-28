@@ -126,6 +126,10 @@ class Memory:
         self.free = self._read()
         return True
 
+    def look_again(self):
+        """Read it on the next look(), however soon: a lot of memory was just given back."""
+        self._due = None
+
 
 def needed(pictures, spare, grows=1.0):
     """The bytes an edit takes beside the running graph: `pictures`, that graph's, `grows` times

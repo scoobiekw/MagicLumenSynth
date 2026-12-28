@@ -1097,6 +1097,7 @@ class Graph:
             precision = values[HISTORY_PRECISION.id]
             size = inst.half.size if inst.half is not None else self.size
             want = {h.id: (size, h.length(values), precision) for h in inst.manifest.history}
+            held = sum(r.bytes for r in inst.histories.values())
             for hid, ring in list(inst.histories.items()):
                 if ring.spec != want[hid]:
                     ring.release()
@@ -1109,7 +1110,7 @@ class Graph:
             else:
                 inst.refused = None
                 if len(inst.histories) < len(want):     # up to the whole budget at once: the spares make room
-                    self.pool.make_room(total - sum(r.bytes for r in inst.histories.values()))
+                    self.pool.make_room(max(0, total - held))
                 try:
                     for h in inst.manifest.history:
                         if h.id not in inst.histories:
