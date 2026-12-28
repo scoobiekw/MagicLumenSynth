@@ -1,8 +1,9 @@
 # Denys Fisher's drawing machines, and what exists in software
 
 Research, 2026-12-27/28, for after the shows. Nothing was built and nothing in the app changed.
-The pictures and checks are CPU-only Python from a throwaway script that is not kept; nothing was
-tried in GLSL or on a GPU. Web pages were read on those two days.
+The pictures and checks are CPU-only Python from throwaway scripts that are not kept; nothing was
+tried in GLSL or on a GPU. The film and web pages were read in a browser; no video or frame is in
+the repo.
 
 The question: *did anyone implement Denys Fisher's designs in software*, above all the machine in a
 short 1977 BBC film, with "an outer ring with a spiral groove like a record" and a plastic insert
@@ -10,13 +11,15 @@ inside that "could cam gear on the inside".
 
 ## What is weak
 
-- **The identification is mine.** It rests on film frames at 640x480, a patent's drawings and a box
-  photo that match them. The only thing I found naming the machine in this film is one viewer's
-  comment under the video.
-- **The pictures of it are not proof.** The cursor's proportions are estimated from a patent drawing
-  that is not to scale, and I chose the groove shape and the pen position that look like the film.
-- **One spiral groove or closed rings: not known.** The patent describes closed ("endless") grooves
-  and panels of close-set grooves, and its text never says spiral or record.
+- **"Spiro 2000" is my match.** The film never names the machine. The match rests on a patent's
+  drawings, a box photo and one viewer's comment, and the film shows a prototype.
+- **The spiral rests on one seam.** The footage cannot be followed turn by turn. The evidence is
+  one step in the innermost groove, about one groove wide, seen in two frames. In motion the
+  milling shots also read as a spiral.
+- **My pictures of it are fitted, not proof.** The groove outline is measured from one angled
+  frame, and the pen's position and arm length are solved so that the drawing matches. The number
+  of petals and the creases between them were not fitted: they follow from the outline.
+- **Nothing found about what came of the computer** the film ends on.
 - **The search for software has holes.** Shadertoy could not be searched (a bot check), YouTube's
   search did not load, and I did not search app stores.
 - **The shader methods below are tested in Python only,** in double precision, not on a GPU.
@@ -25,8 +28,7 @@ inside that "could cam gear on the inside".
 
 - **The machine is Spiro 2000** (Denys Fisher Toys, about 1976), patented as
   [US 4,117,598](https://patents.google.com/patent/US4117598A). The film is BBC *Tomorrow's World*,
-  12 May 1977, on the
-  [BBC Archive channel](https://www.youtube.com/watch?v=vBvUahtCwqY).
+  12 May 1977.
 - **I found no software that simulates it**, or Cyclex, his later machine.
 - **Spirograph is done many times over.** The closest to the real mechanism are
   [Cogwheel](https://github.com/stoatworks-labs/cogwheel) (MIT) and
@@ -34,18 +36,26 @@ inside that "could cam gear on the inside".
 
 ## The machine in the film
 
-**What the film shows** (my frames, and YouTube's automatic captions, so wording is approximate):
-Fisher says Spirograph began with the patterns on a banknote; that real banknote patterns come from
-far more elaborate machines than gears; and that one night, listening to opera, he saw how much a
-record's grooves can hold. He bought a milling machine to cut pattern grooves. We see it cutting a
-ring of record-like grooves, then a clear plastic arm held over a red grooved disc by a stylus,
-while pens in the middle draw dozens of nested closed lines round a blank four-petaled center.
+The [BBC Archive upload](https://www.youtube.com/watch?v=vBvUahtCwqY) (2 July 2023, 3:54) shows,
+by its title and description, the Spirograph inventor at work on a new creation in rural Scotland.
+Times are in that upload; the narration is from YouTube's automatic captions, so its wording is
+approximate.
+
+| Time | On screen |
+| --- | --- |
+| 0:04 to 1:41 | his story: the banknote, Spirograph, then years of prototypes that fell short, until he saw that banknote patterns come from far more elaborate machines than gears |
+| 1:42 to 1:59 | a record player: the idea of storing a pattern in a groove |
+| 2:02 to 2:14 | a red square plate turned under a milling cutter; the mill's digital readout |
+| 2:17 to 2:21 | the milled plate: a band of grooves outlined like a square with bulging sides and four sharp corners, round a circle |
+| 2:22 to 2:37 | the finished disc: red, round, teeth round its outer edge, a clear ring in the middle. He takes a clear arm round it with a green stylus set in a notch of the arm's wing |
+| 2:40 to 2:58 | the drawing: a blank four-petaled middle, lines rounder towards the rim, creases between the petals; a blue pen, then a red one |
+| 3:01 to 3:33 | a computer, then a pen plotter |
 
 **Why Spiro 2000:**
 
 - A viewer's comment under the video says Fisher was working on what became Spiro 2000.
-- The patent's drawings show the same parts: a toothed, grooved disc, an inner ring, and a clear
-  arm with a row of pen holders.
+- The patent's drawings show the same parts: a toothed, grooved disc and a clear arm with a row of
+  pen holders, on a ring with a round groove.
 - A [box on an ended eBay listing](https://www.ebay.co.uk/itm/236690071320) reads "Spiro 2000",
   "from the makers of Spirograph", and shows the ring, the arm and the four-petal sample.
 - A [seller's description](https://www.worthpoint.com/worthopedia/spiro-2000-spirograph-denys-fisher-249961972)
@@ -55,22 +65,59 @@ while pens in the middle draw dozens of nested closed lines round a blank four-p
   ([tray](https://collections.vam.ac.uk/item/O34188/spirograph-2000-vac-form-tray-design-drawing-denys-fisher-group),
   [cavity detail](https://collections.vam.ac.uk/item/O33941/)).
 
-**The description against the patent's parts:**
+**The description against the parts:**
 
-| As described | The part | What it does |
+| As described | In the patent's main drawing | In the film's prototype |
 | --- | --- | --- |
-| an outer ring with grooves like a record | the guide plate (sold as a "memory disc") | holds the pattern grooves; does not move while drawing |
-| a plastic insert inside it | the inner ring | has a round groove on top |
-| "cam gear on the inside" | two bosses on that ring lock into teeth on the plate's inside edge | turns the plate in steps between passes; drives nothing |
-| the thing that moves | the cursor (a clear arm) | a peg underneath runs in the ring's round groove |
+| an outer ring with a spiral groove like a record | the guide plate (sold as a "memory disc"), with "endless" grooves | a red disc with, as I read it, one spiral groove |
+| a plastic insert inside it | an inner ring with a round groove | a clear ring in the disc's middle; I take the arm's peg to run in it |
+| "cam gear on the inside" | two bosses on the ring lock into teeth on the plate's inner edge; the ring's groove is the cam | the teeth are on the disc's outer edge; I saw none inside |
 
-**How it moves.** You push a hand-held stylus through a hole in the cursor into a plate groove and
-follow it round. The peg can only run round the ring's circle and the stylus only along the groove,
-so the two together fix where the whole arm is. Every pen in the arm then draws its own distorted
-copy of the groove. A button on the arm tilts the pens off the paper. No gear turns anything.
+The patent also describes the outside-toothed form: the plate sits in a frame, with the peg's groove
+in the plate itself.
 
-One difference: the patent's main drawing puts the teeth on the plate's inside edge, and the disc in
-the film seems toothed on the outside. The patent allows that for a framed version.
+**How it moves.** A hand-held stylus goes through the arm into a disc groove and is followed round.
+A peg under the arm can only run round the ring's circle and the stylus only along the groove, so
+the two together fix where the whole arm is. Every pen in the arm then draws its own distorted copy
+of the groove. No gear turns anything: the teeth hold the plate, or step it round between passes.
+
+### Spiral or closed rings
+
+- **Spiral, for the prototype.** The grooves' inner edge is a circle with one step in it (upper left
+  at 2:19). Corrected for the camera angle, the step is about 2.6% of the circle's radius, and so is
+  the gap between grooves. Separate rings would leave a smooth circle. There are about 18 turns.
+- **The patent says closed grooves** and its text never says spiral, so the sold toy may differ from
+  the prototype.
+- A slip where one ring failed to meet itself would look much the same.
+
+## The computer, and "suggest them to him"
+
+- **3:01 to 3:12:** a desktop computer with a one-line red display, a tape slot to its left and a
+  paper printer to its right. It matches a photo of the
+  [Hewlett-Packard 9825A](https://oldcalculatormuseum.com/hp9825a.html) (my comparison). Its messages
+  greet him by name, give its own as Triggy, and call it obedient and glad to help.
+- **3:13 to 3:33:** a flatbed plotter draws a creased, four-petaled nest in blue, like the disc's
+  drawing, over nested diamonds in red. The last, wider shot has a band of curved squares round it,
+  shaped like the milled grooves. It seems to plot both a pattern and its grooves (my reading).
+- **At about 3:16** the narrator says Fisher could make a disc for almost any shape he designs, is
+  running short of shapes, and "hopes that his computer will suggest them to him". **The shapes are
+  the drawn patterns**, not outlines of the ring or of a gear. The captions mis-hear "shapes" as
+  "ships".
+- **What came of it: nothing found.** The patent mentions no computer, nor does
+  [an interview with his son](https://www.mojo-nation.com/spirograph-at-60-meet-duncan-fisher-son-of-denys-fisher-the-inventor-of-spirograph-cyclex-and-stickle-bricks/).
+  [*The Times*' obituary](http://cuttingsarchive.org/images/a/ae/2002-10-26_Times.jpg)
+  ([also here](https://spirographicart.com/2026/01/19/denys-fisher-spirograph-inventor-obituary/))
+  has only a 1967 count of Spirograph patterns on an IBM.
+
+## My pictures against the film
+
+![How the film's machine moves, what it draws with a spiral groove and with closed rings, other pens and plate steps, and the same drawn per pixel](denys-fisher-spiro2000.png)
+
+- **Alike:** four even petals round a blank middle; lines rounder towards a circle at the rim;
+  creases running out between the petals, which come from the grooves' corners.
+- **Unlike:** my petals reach about 0.30 of the clear ring's inner radius and the film's about 0.36;
+  by eye my creases curve more; the film's lines are drawn by hand, with a second pen over the
+  first, which I did not reproduce; and I could not count the film's lines exactly.
 
 ## What else Fisher designed
 
@@ -178,16 +225,11 @@ the line was more than half a pixel out with two steps (figure radius 500 px), e
 at 0.95 of the wheel, which needed three. Only the inside case was tested; the outside one has the
 same form.
 
-### Spiro 2000
+### The grooved disc
 
-![The mechanism, and what its pens draw](denys-fisher-spiro2000.png)
-
-**Compare with the film:** the second panel. Near-circular lines outside, turning into four petals
-round a blank middle.
-
-The ring's round groove has radius `R`. On the arm, the peg-to-stylus distance is `L`, and the pen
-is a fixed complex multiple `c` of the peg-to-stylus arm. The stylus is at `b = rho(theta) e^(i theta)`,
-`rho` being the groove's shape.
+The peg's circle has radius `R`. On the arm, the peg-to-stylus distance is `L`, and the pen is a
+fixed complex multiple `c` of the peg-to-stylus arm. The stylus is at `b = rho e^(i theta)`, `rho`
+being the groove's radius at that angle.
 
 ```
 gamma = acos((R^2 + rho^2 - L^2) / (2 R rho))    angle at the center between peg and stylus
@@ -196,21 +238,31 @@ p     = (1 - c) a + c b                          the pen
 ```
 
 - The stylus must stay in reach: `|R - L| <= rho <= R + L`.
-- A **closed groove** closes after one turn. Turning the plate by some angle turns the drawing by
-  the same angle, because the only other guide is a circle.
-- A **spiral groove** (`rho` drifting from a circle to a shape over `N` turns, `s = theta / 2 pi N`,
-  `rho = rho_in + s (shape(theta) - rho_in)`) never closes: one open line that changes shape as it
-  goes. This is the "drifting radius" reading of the description.
+- A **closed groove** closes after one turn. Turning the plate turns the drawing by the same angle,
+  because the only other guide is a circle.
+- A **spiral of `N` turns** drifts from a circle to a shape: `s = theta / (2 pi N)`,
+  `rho = rho_in + s (shape(theta) - rho_in)`. It never closes: one open line with a seam at its ends.
+- **Lines never cross** if the pen's distance from the center only shrinks, or only grows, as `rho`
+  grows, since that distance depends on `rho` alone.
 - **It runs backwards exactly, with no search.** A pixel's radius gives the angle at the peg by the
   cosine rule, that gives `rho`, then `theta`, and so which groove (`s`) passes through the pixel.
-  `N s` (or `N s - theta / 2 pi` for the spiral) is a whole number on the lines: it is a **Phase**,
-  the same thing the app's Pattern makes. Checked for all three pens and for the spiral; the
-  picture's bottom right panel is drawn that way.
-- A pen whose distance from the center goes down and back up (pen B) folds the drawing over itself
-  and needs both solutions.
+  The lines are where `(count - 1) s` (closed rings) or `N s - theta / 2 pi` (spiral) is a whole
+  number: it is a **Phase**, the same thing the app's Pattern makes. A pen that folds (its distance
+  goes down and back up) needs both solutions.
 
-The pictures use `R = 80`, `L = 113`, a stylus hole and three pen holders measured by eye from the
-patent's figure 6, a circle of 105 and a rounded square of 130 to 155. All estimates.
+**The outline**, for `n` corners (the film's has 4), over the innermost circle: `k` the distance to
+a corner, `m` to the middle of a side, `k cos(pi/n) < m < k`, each side an arc:
+
+```
+d = (k^2 - m^2) / (2 (m - k cos(pi/n)))
+f = theta folded into -pi/n .. pi/n
+shape(theta) = rho_in (-d cos f + sqrt((m + d)^2 - (d sin f)^2))
+```
+
+**The pictures use**, with `R = 1`: `rho_in = 1.17`, `L = 1.14`, `c = -0.44 - 0.76i` (fitted),
+`m = 1.445`, `k = 1.56` (measured), 18 turns; the two other pen holes are 0.7 and 0.45 of `c`
+(chosen). For that pen the per-pixel formula gives back the
+groove to 3e-8 of the band on closed rings, and a whole number to 5e-7 of a turn on the spiral.
 
 Cyclex's curve was not worked out: the stencil moves while you trace it.
 
@@ -225,10 +277,11 @@ In the order I would try them:
 
 ### 1. Groove Plate: the film's machine
 
-- **Turns:** groove sides, depth and roundness; number of lines; rings or spiral; the pen's reach and
-  angle (the two numbers of `c`, which change the whole look); plate angle; one to three pens.
-- **Beat:** the plate steps a tooth per beat; lines march through the change of shape one line per
-  beat (adding to the phase, so it loops exactly); a Modulator swings the pen's angle.
+- **Turns:** corners, roundness and depth of the groove; number of turns; spiral or rings; the pen's
+  reach and angle (the two numbers of `c`, which change the whole look); plate angle; one to three
+  pens.
+- **Beat:** the plate steps a tooth per beat; lines march through the change of shape one per beat
+  (adding to the phase, so it loops exactly); a Modulator swings the pen's angle.
 - **Drawing:** the formula above, a few inverse trig calls per pen per pixel, no buffer. With a Phase
   output, two of them into Interference should give the moiré of two mechanical drawings (not
   tried).
@@ -248,18 +301,33 @@ In the order I would try them:
 - **Weak:** everyone knows the look; whole teeth cannot morph, only jump. **Try Cogwheel first:** the
   app loads FFGL plugins, so this may cost nothing. Not tried.
 
-### 3. Rosette: banknote rings, what Fisher was after
+### 3. Shape sheet: the app suggests, you pick
 
-- **Turns:** waves round the ring, their depth, ring spacing, and how far the wave shifts from one
-  ring to the next.
-- **Beat:** the shift sweeps one cycle per bar, so the rings' crossings run round and come back.
-- **Drawing:** each ring's radius at this angle is a one-line formula; test only the few rings that
-  can reach the pixel.
-- **Weak:** closest to what Pattern's circles and wavy lines with a warp already do; not tested at
-  all; the cost rises with deep, close rings.
+Fisher's hope, as a part of either of the above.
+
+- **What it offers:** random settings, kept only if they pass rules a computer can check. Grooved
+  disc: the stylus can reach, the lines never cross, the pen stays inside the ring, the figure is
+  big enough, lines do not clog into solid patches. Gears: it closes in few turns (`r / g`) with a
+  countable number of lobes (`R / g`); a non-circular ring has no bend tighter than the wheel, so
+  no sharp corners, and a whole number of teeth round it.
+- **Telling them apart:** each picture's ink is measured round the circle in a way that ignores
+  which way up it is, and each next pick is the one least like those already picked.
+- **Turns:** a sheet of small pictures; pick one; "more like this" nudges its numbers.
+- **Beat:** step to the next pick on the downbeat, or morph between two over a bar (a grooved
+  disc's numbers can glide, tooth counts cannot).
+- **Drawing:** the formulas of 1 and 2.
+- **Weak:** a computer can list and filter but cannot tell which are beautiful, and "least alike"
+  favors oddities: my first sheet was mostly solid blobs until I added the clogging rule. Module
+  controls are sliders, choices, toggles, triggers, text and color; none shows pictures, so the
+  sheet is new work in the controllers, or the module draws it on a preview that is not on air.
+
+![Sixteen grooved-disc shapes picked by rule](denys-fisher-shape-sheet.png)
+
+These 16 are from 900 that passed, out of 53,165 random settings. Grooved discs only: the gear rules
+were not run, and "more like this" and morphing were not tried.
 
 **Names.** Avoid "Spirograph" and "Spiro": the name is
 [Hasbro's trademark](https://en.wikipedia.org/wiki/Spirograph), and PlayMonster sells the toy
 [under license](https://toybook.com/playmonster-hasbro-extend-licensing-partnership-spirograph/). I
-did not check the registers, or whether "Groove Plate", "Trochoid" or "Rosette" are taken. All the
-patents above are old enough to have expired, going by their dates and Google Patents' status.
+did not check the registers, or whether "Groove Plate" or "Trochoid" are taken. All the patents
+above are old enough to have expired, going by their dates and Google Patents' status.
