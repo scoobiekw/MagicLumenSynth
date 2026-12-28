@@ -266,6 +266,10 @@ _Avoid_: sync, transport (the show position)
 How many milliseconds late the picture is seen, set on the Master clock: the clock runs that far ahead of its source, so what lands on the beat is seen on the beat (-200 to 500, 0 by default; a minus holds the beat back). There are then two beats. The **counted beat** is the one the source and the performer have: Tap and Resync act on it, and the bar and beat counter and tempo light show it. The **picture beat**, the amount ahead of it, is what everything drawn runs on: modulators, rates in beats, Strobe, Quantize, Autos and the Blackout. Each clock source has a **Compensate** switch, off for a sender that compensates already (Pulse with its own Latency Compensation). A change of the amount, a switch or the leader moves the picture beat there by running between half and one and a half times as fast, never back. Kept in the settings folder, never in the patch: it is the venue's. OSC: `/lumensynth/lag_compensation <ms>`, `/lumensynth/compensate/<source> <1|0>` (MagicLumenSynth#943).
 _Avoid_: latency compensation (Pulse's own setting, whose minus is early), delay (the Delay module), offset, lead (a source leads)
 
+**Timing card**:
+A source module that shows when its frame was drawn as a place, to read the **Lag compensation** off the wall: a needle crosses a ruler once a beat, over 0 in the middle as the picture beat falls, so on the wall as the music's beat falls it reads the amount set minus the picture's delay. Ticks every 50 ms (long every 100) are worked out from the tempo, and the box of the beat the needle measures from is lit. Not a Mapping's **Test card**, which is for aiming a projector.
+_Avoid_: test card (a Mapping's), sync card, test pattern
+
 **Global Quantize**:
 When what waits for the Master clock lands (a Take, a crossfade's Auto, a Matrix's routing): Now, on the next Beat or on the next Bar. One for the patch, saved in it; a Router or Mixer follows it while its own Quantize is Global, the default, or has one of its own. A patch from before it keeps the Quantizes it had.
 _Avoid_: default quantize, launch quantize

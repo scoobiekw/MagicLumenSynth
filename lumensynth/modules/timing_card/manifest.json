@@ -1,0 +1,13 @@
+{
+  "id": "timing_card",
+  "version": "0.1.0",
+  "name": "Timing card",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [],
+  "passes": [
+    {"fragment": "timing_card.frag"}
+  ]
+}

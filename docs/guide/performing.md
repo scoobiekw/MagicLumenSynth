@@ -86,15 +86,30 @@ A sender that already compensates needs its **Compensate** switched off, in **Fi
 (**Order…**): Pulse with its own Latency Compensation set, for one. Over Link, LumenSynth can't tell which app leads or
 whether it compensates, so set Link's switch by hand.
 
-To find the number, put a Strobe on every beat (**speed** 1, **pulse width** 0.1), play music with a clear kick,
-stand where the audience stands and raise the amount until flash and kick are together. Or film the wall and the
-tempo source's beat light in one shot with a phone in slow motion, and count the frames between them (at 240 frames a
-second each is 4.2 ms). If you know the Latency Compensation that Pulse needs on this rig, it is the same number here
-without its minus: set it in one of the two, not both.
-
-Find it over **Link**: its beats are LumenSynth's beats (so are **Tap**'s, until another source has led). From
+Find the number over **Link**: its beats are LumenSynth's beats (so are **Tap**'s, until another source has led). From
 **Pulse** over OSC, from MIDI clock and from Resolume, LumenSynth takes the tempo, but its whole beats may fall
 between the music's, so a flash needn't meet the kick whatever the amount.
+
+The most exact way is a **Timing card** (under **Sources**), which shows the delay as a place on a ruler. Put one on
+air. A tall needle crosses the ruler once a beat, over 0 (the triangle) as the beat falls, with a tick every 50 ms and
+a long one every 100, worked out from the tempo. The lit box above is the beat of the bar the needle is measuring from.
+
+1. Follow Pulse over **Link**, with Pulse's own Latency Compensation at 0 and Link's **Compensate** on.
+2. Film the wall and Pulse's window in one shot with a phone in slow motion. On the frame where Pulse's window flashes,
+   read the needle. It shows the amount set minus the picture's delay, so at -120 add 120 ms, and at +40 take 40 off.
+3. Change the amount and film again: the needle reads 0 when you have it.
+
+Or film with sound and read the frame of a kick. Sound takes about 3 ms a metre, so film from where the audience
+stands: the reading allows for it, and the picture meets the kick there.
+
+The needle moves a frame at a time, so read a few beats and take the middle one. Trust the video over your eyes: a
+moving bar seen at a flash looks further along than it was. If the lit box isn't the beat that just fell, the picture
+is more than half a beat out, which the needle alone can't tell.
+
+Without a camera, put a Strobe on every beat (**speed** 1, **pulse width** 0.1), play music with a clear kick, stand
+where the audience stands and raise the amount until flash and kick are together. If you know the Latency
+Compensation that Pulse needs on this rig, it is the same number here without its minus: set it in one of the two,
+not both.
 
 ## Now playing: time remaining for the crew
 
