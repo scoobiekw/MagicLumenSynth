@@ -1,0 +1,48 @@
+{
+  "id": "complex_map",
+  "version": "0.1.0",
+  "name": "Complex map",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "map", "perform": true, "type": "choice", "choices": ["power", "inversion", "tunnel", "mobius"], "default": "power", "group": "Map",
+     "tip": "Reads the picture through a function of the plane that keeps angles, so a small shape keeps its shape however far it is bent. It only maps: a Kaleidoscope's Polar folds through mirrors, a Feedback's Log-polar feeds back. Power: wrapped round the Center. Inversion: turned inside out, the edges in the middle. Tunnel: a tunnel of the live picture. Mobius: a point pulled to another, the rest following"},
+    {"id": "amount", "perform": true, "type": "float", "range": [0, 1], "default": 1, "group": "Map",
+     "tip": "How far from the plain picture into the map: 0 the picture as it was, 1 all the way. Play it in"},
+    {"id": "center_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Map",
+     "tip": "The Center, from the frame's left: what Power wraps round, Inversion turns inside out and the Tunnel runs into, and the point Mobius pulls"},
+    {"id": "center_y", "down": true, "perform": true, "type": "float", "range": [0, 1], "default": 0.5, "group": "Map",
+     "tip": "The Center, from the frame's top"},
+    {"id": "power", "perform": true, "type": "float", "range": [1, 4], "default": 2, "group": "Map",
+     "shown_by": {"parameter": "map", "in": ["power"]},
+     "tip": "How many times the picture goes round the Center: 2 twice, 3 three times, 1 once (as it was). Between whole numbers it crossfades from one to the next, so there is never a seam"},
+    {"id": "copies", "type": "float", "range": [1, 4], "default": 2, "whole": true, "group": "Map",
+     "shown_by": {"parameter": "map", "in": ["tunnel"]},
+     "tip": "How many times the picture and its mirror go round the Tunnel: more makes them smaller and the rings closer"},
+    {"id": "flow", "perform": true, "type": "float", "unit": "loops/bar", "rate": "per_bar", "range": [-2, 2], "default": 0, "group": "Map",
+     "shown_by": {"parameter": "map", "in": ["tunnel"]},
+     "tip": "Flies along the Tunnel in time with the master clock: positive comes towards you, negative goes away, and at whole numbers it comes round on the bar. 0 stands still"},
+    {"id": "to_x", "perform": true, "type": "float", "range": [0, 1], "default": 0.7, "group": "Map",
+     "shown_by": {"parameter": "map", "in": ["mobius"]},
+     "tip": "Where Mobius pulls what is at the Center, from the frame's left"},
+    {"id": "to_y", "down": true, "perform": true, "type": "float", "range": [0, 1], "default": 0.35, "group": "Map",
+     "shown_by": {"parameter": "map", "in": ["mobius"]},
+     "tip": "Where Mobius pulls what is at the Center, from the frame's top"},
+    {"id": "edge", "type": "choice", "choices": ["clamp", "mirror", "repeat", "black"], "default": "mirror", "group": "Map",
+     "shown_by": {"parameter": "map", "in": ["power", "inversion", "mobius"]},
+     "tip": "What shows where the map reaches past the frame: the edge pixels stretched, a reflection, the opposite side, or nothing"}
+  ],
+  "mix": true,
+  "rests": "amount",
+  "passes": [
+    {"fragment": "half.frag", "target": "half", "scale": 2,
+     "when": [{"parameter": "map", "in": ["inversion", "tunnel", "mobius"]}, {"parameter": "power", "above": 3}]},
+    {"fragment": "eighth.frag", "target": "eighth", "scale": 8,
+     "when": [{"parameter": "map", "in": ["inversion", "tunnel", "mobius"]}, {"parameter": "power", "above": 3}]},
+    {"fragment": "complex_map.frag"}
+  ]
+}

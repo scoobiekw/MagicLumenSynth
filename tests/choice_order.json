@@ -22,6 +22,10 @@
     "align": ["left", "center", "right"],
     "entrance": ["none", "pulse", "spin", "pulse_spin"]
   },
+  "complex_map": {
+    "map": ["power", "inversion", "tunnel", "mobius"],
+    "edge": ["clamp", "mirror", "repeat", "black"]
+  },
   "delay": {
     "mode": ["all", "rgb", "spectrum"],
     "unit": ["beats", "seconds", "frames"]
