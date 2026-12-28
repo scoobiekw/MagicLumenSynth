@@ -289,7 +289,7 @@ The name was chosen on 2026-12-28.
   tried).
 - **Weak:** every look has the groove's symmetry, so it may be narrower than it sounds; only grooves
   with one radius per angle; a folding pen costs twice; lines bunch at the petal tips and will alias
-  unless faded out there; nobody has seen it move.
+  unless faded out there; seen moving only in a throwaway browser mock-up (below), never in the app.
 
 ### 2. Trochoid: the gears
 
@@ -351,4 +351,26 @@ themselves to motion.
 
 **Round 2, 42 moving pictures:** sparser, 21 shapes (9 of round 1's hot ones, 7 crossed from them,
 5 new) with two motions each out of seven: spin, march outward, step on the beat, counter-rotating
-pens, twist, pen morph, and drawn as you watch. Not judged yet.
+pens, twist, pen morph, and drawn as you watch. 16 hot. The comment was: good spacing, and the
+interference patterns are neat.
+
+| Motion | Hot |
+| --- | --- |
+| pen morph (the pen's reach and angle swing) | 5 of 6 |
+| two pens turning against each other | 4 of 6 |
+| march outward, spin, drawn as you watch | 2 of 6 each |
+| twist | 1 of 6 |
+| step on the beat (a jump each beat, then still) | 0 of 6 |
+
+- Differences this large between motions would turn up by luck about 6% of the time: a lead, not a
+  result.
+- The motion seemed to matter more than the shape: a shape's two motions agreed no more often than
+  luck would have them.
+- The two winners are the ones where lines cross and re-cross, which fits the comment (grouping them
+  is my reading after the fact). Two different discs did badly in round 1 as still pictures, so the
+  liked interference is one shape against itself, moving.
+
+**What it suggests for Fishered:** sparse, evenly spaced lines (round 2 used 5 to 12 a pen); the pen
+morph as a main control, for a Modulator; two pens turning against each other; smooth motion rather
+than jumps. Not tried: morph and counter-turning together, a projector, or music (the mock-up was
+silent and assumed 120 beats a minute). No prediction from these has been tested yet.
