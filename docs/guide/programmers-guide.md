@@ -98,6 +98,7 @@ A module's shader can include these files from `shaders/`. Changing one changes 
 | `LumenKey.glsl` | How Key and Tracker match a color |
 | `LumenSource.glsl` | Placing a received picture on the canvas |
 | `LumenPaint.glsl` | Edges' Paint and Watercolor's Painted wash: the edge flow and the anisotropic Kuwahara filter |
+| `Iris.glsl` | A lens's aperture shape: blades, blade curve, rotation and the flip in front of focus. No module uses it yet |
 
 **Tests and credits**
 

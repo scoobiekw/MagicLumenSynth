@@ -12,6 +12,42 @@ BSD-2-Clause: https://github.com/leadedge/Spout2). It doesn't bundle the NDI run
 the one installed on the computer (see "NDI runtime"); nor libomt, which OMT In and OMT Out download
 when first used (see "libomt").
 
+## Stoatworks Labs hyacinth and gaffer (MIT), adapted in shaders/Iris.glsl
+
+Not a library the builds bundle: parts of these two projects' code are adapted into the app's own
+aperture shader, `shaders/Iris.glsl` (and its test reference, `reference/iris.py`), which travels
+inside every build:
+
+- hyacinth, https://github.com/stoatworks-labs/hyacinth at commit 2fce194 (`source/Shaders.cpp`,
+  `source/Iris.cpp`): the polygon with its blade curve, the flip in front of focus, and keeping a
+  disc's light whatever its shape.
+- gaffer, https://github.com/stoatworks-labs/gaffer at commit 9c7328f (`source/Shaders.cpp`): the
+  area normalisation and the polygon mapping of a gather's spiral.
+
+```
+MIT License
+
+Copyright (c) 2026 Stoatworks Labs
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Python 3.12.10 (PSF-2.0)
 
 ```
