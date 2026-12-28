@@ -1274,6 +1274,57 @@ def test_a_focus_position_is_driven_to_by_readback_on_a_camera_that_takes_none(r
     assert sent.count(visca.focus_drive(1, 7)) > 2                      # sent again on the way: one may be missed
 
 
+class MissesStops(FakeCamera):
+    """Acknowledges its next `missed` focus stops and drives on, as the Tongveo does now and then."""
+    missed = 0
+
+    def _command(self, m):
+        if m == visca.focus_drive(0) and self.missed:
+            self.missed -= 1
+            return True
+        return super()._command(m)
+
+
+@pytest.mark.parametrize("by", ["position", "speed", "stop"])
+def test_a_focus_stop_the_camera_misses_is_sent_again(running, by):
+    """Else the lens runs on to its end, with nothing left to stop it."""
+    r = running(MissesStops())
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.run(0.3)
+    r.cam.missed = 2
+    if by == "position":
+        r.send("focus", _focused(r) + 0.01)
+    else:
+        r.send("focus_speed", 1.0)
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+    if by == "stop":
+        r.send("stop")
+    r.send("focus_speed", 0.0)
+    assert r.run(WAIT, until=lambda: not r.cam.missed)
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+    r.run(1.5)
+    sent = len(commands_of(r.cam, 0x08))
+    r.run(1.5)
+    assert len(commands_of(r.cam, 0x08)) == sent and not r.cam.focus_axis.moving      # at rest: nothing more to say
+
+
+def test_a_stopped_focus_leaves_autofocus_alone(running):
+    r = running()
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus_speed", 1.0)
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+    r.send("focus_speed", 0.0)
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+    r.send("focus_mode", "auto")
+    r.run(0.2)
+    sent = len(commands_of(r.cam, 0x08))
+    r.cam.focus_axis.drive(-47.0)                                       # the camera focuses for itself
+    r.run(2.0)
+    assert len(commands_of(r.cam, 0x08)) == sent
+
+
 def test_a_focus_the_lens_cant_reach_is_given_up_and_the_parameter_says_where_it_is(running):
     """A drive that gets no nearer stops, not to run on."""
     r = running(FakeCamera(focus_range=(-2200, -1973), focus=-2150 & 0xFFFF))

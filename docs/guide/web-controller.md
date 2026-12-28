@@ -26,7 +26,7 @@ old link everywhere. Anyone with the link can play your patch, so don't show the
 ## What is on the page
 
 The page has your Perform view, the Groups' Controls, routers, the crossfader and Tap. Each PTZ camera has a joystick, a
-rocker for its zoom and one for its focus (tap **+** or **−** for a small step, hold to keep moving), and its presets. The dot at the top right is green while it is connected, and red when it isn't.
+rocker for its zoom and one for its focus (tap **+** or **−** for one small step; hold zoom's to keep moving), and its presets. The dot at the top right is green while it is connected, and red when it isn't.
 
 A fader's handle follows your finger. To reach exactly 0 or 1, touch anywhere within half a handle's length of that end.
 

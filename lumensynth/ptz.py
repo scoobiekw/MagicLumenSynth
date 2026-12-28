@@ -119,6 +119,7 @@ FOCUS_DRIFT = 0.005     # in manual, `focus` is left alone until the focus reads
 FOCUS_SLOW = 0.008, 0.5 # and goes at this speed when this near it: readback lags it by 0.4-0.5 s
 FOCUS_AGAIN = 0.5       # seconds its drive is sent again after: the Tongveo misses one now and then
 FOCUS_HELD = 3.0        # seconds a focus speed may push without the focus moving: then it is at its end
+FOCUS_REST = 0.6, 0.5   # seconds after its stop until readback has caught up, and then watched: still moving, the stop was missed
 FOCUS_STALL = 1.5       # seconds without getting nearer: it can't get there
 REFOCUS = 1.0           # seconds the zoom rests before manual focus is asked for again (Settings._keep_manual)
 ZOOM_SLACK = 0.02       # the zoom's landing: its lens rests in steps of up to 1.6% of the Tongveo's range
@@ -737,6 +738,7 @@ class Settings:
         self.against = None         # a focus speed's (way, the focus as read, since when) it hasn't moved
         self.focusing = None        # the focus drive last sent, while it drives
         self.driven = 0.0           # when that was sent
+        self.stopping = None        # after its stop: (the way it drove, the focus as read, since when) until it rests (_rest)
         self.goal = None            # the focus position being driven to, by a camera that takes none itself
         self.nearest = None         # how it is getting there (_seek)
         self.zoomed = (None, None)  # the zoom as last read, and since when; no time: nothing to ask for
@@ -777,6 +779,33 @@ class Settings:
         near, slow = FOCUS_SLOW
         return 0.0 if self.goal is None else math.copysign(slow if abs(off) <= near else 1.0, off)
 
+    def _way(self):
+        """The way the focus drive last sent goes: far (1) or near (-1)."""
+        return 1 if self.focusing[4] & 0xF0 == visca.focus_drive(1)[4] else -1
+
+    def _rest(self, at, manual, now, client):
+        """See that a stopped focus drive has stopped: the Tongveo acknowledges a focus command and
+        misses it now and then, and a lens whose stop it missed runs on to its end. Still going the
+        way it drove once readback has caught up, it is told again, until it rests."""
+        if self.stopping is None or at is None:
+            return
+        if not manual:                      # the camera focuses for itself now
+            self.stopping = None
+            return
+        way, was, since = self.stopping
+        caught_up, watch = FOCUS_REST
+        if since is None:                   # Stop's, which knows no time
+            self.stopping = way, None, now
+        elif was is None:
+            if now - since >= caught_up:
+                self.stopping = way, at, now
+        elif now - since >= watch:
+            if (at - was) * way > 3e-4:
+                client.send("focus_speed", visca.focus_drive(0))
+                self.stopping = way, None, now
+            else:
+                self.stopping = None
+
     def _focus(self, params, status, now, client, limits):
         """The focus: driven by focus_speed in manual, sent to `focus` (or driven there, by a camera
         that takes no position), and read back into it. Returns the value `focus` takes, or None."""
@@ -805,7 +834,9 @@ class Settings:
                 if s or self.focusing is not None:
                     client.send("focus_speed", drive)
                     self.driven = now
+                    self.stopping = None if s else (self._way(), None, now)
                 self.focusing = drive if s else None
+            self._rest(at if fresh else None, manual, now, client)
             self._keep_manual(params, rb.get("zoom"), now, client)
         if direct and manual:
             if asked:
@@ -870,13 +901,15 @@ class Settings:
                 client.send(t, payload)
                 moved = moved or t in ("home", "recall")
                 if t in ("focus_one_push", "home", "recall"):
-                    self.goal = None            # the camera's focus goes elsewhere now
+                    self.goal = self.stopping = None    # the camera's focus goes elsewhere now
         return adopt, moved
 
     def stop(self):
         """Stop: the focus drive too. Returns (commands to send now, values to take)."""
         if not self._can("focus"):
             return [], {}
+        if self.focusing is not None:
+            self.stopping = self._way(), None, None
         self.focusing = self.goal = None
         return [visca.focus_drive(0)], {"focus_speed": 0.0}
 
