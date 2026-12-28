@@ -656,7 +656,15 @@ class Graph:
         self._frame_uniforms = None     # (time, clock, ((name, value), ...)): the uniforms every pass sets alike
         self._memo = None       # while values are held: (through, _describe, bypassed, selected) worked out once
         self._resizer = None    # (program, vao) scaling a texture to a framebuffer (RESIZE), made when first used
-        self.dark = {iid for iid, i in self.instances.items() if i.manifest.outputs and iid not in self.looped} \
+        self._loopable = set(self.looped)       # and what a Router can put on a feedback wire: it is read a frame old
+        todo = [self.instances[iid].wires[port][0] for iid, port in self.feedback]
+        while todo:
+            inst = self.instances[todo.pop()]
+            if routers.of(inst) is not None and not matrix.is_matrix(inst):
+                new = {source[0] for source in inst.wires.values()} - self._loopable
+                self._loopable |= new
+                todo += new
+        self.dark = {iid for iid, i in self.instances.items() if i.manifest.outputs and iid not in self._loopable} \
             if VISIBLE_ONLY else set()      # those without pictures of their own
         self._shared = {}       # (dtype, "blank" or n) -> the texture the dark ones share
         self._lit_at = {}       # instance id -> the frame it last ran on, for giving its pictures back
@@ -986,9 +994,10 @@ class Graph:
         self.time = time
         if VISIBLE_ONLY and not everything:
             self._lit_at.update(dict.fromkeys(kept, self.frame))
-            if self.frame % 30 == 0:
+            if self.frame % 30 == 0:            # (what a feedback wire shows, through a Router's cut, stays: the frame
+                looped = self._loopable | {(self._loop_shown(k) or k)[0] for k in self.previous}     # it is next read shows it)
                 for iid, inst in self.instances.items():
-                    if inst.manifest.outputs and iid not in self.dark and iid not in self.looped \
+                    if inst.manifest.outputs and iid not in self.dark and iid not in looped \
                             and self.frame - self._lit_at.setdefault(iid, self.frame) > DARK_AFTER:
                         self._darken(iid)
         if self.on_air:
@@ -1812,7 +1821,8 @@ class Graph:
         self.read_out = {moved(k) for k in self.read_out}
         self.looped = {new if k == old else k for k in self.looped}
         self.closing = {new if k == old else k for k in self.closing}
-        self.dark, self._proven = ({new if k == old else k for k in ids} for ids in (self.dark, self._proven))
+        self.dark, self._proven, self._loopable = (
+            {new if k == old else k for k in ids} for ids in (self.dark, self._proven, self._loopable))
         self._lit_at = {(new if k == old else k): v for k, v in self._lit_at.items()}
         self.loops = {moved(k): {new if i == old else i for i in v} for k, v in self.loops.items()}
         self.fed_back = {(new if k == old else k): {new if i == old else i for i in v} for k, v in self.fed_back.items()}
