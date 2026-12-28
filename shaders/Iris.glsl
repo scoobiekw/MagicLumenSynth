@@ -108,8 +108,9 @@ float irisScatterRadius(float angle, float coc)
 }
 
 // The angle of sample i of a golden-angle spiral. With radius sqrt((i + 0.5) / n) x
-// irisSpiralRadius(angle), the n samples are spread evenly by area over the aperture's shape, each
-// standing for 1/n of the unit disc's area times that radius squared.
+// irisSpiralRadius(angle), the n samples cover the aperture's shape, each standing for 1/n of the
+// unit disc's area times that radius squared. Weigh each by that area: they lie closer together
+// where the shape reaches less far.
 float irisSpiralAngle(int i)
 {
     return (float(i) + 0.5) * LUMEN_IRIS_GOLDEN;

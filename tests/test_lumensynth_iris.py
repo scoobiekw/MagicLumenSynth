@@ -82,7 +82,7 @@ def turned(points, angle):
     return points @ np.array([[c, s], [-s, c]])
 
 
-POINTS, _ = grid(61, 1.8)
+POINTS, _ = grid(60, 1.8)       # even: never the very centre, where a shader's atan(0, 0) is undefined
 
 
 @pytest.mark.parametrize("blades", BLADES)
@@ -157,7 +157,7 @@ def test_an_odd_count_points_the_other_way_in_front_of_focus(ask, blades):
 def test_a_gather_reaches_a_pixel_exactly_where_the_source_s_disc_covers_it(ask, blades, curve, coc):
     """Scatter as gather: from a pixel, a source at `offset` reaches it (nearer than |coc| x its
     scatter radius) exactly where the source's own disc covers the pixel, which lies at -offset from it."""
-    offsets, _ = grid(41, 12.0)
+    offsets, _ = grid(40, 12.0)
     disc = ask(-offsets / abs(coc), blades, curve, 0.4, coc)[:, 0]          # the disc, asked at the pixel
     reach = abs(coc) * ask(offsets / abs(coc), blades, curve, 0.4, coc)[:, 2]
     sure = np.abs(disc) > 0.01
