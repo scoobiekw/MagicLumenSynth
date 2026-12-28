@@ -63,6 +63,7 @@ def test_a_process_is_named_by_its_exe():
     assert isinstance(gpu_apps.look(CARD), list)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="the note is Windows' alone, and on software GL the page doesn't reliably load in time (#918)")
 @pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 def test_the_window_shows_the_note_until_got_it(folder):  # noqa: F811
     note = "document.querySelector('#gpuApps')"
@@ -74,6 +75,7 @@ def test_the_window_shows_the_note_until_got_it(folder):  # noqa: F811
                     return
                 time.sleep(0.1)
             raise AssertionError(f"never: {js}; the note is {page.evaluate(f'{note} && {note}.outerHTML')}")
+        page_probe.settle(page, 1)
         app.gpu_apps.text = gpu_apps.note([("Google Chrome", 410 * MB)])
         until(f"{note} && {note}.textContent.includes('Google Chrome is using 410 MB')")
         page.evaluate(f"{note}.querySelector('button').click()")

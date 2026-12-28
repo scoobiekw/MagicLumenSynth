@@ -62,6 +62,7 @@ def test_the_button_above_the_node_graph_unlocks_editing(app):
                     return
                 time.sleep(0.1)
             raise AssertionError(f"never: {js}; the button says {page.evaluate(f'{BUTTON} && {BUTTON}.outerHTML')}")
+        page_probe.settle(page, 2)              # (on software GL the page takes its time to load)
         until(f"{BUTTON} && !{BUTTON}.hidden && {BUTTON}.classList.contains('locked')")
         assert "is on air" in page.evaluate(f"{BUTTON}.title")
         swap = page.evaluate("swapGroup('side', 'Rings')")                   # a Swap made here is an edit too
