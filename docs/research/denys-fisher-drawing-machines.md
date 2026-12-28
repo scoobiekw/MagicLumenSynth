@@ -410,3 +410,10 @@ than 3.
 
 **For Fishered, now:** two colours, slow by default with speed left to the performer, and the swell
 as a choice, since none of them came out ahead. Line count stays a control with a sparse default.
+
+**Round 4, pairs, predictions written before it was shown.** 45 pairs of moving patterns, the better
+one picked: 15 between kinds of swell, 6 between swell lengths (1, 2 and 4 beats), 6 between movement
+speeds, 6 between numbers of colours and 12 between shapes. In the first four the two sides differ in
+one thing only. Predicted: the slower movement wins, the longer swell wins, and two colours beat
+both one and three. No prediction for which kind of swell or which shape. With 6 to a question, only
+a near clean sweep will mean anything.
