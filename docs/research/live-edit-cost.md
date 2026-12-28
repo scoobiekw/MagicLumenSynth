@@ -1,6 +1,6 @@
 # Rebuilding only what a live edit touches
 
-A plan, 2026-12-27, for the maintainer to decide on. Nothing here is built. It follows #892 and #893,
+A plan, 2026-12-27, for the maintainer to decide on. Only "The spares" is built. It follows #892 and #893,
 whose numbers are in render-performance.md (the addendum of 2026-12-27), and would change ADR 0017.
 
 ## The short answer
@@ -27,8 +27,8 @@ handing over adds, which nobody has timed, and `side_a` holds no MilkDrop (a pre
 up, each time). And it replaces a rule that is easy to trust ("every edit
 starts from a clean graph") with one that has to be right for each of 31 services.
 
-**Try this first.** Measuring for this plan turned up a much smaller change that takes another 30 ms off
-every edit at Medium: keeping more spare pictures ("The spares", below). It should come before any of this.
+**Built since.** Measuring for this plan turned up a much smaller change that takes another 30 ms off every
+edit at Medium: keeping more spare pictures ("The spares", below). The times in this plan are from before it.
 
 **The decision** is at the end: build it (A), hide the cost instead (B), or stop here (C).
 
@@ -53,20 +53,25 @@ to 1 GB of spares between edits, only so that the next whole graph is quick to m
 
 ### The spares
 
-NYEE's pictures take 2.12 GB and the pool keeps 1 GB (`gl_pool.LIMIT`). So over half of them are freed and
-made again at every edit. The freeing is the 21 ms above: the next frame waits
-for it at its first feedback copy, which otherwise takes 0.05 ms. With the limit at 2.5 GB, by
-turns with 1 GB, two runs of 6 edits each:
+NYEE's pictures take 2.12 GB and the pool kept 1 GB of spares, so over half of them were freed and made
+again at every edit. The freeing was the 21 ms above: the next frame waits for it at its first feedback
+copy, which otherwise takes 0.05 ms.
 
-| NYEE, Medium, in all | 1 GB | 2.5 GB |
-|---|---|---|
-| Swap `side_a` | 142, 144 ms | 113, 118 ms |
-| Add a module | 135, 133 ms | 104, 105 ms |
-| Free on the card between edits | 2.51 GB | 1.21 GB |
+**Built, 2026-12-27.** The limit follows what the card has free (`edit_room.spares`), read once a second:
+as many spares as the next edit can take, while 1 GB of the card stays free, and never less than the old
+1 GB. By turns with the old limit, two rounds of 8 edits each, ms:
 
-At High the same change does harm: no faster (1.8 to 1.9 s an edit against 1.6 to 1.9), and nothing left free
-on the card. So the limit has to follow what is free (`edit_room.Memory` reads that), not be a bigger
-number.
+| NYEE, in all | Medium, before | after | High, before | after |
+|---|---|---|---|---|
+| Swap `side_a` | 153, 148 | 117, 120 | 1979, 1780 | 1854, 1955 |
+| Add a module | 137, 140 | 111, 107 | 1942, 1739 | 2041, 1884 |
+| Wire it | 137, 135 | 108, 111 | 1737, 1960 | 1711, 2066 |
+| Remove it | 136, 139 | 107, 108 | 2069, 1933 | 1865, 1718 |
+| Free on the card between edits | 2.51 GB | 1.22 GB | 0.56 GB | 0.56 GB |
+
+At High nothing changes: the card has no room for more. The gain goes with the memory, about 5 ms an edit
+for each 0.25 GB of spares, with no smaller amount that gives most of it (a Swap with 1.25, 1.5 and 1.75 GB:
+142, 134 and 128 ms).
 
 ## The idea
 
@@ -222,7 +227,7 @@ cross the Groups' edges in both bundled patches that have Groups, and nothing ke
 - **No, but Swaps on air should not drop frames at Medium**: B. Less gain, far less risk.
 - **No, edits are for setting up**: C, and spend the time on the controller's layout.
 
-My recommendation is the controller's layout and the spares first, then to measure again, then A up to its gate at step 3, with B kept for
+My recommendation is the controller's layout first (the spares are built), then to measure again, then A up to its gate at step 3, with B kept for
 big Swaps. A stops early at little cost if the numbers don't come, since steps 1 and 2 are of use
 without the rest.
 
