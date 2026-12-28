@@ -1101,13 +1101,13 @@ class Host:
         note = f"this patch was made with version {version} of the plugin; version {m.version} is installed"
         return dataclasses.replace(m, about=(*m.about, ("note", note)))
 
-    def _new_graph(self, size, instances):
+    def _new_graph(self, size, instances, running=None):
         """A Graph of `instances` (by id) at `size`, given what the host owns: its senders,
         receivers, Measurements, DMX and Stage white. Patch loads and live edits both build here, so a
-        service's new need reaches both."""
+        service's new need reaches both. running: the graph a live edit's keeps modules of (TRIAL)."""
         graph = Graph(self.ctx, size, instances.values(), self.sends, self.receives, self.measurements,
                       lambda: self.dmx, picture_wires=quality_module.LEVELS[self.quality].wires,
-                      programs=self.programs, pool=self.pool)
+                      programs=self.programs, pool=self.pool, running=running)
         graph.stage_white = self._stage_white     # a patch load sets its own over it (stage_white's setter)
         graph.history_budget = self._history_budget
         graph.ffgl = self.ffgl
@@ -4777,7 +4777,7 @@ class Host:
         staged = graph is not None
         try:
             if graph is None:
-                graph = self._new_graph(self.size, instances)
+                graph = self._new_graph(self.size, instances, old)
                 graph.warm_up(self.time, old=old)           # off air: compiles and runs once
             graph.take_over(old)
         except Exception:
@@ -5038,7 +5038,7 @@ class Host:
         for inst in instances.values():     # values of their own, as the patch has them: the running
             inst.values.advance(self.time, clock=self.clock.reading(), measures=self.measured)
         claims = {iid: (r, r.owner) for iid, r in self.ffgl.running.items()}
-        graph = self._new_graph(self.size, instances)       # instances' are theirs until it lands (adopt)
+        graph = self._new_graph(self.size, instances, self.graph)       # instances' are theirs until it lands (adopt)
         graph.ffgl_claims = claims          # what _release_staged hands back if it is given up
         try:
             graph.warm_up(self.time, wait=False, old=self.graph)

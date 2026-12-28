@@ -160,6 +160,7 @@ input through with the reason in `errors` (Instance.refused) and tries again eac
 edit carries them over (take_over); a new graph (a patch load, a resize) starts them empty.
 """
 import functools
+import os
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -550,6 +551,15 @@ def _ordered(instances):
     return order, feedback
 
 
+# TRIAL, off by default (docs/research/live-edit-cost.md, step 3): a live edit's graph keeps the running
+# graph's modules that have no services, in place of building them again.
+KEEP_MODULES = os.environ.get("LUMEN_KEEP_MODULES") == "1"
+
+# What a kept instance hands over as the edit lands, by reference (Graph._hand_over).
+_HANDED = ("program", "vao", "fbo", "port_fbos", "prepasses", "targets", "samplers", "sampler_names", "uniforms",
+           "sent", "drew", "half", "target_size", "outputs", "histories", "rested")
+
+
 class Graph:
     """A loaded patch, ready to run frames on `ctx` at `size`. Its Outputs send through `sends`
     (the host's senders, sends.py) and its source modules receive through `receives` (the
@@ -560,7 +570,7 @@ class Graph:
     `pool` (the host's gl_pool.Pool: the graph an edit replaced gave them back), or its own."""
 
     def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None,
-                 picture_wires="f4", programs=None, pool=None):
+                 picture_wires="f4", programs=None, pool=None, running=None):
         self.ctx, self.size = ctx, tuple(size)
         self._own_programs = programs is None
         self.programs = Programs(ctx) if programs is None else programs
@@ -648,8 +658,14 @@ class Graph:
         self._frame_uniforms = None     # (time, clock, ((name, value), ...)): the uniforms every pass sets alike
         self._memo = None       # while values are held: (through, _describe, bypassed, selected) worked out once
         self._resizer = None    # (program, vao) scaling a texture to a framebuffer (RESIZE), made when first used
+        self.kept = {}          # TRIAL: instance id -> the running graph's Instance it is kept from, until it lands
+        self._lent = {}         # and the program that one's pass had then (_still_kept)
         try:
+            if running is not None and KEEP_MODULES:
+                self._keep(running)
             for inst in self.order:
+                if inst.id in self.kept:
+                    continue
                 inst.services = [SERVICES[name](self) for name in inst.manifest.services]
                 self._build(inst)
             for iid, port in self.feedback:
@@ -661,6 +677,47 @@ class Graph:
         except Exception:
             self.release()
             raise
+
+    def _keep(self, old):
+        """TRIAL: the instances kept from `old`, the running graph: the same module as grown, no
+        services, nothing wrong with it, the same outputs read. Until the edit lands they only lend
+        their pictures (outputs), to warm up what is built."""
+        if old.size != self.size or old.picture_wires != self.picture_wires or old.time is None:
+            return
+        for iid, inst in self.instances.items():
+            was = old.instances.get(iid)
+            if was is None or inst.manifest.services or not inst.manifest.outputs or was.program is None \
+                    or was.error is not None or was.refused is not None or was.manifest != inst.manifest:
+                continue
+            ports = [(iid, p.id) for p in inst.manifest.outputs]
+            if any((k in old.watched) != (k in self.watched) or (k in old.read_out) != (k in self.read_out) for k in ports):
+                continue
+            self.kept[iid], self._lent[iid] = was, was.program
+            inst.outputs = was.outputs
+        for was in self.kept.values():          # before any is taken for what is built
+            for program in (was.program, *(p for p, _ in was.prepasses)):
+                self.programs.share(self, program)
+
+    def _still_kept(self):
+        """Whether every kept instance is as it was when this graph was built (read() can build one again)."""
+        return all(was.program is self._lent[iid] and was.error is None and was.refused is None
+                   for iid, was in self.kept.items())
+
+    def _hand_over(self, old):
+        """As the edit lands: each kept instance's passes, textures and memory, by reference."""
+        ahead = old._draws                      # draw numbers go on from old's: what is built draws anew
+        self._draws += ahead
+        self.drawn = {iid: n + ahead for iid, n in self.drawn.items()}
+        for iid, was in self.kept.items():
+            inst = self.instances[iid]
+            for name in _HANDED:
+                setattr(inst, name, getattr(was, name))
+            was.program = was.vao = was.fbo = was.half = was.uniforms = was.sent = was.drew = None
+            was.port_fbos, was.prepasses, was.targets, was.outputs, was.histories = {}, [], {}, {}, {}
+            for mine, its in ((self.drawn, old.drawn), (self.holds, old.holds), (self.pre_runs, old.pre_runs)):
+                if iid in its:
+                    mine[iid] = its[iid]
+        self.kept = {}
 
     def _build(self, inst):
         """(Re)compile inst's pass for the outputs something reads, and give them textures."""
@@ -821,7 +878,7 @@ class Graph:
         self.ran, self._fresh, self.held = set(), set(), set()
         for inst in self.order:
             inst.drew = None                    # its picture is cleared: it draws on the first live frame
-            for fbo in self._framebuffers(inst):
+            for fbo in self._framebuffers(inst):    # (a kept one has none here yet)
                 fbo.clear()
             if inst.half is not None:
                 inst.half.fbo.clear()
@@ -855,6 +912,8 @@ class Graph:
         graph's instances, whose passes stay. Whether they were the same (False: nothing changed).
         A live edit's graph built and warmed up a frame early takes the edit as it lands so."""
         mine = self.instances
+        if not self._still_kept():
+            return False
         if set(mine) != set(instances) or any(mine[iid].manifest != inst.manifest or mine[iid].wires != inst.wires
                                               for iid, inst in instances.items()):
             return False
@@ -877,7 +936,7 @@ class Graph:
             sent = on_air.sent(self)
             self.sent, self.aired = sent, {iid for iid, _ in sent}
             if everything:
-                active = kept = set(self.instances)
+                active = kept = set(self.instances) - set(self.kept)
                 read = None                     # every output is drawn
                 lit = on_air.live(self) | on_air.previewed(self, self.watching)    # not the warm-up's all
             else:
@@ -1742,9 +1801,14 @@ class Graph:
         (the wire that closes it reads old's last frame, not black)."""
         self.compiles += old.compiles
         self.frame = old.frame
+        handed = {id(w.texture) for was in self.kept.values() for w in was.outputs.values()}
+        shown = {source: old._loop_shown(source) if source[0] in old.instances else None for source in self.previous}
+        pictures = {s: old.instances[s[0]].outputs.get(s[1]) for s in set(shown.values()) if s is not None}
+        already = set(self.kept)
+        self._hand_over(old)
         for iid, inst in self.instances.items():           # histories carry on
             was = old.instances.get(iid)
-            if was is not None and (was.manifest.id, was.manifest.version) == (inst.manifest.id, inst.manifest.version) \
+            if iid not in already and was is not None and (was.manifest.id, was.manifest.version) == (inst.manifest.id, inst.manifest.version) \
                     and old.size == self.size:
                 self._drop_history(inst)
                 inst.histories, was.histories = was.histories, {}
@@ -1756,11 +1820,13 @@ class Graph:
             service.take_over(before)
         for source in set(self.previous):                   # (through a bypass, a rest or a Router's cut: the
             mine = self._loop_shown(source)                 # wire the loop's memory is copied from, in each)
-            was = old._loop_shown(source) if source[0] in old.instances else None
-            wire = old.instances[was[0]].outputs.get(was[1]) if was is not None else None
+            was = shown[source]
+            wire = pictures[was] if was is not None else None
             to = self.instances[mine[0]].outputs.get(mine[1]) if mine is not None else None
-            if wire is None or to is None or old.time is None:
+            if wire is None or to is None or old.time is None or to is wire:    # (kept: it is there already)
                 continue
+            if id(to.texture) in handed:
+                self.instances[mine[0]].drew = None         # not what its pass drew any more
             src = old.pool.framebuffer([wire.texture])
             dst = self.pool.framebuffer([to.texture])
             self.ctx.copy_framebuffer(dst, src)
@@ -1848,7 +1914,7 @@ class Graph:
                     inst.half = None
                 for t in inst.targets.values():
                     t.release(self.pool)
-                for w in inst.outputs.values():
+                for w in inst.outputs.values() if inst.id not in self.kept else ():     # (lent: not its own)
                     self.pool.give_back(w.texture)
                 for service in inst.services:
                     service.release()

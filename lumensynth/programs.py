@@ -92,6 +92,11 @@ class Programs:
         kept.spare = 0
         return kept.program
 
+    def share(self, holder, program):
+        """TRIAL (partial rebuild): `holder` has `program` too, as its user left it (no reset): before
+        `holder` takes any, so take() never hands it the same object for another instance."""
+        self._by_name[program.glo].holders.append(holder)
+
     def give_back(self, holder, program):
         """`holder` is done with `program` (from take): a spare if no other holder has it.
         Nothing happens if `holder` hasn't it (given back twice, or dropped)."""
