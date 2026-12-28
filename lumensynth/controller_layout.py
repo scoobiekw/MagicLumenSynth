@@ -73,7 +73,7 @@ def of(patch):
 
 
 def apply(patch, edit):
-    """Apply the Layout document's edit to `patch` (edits.apply's own copy): {"op":
+    """Apply the Layout document's edit to `patch` (edits.apply's own dict): {"op":
     "controller_layout", "section": the section as a patch stores it (`stored`), or None for none}.
     The section is set whole: the builder (layout_builder.py) makes it. Raises LayoutDocumentError
     (a ValueError) for one this app can't read."""

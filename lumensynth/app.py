@@ -2691,7 +2691,7 @@ class App:
         def apply():
             before = set(ids())
             if node_graph.positions(edits):     # a box given a position: the boxes without one stay put (#436)
-                self.host.edit(lambda: node_graph.pins(self.host) + edits)
+                self.host.edit(lambda patch: node_graph.pins(self.host) + edits)
             else:
                 self.host.apply_edits(edits)
             return self.frame, [i for i in ids() if i not in before]

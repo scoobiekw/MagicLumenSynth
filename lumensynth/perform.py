@@ -50,7 +50,7 @@ def _entry(patch, param):
 
 
 def apply(patch, edit, find_instance):
-    """Apply one Perform view edit (OPS) to `patch` (edits.apply's own copy). Raises ManifestError."""
+    """Apply one Perform view edit (OPS) to `patch` (edits.apply's: its own dict, not its values). Raises ManifestError."""
     op = edit.get("op")
     param = _param(patch, edit, find_instance)
     found = _entry(patch, param)

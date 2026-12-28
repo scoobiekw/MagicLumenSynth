@@ -226,25 +226,25 @@ def rgb(value):
 def with_colours(instances):
     """Give each Mapping among `instances` (a patch's instance dicts, in order) that has no
     colour, or one that isn't #rrggbb, the first PALETTE colour no other Mapping has; once all are
-    taken, the palette again from its start (in place). Returns whether any changed."""
-    mappings = [i for i in instances if isinstance(i, dict) and i.get("module") == MODULE]
-    changed = False
-    for i in mappings:                  # "#FF785A " reads as "#ff785a"
+    taken, the palette again from its start: a new dict in the list's place for each it changes.
+    Returns whether any changed."""
+    mappings = [n for n, i in enumerate(instances) if isinstance(i, dict) and i.get("module") == MODULE]
+    given = {}                          # {place in the list: its colour now}
+    for n in mappings:                  # "#FF785A " reads as "#ff785a"
         try:
-            c = colour(i.get(COLOUR))
+            given[n] = colour(instances[n].get(COLOUR))
         except MappingError:
             continue
-        changed |= c != i[COLOUR]
-        i[COLOUR] = c
-    taken = [i[COLOUR] for i in mappings if isinstance(i.get(COLOUR), str) and _COLOUR.match(i[COLOUR])]
-    for i in mappings:
-        if isinstance(i.get(COLOUR), str) and _COLOUR.match(i[COLOUR]):
-            continue
-        free = [c for c in PALETTE if c not in taken]
-        i[COLOUR] = free[0] if free else PALETTE[len(taken) % len(PALETTE)]
-        taken.append(i[COLOUR])
-        changed = True
-    return changed
+    taken = list(given.values())
+    for n in mappings:
+        if n not in given:
+            free = [c for c in PALETTE if c not in taken]
+            given[n] = free[0] if free else PALETTE[len(taken) % len(PALETTE)]
+            taken.append(given[n])
+    changed = [n for n, c in given.items() if instances[n].get(COLOUR) != c]
+    for n in changed:
+        instances[n] = {**instances[n], COLOUR: given[n]}
+    return bool(changed)
 
 
 def surface(sid, name=None, **fields):

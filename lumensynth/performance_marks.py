@@ -51,16 +51,16 @@ def marked(manifest, raw):
     return [p.id for p in manifest.parameters if not p.hidden and found.get(p.id, p.perform)]
 
 
-def apply(patch, edit, find_instance):
-    """Apply a mark_for_performance edit to `patch` (edits.apply's own copy): the override is set
-    as asked; Host normalizes it against the module. Raises ManifestError."""
+def apply(patch, edit, own_instance):
+    """Apply a mark_for_performance edit to `patch` (edits.apply's): the override is set as asked;
+    Host normalizes it against the module. own_instance(patch, iid) gives the instance as a dict the
+    edit may change. Raises ManifestError."""
     param = edit.get("param")
     if not (isinstance(param, (list, tuple)) and len(param) == 2 and all(isinstance(x, str) and x for x in param)):
         raise ManifestError(f"a performance mark's parameter is [instance, parameter], not {param!r}")
     if not isinstance(edit.get("marked"), bool):
         raise ManifestError(f"a performance mark is marked true or false, not {edit.get('marked')!r}")
-    iid = find_instance(patch, param[0])
-    inst = next(i for i in patch["instances"] if i["id"] == iid)
+    inst = own_instance(patch, param[0])
     inst[FIELD] = {**overrides(inst), param[1]: edit["marked"]}
 
 

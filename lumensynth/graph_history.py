@@ -25,8 +25,6 @@ and after (record_states): Undo gives each its state before, Redo its state afte
 The history is the Host's, bounded (LIMIT steps), not saved in the patch, and emptied when a patch
 loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_history, mapping.History).
 """
-import copy
-
 from . import compositor
 from . import controller_flag
 from . import controller_layout
@@ -37,11 +35,13 @@ from . import performance_marks
 from . import short_labels
 from .edits import readable
 from .manifest import ManifestError
+from .plain_copy import plain_copy
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
 LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD, controller_flag.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
+FIELDS = (groups.FIELD, perform.FIELD, controller_layout.FIELD)     # the patch's fields a step keeps, beside its instances and wires
 
 
 def structure(patch):
@@ -56,29 +56,10 @@ def structure(patch):
 def _graph(patch):
     """What a step keeps of a patch: its instances, wires, Groups, Perform view and Layout
     document (not its embedded shaders or other fields, which restore takes from the patch as
-    it is)."""
-    return {"instances": _copy(patch.get("instances", [])), "wires": _copy(patch.get("wires", [])),
-            groups.FIELD: _copy(groups.of(patch)), perform.FIELD: _copy(perform.of(patch)),
-            controller_layout.FIELD: _copy(controller_layout.of(patch))}
-
-
-_ATOMS = (str, int, float, bool, type(None))
-
-
-def _copy(v):
-    """A deep copy of `v`, a patch's JSON-like data: several times quicker than copy.deepcopy,
-    which a swap paid on the frame it landed on (#735). Anything but dicts, lists, tuples and
-    plain values is copied by copy.deepcopy."""
-    t = type(v)
-    if t is dict:
-        return {k: _copy(x) for k, x in v.items()}
-    if t is list:
-        return [_copy(x) for x in v]
-    if t in _ATOMS:
-        return v
-    if t is tuple:
-        return tuple(_copy(x) for x in v)
-    return copy.deepcopy(v)
+    it is), as the patch has them, not copied."""
+    return {"instances": patch.get("instances", []), "wires": patch.get("wires", []),
+            groups.FIELD: groups.of(patch), perform.FIELD: perform.of(patch),
+            controller_layout.FIELD: controller_layout.of(patch)}
 
 
 def _frozen(v):
@@ -96,20 +77,21 @@ def restore(current, target):
     for t in target.get("instances", []):
         was = now.get((t["id"], t.get("module"), t.get("version")))
         if was is None:
-            instances.append(copy.deepcopy(t))
+            instances.append(plain_copy(t))
             continue
-        kept = copy.deepcopy(was)
+        kept = plain_copy(was)
         for k in LAYOUT:
             if k in t:
-                kept[k] = copy.deepcopy(t[k])
+                kept[k] = plain_copy(t[k])
             else:
                 kept.pop(k, None)
         instances.append(kept)
-    out = {**copy.deepcopy(current), "instances": instances, "wires": copy.deepcopy(target.get("wires", []))}
+    out = {**plain_copy({k: v for k, v in current.items() if k not in ("instances", "wires")}),
+           "instances": instances, "wires": plain_copy(target.get("wires", []))}
     for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of), (controller_layout.FIELD, controller_layout.of)):
         out.pop(field, None)
         if of(target):
-            out[field] = copy.deepcopy(of(target))
+            out[field] = plain_copy(of(target))
     return out
 
 
@@ -213,7 +195,9 @@ class History:
 
     def record(self, label, before, after):
         """Keep a batch that changed `before` into `after` as a step, if it changed the graph's
-        structure or layout; a new step clears the redo steps."""
+        structure or layout; a new step clears the redo steps. The two are kept as they are, not
+        copied, and may share what the batch left alone: patches of the Host's own, which nothing
+        changes after."""
         if structure(before) == structure(after):
             return
         self.undo.append({"label": label, "before": _graph(before), "after": _graph(after)})
