@@ -6,6 +6,7 @@ that ignore their speed, 2-count steps, end stops), and the module through the h
 Expected bytes are Sony's VISCA command list; expected positions come from the profiles' ranges
 (the Tongveo's measured on #274). The camera on the bench is checked by hand, and by
 test_the_real_camera_moves_and_comes_back where LUMENSYNTH_PTZ_CAMERA names it."""
+import collections
 import dataclasses
 import json
 import math
@@ -1274,6 +1275,48 @@ def test_a_focus_position_is_driven_to_by_readback_on_a_camera_that_takes_none(r
     assert sent.count(visca.focus_drive(1, 7)) > 2                      # sent again on the way: one may be missed
 
 
+class ReadsLate(FakeCamera):
+    """Its focus reads where it was 0.45 s ago, as the Tongveo's does."""
+    def _inquiry(self, m):
+        if m != visca.FOCUS_INQUIRY:
+            return super()._inquiry(m)
+        was, now = self.__dict__.setdefault("was", collections.deque()), time.monotonic()
+        was.append((now, self.focus_axis.reading))
+        while len(was) > 1 and was[1][0] <= now - 0.45:
+            was.popleft()
+        return b"\x90\x50" + visca.nibbles(was[0][1] & 0xFFFF) + b"\xFF"
+
+
+def test_a_small_step_of_the_focus_is_one_short_run_whatever_readback_says(running):
+    """A tap of the controller's focus + or \u2212: the lens goes that way for a moment and stops, by
+    time, since readback comes too late to stop it by. Back takes it back; quick taps add up."""
+    r = running(ReadsLate())
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.run(1.0)
+
+    def taps(*ways, apart=0.12):
+        start, asked = r.cam.focus_axis.pos, r.value("focus")
+        for way in ways:
+            asked += way * 0.005
+            r.send("focus", asked)
+            t = time.monotonic()
+            r.run(apart)
+        assert r.run(3.0, until=lambda: not r.cam.focus_axis.moving)
+        return (start - r.cam.focus_axis.pos) / 47.0, time.monotonic() - t      # seconds of travel at full speed, far +
+
+    for way in (1, 1, -1, -1, 1):
+        ran, took = taps(way, apart=0.1)
+        assert 0.15 < ran * way < 0.42 and took < 0.6, (way, ran, took)
+        r.run(0.2)
+    ran, _ = taps(1, 1, 1)
+    assert 0.6 < ran < 1.0
+    ran, _ = taps(1, -1, -1)                                            # turned round on the way
+    assert -0.45 < ran < -0.05
+    r.run(2.5)
+    assert r.value("focus") == pytest.approx(_focused(r), abs=0.006) and not commands_of(r.cam, 0x48)
+
+
 class MissesStops(FakeCamera):
     """Acknowledges its next `missed` focus stops and drives on, as the Tongveo does now and then."""
     missed = 0
@@ -1292,7 +1335,7 @@ def test_a_focus_stop_the_camera_misses_is_sent_again(running, by):
     assert r.run(WAIT, until=lambda: r.value("gain") != 0)
     r.send("focus_mode", "manual")
     r.run(0.3)
-    r.cam.missed = 2
+    r.cam.missed = 3                                                     # both of one, and one of the next
     if by == "position":
         r.send("focus", _focused(r) + 0.01)
     else:
@@ -1303,9 +1346,9 @@ def test_a_focus_stop_the_camera_misses_is_sent_again(running, by):
     r.send("focus_speed", 0.0)
     assert r.run(WAIT, until=lambda: not r.cam.missed)
     assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
-    r.run(1.5)
+    r.run(2.0)
     sent = len(commands_of(r.cam, 0x08))
-    r.run(1.5)
+    r.run(1.0)
     assert len(commands_of(r.cam, 0x08)) == sent and not r.cam.focus_axis.moving      # at rest: nothing more to say
 
 
@@ -1334,6 +1377,7 @@ def test_a_focus_the_lens_cant_reach_is_given_up_and_the_parameter_says_where_it
     assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(1, 7)])
     assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(0)])
     assert r.run(WAIT, until=lambda: abs(r.value("focus") - _focused(r)) < 0.003)
+    r.run(0.4)                                                          # its stop goes twice
     before = len(commands_of(r.cam, 0x08))
     r.run(0.5)
     assert len(commands_of(r.cam, 0x08)) == before                      # and it stays there
