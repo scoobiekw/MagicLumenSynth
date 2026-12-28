@@ -114,8 +114,12 @@ ADDRESSES = (ADD_INSTANCE, REMOVE_INSTANCE, ADD_WIRE, REMOVE_WIRE, RENAME_INSTAN
 def _find(patch, iid):
     """The id of the patch's instance `iid`, ignoring case. Raises ManifestError."""
     if isinstance(iid, str):
+        for inst in patch["instances"]:         # as written, which nearly every edit has: a Swap asks a
+            if inst.get("id") == iid:           # hundred times, so not lowercasing every id each time
+                return iid
+        low = iid.lower()
         for inst in patch["instances"]:
-            if str(inst.get("id", "")).lower() == iid.lower():
+            if str(inst.get("id", "")).lower() == low:
                 return inst["id"]
     raise ManifestError(f"no instance {iid!r} in the patch")
 
@@ -186,7 +190,8 @@ def _add(patch, inst, base_name=None):
         iid, module = str(inst["id"]), inst["module"]
         number = iid[len(module):] if iid.lower().startswith(module.lower()) else re.match(r"^.*?(\d*)$", iid).group(1)
         inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
-    if any(str(i.get("id", "")).lower() == str(inst["id"]).lower() for i in patch["instances"]):
+    low = str(inst["id"]).lower()
+    if any(str(i.get("id", "")).lower() == low for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
     if groups.find(patch, str(inst["id"])) is not None:
         raise ManifestError(f"there is already a Group {inst['id']!r}")
