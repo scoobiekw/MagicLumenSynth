@@ -93,6 +93,13 @@ async function boot() {
   $("globalQuantize").onchange = e => send(CFG.control.quantize, e.target.value);
   $("tap").onclick = () => send(CFG.control.tap);
   $("clockOrder").onclick = () => menubar.settings("Clock sources");
+  Object.assign($("lagMs"), {min: CFG.lag_range[0], max: CFG.lag_range[1]});
+  $("lagMs").onchange = e => {
+    if (e.target.value === "") return;
+    const ms = Math.min(Math.max(Number(e.target.value), CFG.lag_range[0]), CFG.lag_range[1]);
+    e.target.value = ms;                  // shown as it is kept: the Host would refuse one outside the range
+    send(CFG.control.lag_compensation, ms);
+  };
   $("link").onchange = e => send(CFG.control.link, e.target.checked ? 1 : 0);
   $("restartOnBar").onchange = e => send(CFG.control.restart_on_bar, e.target.checked ? 1 : 0);
   $("tap").after(midiLearn(CFG.control.tap));

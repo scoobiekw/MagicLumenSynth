@@ -70,6 +70,32 @@ The app follows the best tempo source it can find, in the order you set with **O
 On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
 in a bar, and buttons that move the tempo by 1 BPM.
 
+### If the picture is late: lag compensation
+
+The picture you see is late: the Output, the network or Spout, the mixer and the projector each add a little. Set
+**Lag compensation** in the Master clock pane to that many milliseconds, and the clock runs that far ahead of its
+source, so a Strobe's flash or a Take on the beat is seen on the beat. The pane says how early it is running. A minus
+holds the picture back, for when you see it before you hear it. It belongs to this computer and its venue, so opening
+another patch keeps it.
+
+- Everything on the beat moves: Strobe, Modulators, rates in beats, Quantize, Autos and the Blackout.
+- **Tap**, **Resync** and the bar and beat counter stay with the music, so tap along to what you hear.
+- Live cameras, movement that follows sound, and faders can't be helped.
+
+A sender that already compensates needs its **Compensate** switched off, in **File > Settings > Clock sources**
+(**Order…**): Pulse with its own Latency Compensation set, for one. Over Link, LumenSynth can't tell which app leads or
+whether it compensates, so set Link's switch by hand.
+
+To find the number, put a Strobe on every beat (**speed** 1, **pulse width** 0.1), play music with a clear kick,
+stand where the audience stands and raise the amount until flash and kick are together. Or film the wall and the
+tempo source's beat light in one shot with a phone in slow motion, and count the frames between them (at 240 frames a
+second each is 4.2 ms). If you know the Latency Compensation that Pulse needs on this rig, it is the same number here
+without its minus: set it in one of the two, not both.
+
+Find it over **Link**: its beats are LumenSynth's beats (so are **Tap**'s, until another source has led). From
+**Pulse** over OSC, from MIDI clock and from Resolume, LumenSynth takes the tempo, but its whole beats may fall
+between the music's, so a flash needn't meet the kick whatever the amount.
+
 ## Now playing: time remaining for the crew
 
 **View > Now playing** shows a pane of the clips that are running: the name of each, where it shows, its total run time, and,

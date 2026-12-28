@@ -8,6 +8,17 @@ in on a handover, and a source that went silent leads again only after 4 steady 
 Every time is the host's (seconds, as Host.set_time sets it), passed in as `now`, so tests
 never sleep.
 
+Lag compensation (#943): the picture is seen late, by the delay of what comes after the host
+(`lag_ms`, one amount for the rig). There are two beats:
+    beat          the counted beat, as the source and the performer have it: what Tap and Resync
+                  act on and what the bar and beat counter and tempo lights show
+    picture_beat  the beat the picture is drawn on, `lag_ms` ahead of the counted one: what
+                  reading() gives modules, and where Quantize, Autos and the Blackout run
+While the leading source's Compensate is off (its sender already compensates) the two are equal.
+When the amount, a switch, the leader or the tempo changes, the picture beat gets to where it now
+belongs by running between half and one and a half times as fast as the counted one, so for that
+it never runs back and passes no quantize point over.
+
 Clock sources sit behind one adapter interface (ClockSource). A source:
     id       its name in the priority order, the patch and Host status: "link" (link_clock.py),
              "pulse", "resolume", "rtpmidi", "usb_midi" (#57, #58) or "tap"
@@ -47,6 +58,8 @@ TAP_HISTORY = 4             # the tempo is averaged over the last 4 taps
 DEFAULT_BPM = 120.0
 DEFAULT_BEATS_PER_BAR = 4
 MAX_BEATS_PER_BAR = 16
+LAG_RANGE = (-200.0, 500.0)  # ms of Lag compensation: how late the picture is seen (minus: early)
+LAG_GLIDE = 0.5             # the share of the counted beat's step the picture beat may gain or lose on it
 QUANTIZE = ("immediate", "next_beat", "next_bar")      # when a Trigger lands on the master clock
 DEFAULT_QUANTIZE = "next_beat"                          # the global one's (MasterClock.quantize, #903)
 
@@ -64,8 +77,9 @@ def fresh(since, bpm):
 @dataclass(frozen=True)
 class ClockReading:
     """What the master clock gives modules: a continuous beat count (42.5: half way from beat
-    42 to 43), the tempo, the bar's length in beats, and whether modulators restart on the bar
-    (modulators.py: those that leave it to the clock; #529)."""
+    42 to 43; the picture beat, ahead of the counted one by the Lag compensation), the tempo,
+    the bar's length in beats, and whether modulators restart on the bar (modulators.py: those
+    that leave it to the clock; #529)."""
     beat: float = 0.0
     bpm: float = DEFAULT_BPM
     beats_per_bar: int = DEFAULT_BEATS_PER_BAR
@@ -240,7 +254,8 @@ class TapTempo(ClockSource):
 
 class MasterClock:
     """Chooses the leading source by the priority order and turns it into what modules see:
-    seconds, a continuous beat count, BPM and beats per bar. Call update(now) as time moves."""
+    seconds, a continuous beat count, BPM and beats per bar, that beat ahead by the Lag
+    compensation (the module docstring). Call update(now) as time moves."""
 
     def __init__(self):
         self.tap = TapTempo()
@@ -253,8 +268,11 @@ class MasterClock:
         self.held = False               # update() keeps the beat where it is (--hold-clock: tests)
         self.leader = None
         self.now = None
-        self.beat = 0.0
+        self.beat = 0.0                 # the counted beat: as the source and the performer have it
         self.bpm = DEFAULT_BPM
+        self.lag_ms = 0.0               # Lag compensation: how late the picture is seen, ms
+        self.uncompensated = set()      # ids of the sources whose Compensate is off
+        self._early = 0.0               # beats the picture beat is ahead of the counted one now
         self._offset = 0.0              # master beat - leader's beat, while following it
         self._following = None          # whose beats the offset is for
         self._glide = None              # (start time, from bpm) while the tempo glides in
@@ -296,6 +314,25 @@ class MasterClock:
             if leader is not None and leader.bars and self._following == leader.id:
                 self._following = None          # line its bars up again, in the new length
         return True
+
+    def set_lag(self, ms):
+        """Set the Lag compensation (LAG_RANGE ms); False, changing nothing, for one outside it."""
+        if not LAG_RANGE[0] <= ms <= LAG_RANGE[1]:
+            return False
+        self.lag_ms = float(ms)
+        return True
+
+    def set_compensate(self, source_id, on):
+        """Switch a source's Compensate (off: its sender already compensates); False for an id
+        that is no clock source here or anywhere (SOURCE_NAMES: USB MIDI keeps its switch with
+        no port open)."""
+        if source_id not in self.sources and source_id not in SOURCE_NAMES:
+            return False
+        (self.uncompensated.discard if on else self.uncompensated.add)(source_id)
+        return True
+
+    def compensates(self, source_id):
+        return source_id not in self.uncompensated
 
     def load(self, settings):
         """A patch's "clock": {"priority": [ids], "beats_per_bar": n, "restart_on_bar": bool,
@@ -419,6 +456,7 @@ class MasterClock:
             return
         dt = 0.0 if self.now is None else max(now - self.now, 0.0)
         self.now = now
+        first, counted = self.leader is None, self.beat
         for s in self.sources.values():
             if s.alive(now):
                 if self._alive_since.get(s.id) is None:
@@ -428,11 +466,11 @@ class MasterClock:
                 self._returning.add(s.id)
         leader = self._choose(now)
         if leader.id != self.leader:
-            first = self.leader is None
             self.leader = leader.id
             self._returning.discard(leader.id)
             self._glide = None if first else (now, self.bpm)
         self._advance(leader, now, dt)
+        self._move_early(self.beat - counted, first)
         for s in self.sources.values():
             hook = getattr(s, "on_master", None)
             if hook is not None:
@@ -465,13 +503,31 @@ class MasterClock:
             self._following = leader.id
         self.beat = own + self._offset
 
+    def _move_early(self, step, first):
+        """Move how far ahead the picture beat is towards what the amount, the leader's switch and
+        the tempo call for: at once before the first beat, else by at most LAG_GLIDE of the counted
+        beat's own `step`, so the picture beat never runs back for it."""
+        wanted = self.lag_ms / 1000.0 * self.bpm / 60.0 if self.compensates(self.leader) else 0.0
+        most = math.inf if first else LAG_GLIDE * max(step, 0.0)
+        self._early += min(max(wanted - self._early, -most), most)
+
+    @property
+    def picture_beat(self):
+        """The beat the picture is drawn on: the counted one (`beat`), ahead by the Lag compensation."""
+        return self.beat + self._early
+
     def reading(self):
-        """The clock as modules see it now (ClockReading)."""
-        return ClockReading(self.beat, self.bpm, self.beats_per_bar, self.restart)
+        """The clock as modules see it now (ClockReading), its beat the picture beat."""
+        return ClockReading(self.picture_beat, self.bpm, self.beats_per_bar, self.restart)
 
     def status(self, now):
-        return {"leader": self.leader, "bpm": self.bpm, "beat": self.beat,
+        """ "beat" is the counted beat, for the bar and beat counter and the tempo light; "lag" is the
+        Lag compensation: {"ms": the amount, "early_ms": how far ahead the picture beat is now,
+        "compensated": whether the leading source is}."""
+        return {"leader": self.leader, "bpm": self.bpm, "beat": self.beat, "picture_beat": self.picture_beat,
                 "beats_per_bar": self.beats_per_bar, "restart_on_bar": self.restart,
                 "quantize": self.quantize,
-                "sources": [{"id": s.id, "reach": s.reach, "alive": bool(s.alive(now)), "bpm": s.bpm(now)}
-                            for s in self.order()]}
+                "lag": {"ms": self.lag_ms, "early_ms": self._early * 60000.0 / self.bpm,
+                        "compensated": self.compensates(self.leader)},
+                "sources": [{"id": s.id, "reach": s.reach, "alive": bool(s.alive(now)), "bpm": s.bpm(now),
+                             "compensate": self.compensates(s.id)} for s in self.order()]}

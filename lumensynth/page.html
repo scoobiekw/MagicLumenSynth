@@ -112,7 +112,9 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
   .dot.alive { background: var(--good); }
   .sources .name { flex: 1; } .sources .bpm, .clock-source .bpm { color: var(--dim); font-variant-numeric: tabular-nums; }
-  .clock-source { margin: 6px 0; display: flex; gap: 6px; align-items: center; }
+  .clock-source { margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #lagMs { width: 4.5em; } #lagNow { white-space: nowrap; }
+  .sources label { display: flex; gap: 4px; align-items: center; color: var(--text); }
   button { background: #22262d; color: var(--text); border: 1px solid #343a43; border-radius: 4px; padding: 3px 9px; cursor: pointer; font: inherit; }
   button:hover { border-color: var(--accent); }
   button.small { padding: 0 5px; }
@@ -609,12 +611,16 @@
       <button id="tap" title="Tap tempo">Tap</button>
       <div class="clock-source" title="The source leading the master clock. Which leads when several are there: File > Settings > Clock sources">
         Source: <span class="dot" id="leaderDot"></span> <span id="leader">-</span> <span id="leaderBpm" class="bpm"></span>
+        <span id="lagNow" title="How far ahead of this source the clock is running now: Lag compensation, below"></span>
         <button class="small" id="clockOrder" title="Which source leads when several are there: File > Settings > Clock sources">Order…</button></div>
       <label>Beats per bar <select id="beatsPerBar"></select></label>
       <label title="When a Take, a crossfade's Auto and a routing land, for every Router and Mixer whose own Quantize is Global">Quantize <select id="globalQuantize"></select></label>
       <div><label title="Synced modulators left to the clock (Restart: clock) start their cycle again on each bar line; off, they run free at their speed"><input type="checkbox" id="restartOnBar"> Restart on the bar</label></div>
       <div class="link"><label title="Ableton Link: share tempo and bars with Link apps on this network">
         <input type="checkbox" id="link"> Ableton Link</label> <span id="linkPeers"></span></div>
+      <!-- last: set once for a venue, so it takes no room from what is used while playing -->
+      <div title="How late the picture is seen after it leaves this computer (network or Spout, mixer, projector): the clock runs that far early, so what lands on the beat is seen on the beat. A minus holds it back. Each source's Compensate switch is in File > Settings > Clock sources">
+        <label>Lag compensation <input type="number" id="lagMs" step="1"> ms</label></div>
     </div>
   <section id="instances"></section>
 </div>

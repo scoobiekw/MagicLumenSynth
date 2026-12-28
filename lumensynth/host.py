@@ -167,6 +167,12 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            "clock", the default; modulators.py), saved in the
                                            patch's "clock" as "restart_on_bar"
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
+    /lumensynth/lag_compensation <ms>      the Lag compensation, -200 to 500 ms: how late the picture
+                                           is seen, so the clock runs that far ahead of its source;
+                                           kept in the settings folder
+    /lumensynth/compensate/<source> <1|0>  that clock source's Compensate switch (link, pulse,
+                                           resolume, rtpmidi, usb_midi, tap): 0 for one whose sender
+                                           already compensates; kept in the settings folder
     /lumensynth/link <1|0>                 Ableton Link on or off (link_clock.py), kept in the
                                            settings folder
     /lumensynth/frame_rate <60|50|30|25|auto>   the frame rate (File > Settings; live.RATES,
@@ -518,6 +524,8 @@ QUANTIZE_SHORT = {"immediate": "Now", "next_beat": "Beat", "next_bar": "Bar"}   
 QUANTIZE_BEFORE = {"router": "next_beat", "matrix": "next_beat", "mixer": "immediate"}   # the defaults before "global" (_quantize_as_saved)
 RESTART_ON_BAR = PREFIX + "/restart_on_bar"     # modulators restart on the bar (#529)
 CLOCK_PRIORITY = PREFIX + "/clock_priority"
+LAG_ADDRESS = PREFIX + "/lag_compensation"      # ms: how late the picture is seen (clock.py, #943)
+COMPENSATE_ADDRESS = PREFIX + "/compensate/{source}"    # a clock source's Compensate switch, 1|0
 ROUTER_INPUTS = PREFIX + "/{instance}/inputs"     # feedback only: how many inputs a Router offers
 ROUTER_LABELS = ROUTER_INPUTS + "/labels"       # feedback only: its inputs' labels, in order (#526)
 LABEL = "/label"                                # feedback only, after a parameter's address: its label (#526)
@@ -806,6 +814,9 @@ class Host:
             self.clock.add_source(source)
         self.link = LinkSource(link_session)                 # Ableton Link (link_clock.py), off until switched on
         self.clock.add_source(self.link)
+        lag = settings_module.read_lag(folder) if folder is not None else settings_module.DEFAULT_LAG
+        self.clock.set_lag(lag["ms"])       # the venue's, never the patch's: before the first beat
+        self.clock.uncompensated = set(lag["off"])
         self.clock.update(self.time)
         self.transport = transport_module.Transport()   # the show position (transport.py, ADR 0002)
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
@@ -1627,7 +1638,7 @@ class Host:
         """Move the clock to `seconds`; the master clock and rate parameters advance with it."""
         seconds = float(seconds)
         with self.lock:
-            beat = self.clock.beat
+            beat = self.clock.picture_beat
             self.clock.update(seconds)
             self.measured = self.measurements.take()
             snap = self.measured
@@ -1637,7 +1648,7 @@ class Host:
                                          snap.clocked(m["measure"]))]
             self.transport.step(seconds - self.time)
             if self.graph is not None:
-                self.graph.advance(seconds - self.time, self.clock.beat - beat, self.clock.reading(), self.measured)
+                self.graph.advance(seconds - self.time, self.clock.picture_beat - beat, self.clock.reading(), self.measured)
             self.time = seconds
         for target, args in crossed:                        # a Measurement crossing its level fires
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
@@ -1682,8 +1693,8 @@ class Host:
             self._edit_lock.step(self.shown_outputs, time.monotonic())
             self._land_triggers()
             self._apply_pending_edits()
-            faded = self.fades.step(self.clock.beat, self.graph.instances.values())
-            self.graph.blackout = self.blackout.step(self.clock.beat)     # the Outputs' level
+            faded = self.fades.step(self.clock.picture_beat, self.graph.instances.values())
+            self.graph.blackout = self.blackout.step(self.clock.picture_beat)     # the Outputs' level
             self.graph.watching = self.watching
             self.graph.preview_every = quality_module.LEVELS[self.quality].preview_every
             self.last_preview.step(self.graph)
@@ -2546,6 +2557,13 @@ class Host:
             if ok:
                 self.clock.set_priority(args)
             return ok, NOT_A_VALUE
+        if name == LAG_ADDRESS:
+            ms = first_number(args)
+            return ms is not None and self.clock.set_lag(ms) and self._keep_lag(), NOT_A_VALUE
+        if name.startswith(COMPENSATE_ADDRESS.format(source="")):
+            n = whole(args[0]) if args else None
+            source = name[len(COMPENSATE_ADDRESS.format(source="")):]
+            return n in (0, 1) and self.clock.set_compensate(source, bool(n)) and self._keep_lag(), NOT_A_VALUE
         setters = {RESOLUME_ADDRESS: self.resolume.set_address, RESOLUME_PORT: self.resolume.set_port,
                    RESOLUME_LISTEN_PORT: self.resolume.set_listen_port}
         if name in setters:
@@ -2558,12 +2576,12 @@ class Host:
         """/lumensynth/blackout [<1|0>]: the master Blackout on or off; no argument toggles
         (host locked). A controller's toggle sends 1.0 or 0.0, an OSCQuery client's T or F."""
         if not args:
-            self.blackout.toggle(self.clock.beat)
+            self.blackout.toggle(self.clock.picture_beat)
             return True, ""
         v = int(args[0]) if isinstance(args[0], bool) else first_number(args)
         if v not in (0, 1) or len(args) != 1:
             return False, NOT_A_VALUE
-        self.blackout.set(bool(v), self.clock.beat)
+        self.blackout.set(bool(v), self.clock.picture_beat)
         return True, ""
 
     def set_pulse(self, doc):
@@ -2585,6 +2603,16 @@ class Host:
                 pass
         self._changed()
         return doc
+
+    def _keep_lag(self):
+        """Keep the clock's Lag compensation and switches in the settings folder (host locked); True."""
+        if self.folder is not None:
+            try:
+                settings_module.write_lag(self.folder, {"ms": self.clock.lag_ms,
+                                                        "off": sorted(self.clock.uncompensated)})
+            except OSError:
+                pass
+        return True
 
     def set_blackout(self, doc):
         """Set how many beats the Blackout fades over ({"beats"}) and keep it in the settings
@@ -2766,7 +2794,7 @@ class Host:
                 self._queued = [q for q in self._queued if q is not mine[-1]]
                 return True
         quantize = quantize or self._quantize(inst, p)
-        beat, bar = self.clock.beat, self.clock.beats_per_bar
+        beat, bar = self.clock.picture_beat, self.clock.beats_per_bar
         point = {"immediate": -math.inf, "next_beat": math.floor(beat) + 1,
                  "next_bar": (math.floor(beat / bar) + 1) * bar}[quantize]
         self._queued.append((point, inst, p.id, value))
@@ -2825,7 +2853,7 @@ class Host:
         """Land the Triggers whose point the master clock has reached, in the order they were
         fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
         (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them."""
-        beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
+        beat, live = self.clock.picture_beat, set(map(id, self.graph.instances.values()))
         self._release_held(live)
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
         self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
@@ -5110,6 +5138,9 @@ class Host:
             if self.clock.priority:             # the clock source a controller picked (#79)
                 out.append((CLOCK_PRIORITY, list(self.clock.priority)))
             out.append((LINK_ADDRESS, [int(self.link.enabled)]))
+            out.append((LAG_ADDRESS, [self.clock.lag_ms]))
+            out += [(COMPENSATE_ADDRESS.format(source=s.id), [int(self.clock.compensates(s.id))])
+                    for s in self.clock.order()]
             out += [(RESTART_ON_BAR, [int(self.clock.restart)]), (QUANTIZE_ADDRESS, [self.clock.quantize]),
                     (QUANTIZE_ADDRESS + LABEL, [QUANTIZE_SHORT[self.clock.quantize]]),
                     (BEATS_PER_BAR, [int(self.clock.beats_per_bar)]), (CLOCK_SOURCE, [self._clock_source()])]

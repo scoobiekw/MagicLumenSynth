@@ -11,6 +11,15 @@ function renderClock(c) {
   if (document.activeElement !== $("beatsPerBar")) $("beatsPerBar").value = c.beats_per_bar;
   if (document.activeElement !== $("globalQuantize")) $("globalQuantize").value = c.quantize;
   if (document.activeElement !== $("restartOnBar")) $("restartOnBar").checked = !!c.restart_on_bar;
+  if (document.activeElement !== $("lagMs")) $("lagMs").value = c.lag.ms;
+  $("lagNow").textContent = lagNow(c.lag);
+}
+// How far ahead of its source the clock is running now, in words: a minus would be read both ways
+// (Pulse's Latency Compensation uses one for early).
+function lagNow(lag) {
+  if (!lag.compensated) return "not compensated";       // beside the leading source's name
+  const ms = Math.round(lag.early_ms);
+  return ms > 0 ? `${ms} ms early` : ms < 0 ? `${-ms} ms late` : "";
 }
 const clockName = s => (CFG.clock_names[s.id] || s.id) + (s.reach && s.reach !== s.id ? ` (${s.reach})` : "");
 
@@ -33,7 +42,8 @@ function settingsTabAt(section, kept) {
 }
 
 // File > Settings > Clock sources: which leads the master clock when several are there, in order
-// (tap tempo always last). A change applies at once and is kept in the patch, as the clock is.
+// (tap tempo always last), and each one's Lag compensation switch. A change applies at once; the
+// order is kept in the patch, as the clock is, the switches in the settings folder.
 function clockSources() {
   const ul = Object.assign(document.createElement("ul"), {className: "sources", id: "sources"});
   const draw = () => {
@@ -47,20 +57,32 @@ function clockSources() {
       li.innerHTML = `<span class="dot${s.alive ? " alive" : ""}"></span><span class="name"></span><span class="bpm"></span>`;
       li.children[1].textContent = `${i + 1}. ${clockName(s)}${s.id === c.leader ? ": leads now" : ""}`;
       li.children[2].textContent = s.bpm ? s.bpm.toFixed(1) : "";
-      if (s.id !== "tap") {
-        for (const [label, d] of [["↑", -1], ["↓", 1]]) {
-          const b = Object.assign(document.createElement("button"), {className: "small", textContent: label,
-            title: d < 0 ? "Before the one above" : "After the one below", type: "button"});
-          b.onclick = async () => {
-            const o = order.slice(), j = i + d;
-            if (j < 0 || j >= o.length) return;
-            [o[i], o[j]] = [o[j], o[i]];
-            await send(CFG.control.clock_priority, ...o);
-            STATE = Object.assign({}, STATE, {clock: (await api("/api/state")).clock});
-            draw();
-          };
-          li.append(b);
-        }
+      const box = Object.assign(document.createElement("input"), {type: "checkbox", checked: s.compensate});
+      box.dataset.source = s.id;
+      const refresh = async () => {
+        STATE = Object.assign({}, STATE, {clock: (await api("/api/state")).clock});
+        draw();
+      };
+      box.onchange = async () => {
+        await send(CFG.control.compensate.replace("{source}", s.id), box.checked ? 1 : 0);
+        await refresh();
+      };
+      const compensate = Object.assign(document.createElement("label"), {title:
+        "Run this source early by the Master clock pane's Lag compensation; off for a sender that already compensates"});
+      compensate.append(box, "Compensate");
+      li.append(compensate);
+      for (const [label, d] of [["↑", -1], ["↓", 1]]) {
+        const b = Object.assign(document.createElement("button"), {className: "small", textContent: label,
+          title: d < 0 ? "Before the one above" : "After the one below", type: "button"});
+        if (s.id === "tap") b.style.visibility = "hidden";   // Tap always comes last: this keeps its switch in line
+        b.onclick = async () => {
+          const o = order.slice(), j = i + d;
+          if (j < 0 || j >= o.length) return;
+          [o[i], o[j]] = [o[j], o[i]];
+          await send(CFG.control.clock_priority, ...o);
+          await refresh();
+        };
+        li.append(b);
       }
       ul.append(li);
     });

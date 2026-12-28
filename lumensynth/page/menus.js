@@ -687,7 +687,11 @@ const menubar = (() => {
       + `Default: ${st.osc_names_default.use_0_3 ? "on" : "off"}.`}));
     section("Clock sources", clockSources(),
                Object.assign(document.createElement("p"), {textContent:
-                 "The first one there leads the master clock; Tap tempo always comes last. A change applies at once and is kept in the patch."}));
+                 "The first one there leads the master clock; Tap tempo always comes last. A change to the order applies at once and is kept in the patch."}),
+               Object.assign(document.createElement("p"), {textContent:
+                 "Compensate runs a source early by the Lag compensation set in the Master clock pane. Switch it off for a sender that already "
+                 + "compensates, such as Pulse with its own Latency Compensation set. LumenSynth can't tell which app leads Link, or whether it "
+                 + "compensates, so set Link's by hand. The switches and the amount are this computer's, not the patch's."}));
     // Tap, ÷2, ×2 and Resync to Pulse's OSC input (#532, pulse_out.py): they guide its beat
     // detection; on or off, where Pulse listens and the address of each (Pulse's own, as they come).
     const pk = st.pulse, pd = st.pulse_default;

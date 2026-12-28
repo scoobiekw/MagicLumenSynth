@@ -11,7 +11,9 @@ host reopens where the performer left off; presets/<module>/<name>.json, the Pre
 frame_rate.json, its frame rate and headroom (read_frame_rate, write_frame_rate); history.json,
 the GPU memory the modules' histories may take (read_history, write_history); quality.json, the
 Quality level (read_quality, write_quality: quality.py); blackout.json, the beats the master
-Blackout fades over (read_blackout, write_blackout: blackout.py); pulse.json, whether tap, ×2,
+Blackout fades over (read_blackout, write_blackout: blackout.py); lag_compensation.json, the Master
+clock's Lag compensation and the sources not compensated (read_lag, write_lag: clock.py, #943);
+pulse.json, whether tap, ×2,
 ÷2 and Resync go to Pulse's OSC input, and where (read_pulse, write_pulse: pulse_out.py, #532); touchosc.json, the exported
 TouchOSC layout's colours and whether the layout is served to TouchOSC, on which port, File >
 Settings > TouchOSC (read_touchosc, write_touchosc: touchosc_palette.py, touchosc_serve.py); dmx.json and
@@ -44,6 +46,7 @@ from . import patch as patch_file
 from . import pulse_out
 from . import quality
 from . import touchosc_palette
+from .clock import LAG_RANGE
 from .dmx import UNIVERSES
 from .store import read_json
 from .store import write_json
@@ -87,6 +90,10 @@ QUALITY = "quality.json"
 DEFAULT_QUALITY = {"level": quality.DEFAULT}        # one of quality.LEVELS
 BLACKOUT = "blackout.json"
 DEFAULT_BLACKOUT = {"beats": blackout.DEFAULT_BEATS}  # beats of the master clock; 0: a cut
+LAG = "lag_compensation.json"
+# The Master clock's Lag compensation (#943): how late the picture is seen, ms, and the ids of the
+# clock sources whose Compensate is off. The venue's, not the patch's.
+DEFAULT_LAG = {"ms": 0.0, "off": []}
 PULSE = "pulse.json"
 DEFAULT_PULSE = pulse_out.DEFAULT      # tap, ×2, ÷2 and Resync to Pulse's OSC input: off by default
 TOUCHOSC = "touchosc.json"
@@ -536,6 +543,38 @@ def write_blackout(folder, doc):
     """Keep the Blackout setting (check_blackout's; raises ValueError for one that won't do)."""
     doc = check_blackout(doc)
     write_json(os.path.join(folder, BLACKOUT), doc)
+    return doc
+
+
+def check_lag(doc):
+    """The Lag compensation as it will be kept: {"ms": how late the picture is seen (clock.LAG_RANGE),
+    "off": the ids of the clock sources whose Compensate is off}; left out, the defaults. Raises
+    ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_LAG):
+        raise ValueError(f"the lag compensation setting must have {sorted(DEFAULT_LAG)}")
+    doc = {**DEFAULT_LAG, **doc}
+    ms, off = doc["ms"], doc["off"]
+    low, high = LAG_RANGE
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)) or not low <= ms <= high:    # NaN fails it too
+        raise ValueError(f"the lag compensation is from {low:g} to {high:g} ms, not {ms!r}")
+    if not isinstance(off, list) or not all(isinstance(i, str) for i in off):
+        raise ValueError("the sources not compensated are a list of their ids")
+    return {"ms": float(ms), "off": sorted(set(off))}
+
+
+def read_lag(folder):
+    """The Lag compensation kept in the settings folder (lag_compensation.json), else DEFAULT_LAG
+    (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_lag(read_json(os.path.join(folder, LAG), {}))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULT_LAG)
+
+
+def write_lag(folder, doc):
+    """Keep the Lag compensation (check_lag's; raises ValueError for one that won't do)."""
+    doc = check_lag(doc)
+    write_json(os.path.join(folder, LAG), doc)
     return doc
 
 

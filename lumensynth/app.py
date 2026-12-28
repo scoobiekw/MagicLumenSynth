@@ -478,6 +478,7 @@ from .blackout import BEATS_RANGE as BLACKOUT_BEATS
 from .bus_router import BUS_NAMES
 from .bus_router import BUSES
 from .bus_router import is_bus_router
+from .clock import LAG_RANGE
 from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .compositor import is_compositor
@@ -497,11 +498,13 @@ from .host import BEATS_PER_BAR
 from .host import BLACKOUT_ADDRESS
 from .host import CANVAS_ADDRESS
 from .host import CLOCK_PRIORITY
+from .host import COMPENSATE_ADDRESS
 from .host import COPY_TO_ADDRESS
 from .host import DEFAULTS_ADDRESS
 from .host import FILTER_ADDRESS
 from .host import FILTER_SET_ADDRESS
 from .host import FULL_SCREEN_TOGGLE
+from .host import LAG_ADDRESS
 from .host import LINK_ADDRESS
 from .host import LOOK_ADDRESS
 from .host import MAX_CANVAS
@@ -623,6 +626,8 @@ CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 19
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "quantize": QUANTIZE_ADDRESS, "clock_priority": CLOCK_PRIORITY,
     "restart_on_bar": RESTART_ON_BAR,                                 # <1|0> (#529)
+    "lag_compensation": LAG_ADDRESS,                                  # <ms> (#943)
+    "compensate": COMPENSATE_ADDRESS,                                 # {source}; <1|0>
     "link": LINK_ADDRESS, "measure_send": MEASURE_SEND,               # <name> <1|0>
     "measure_trigger": MEASURE_TRIGGER,         # + add/set/remove (Host._measure_trigger)
     "fullscreen_toggle": FULL_SCREEN_TOGGLE,                          # Ctrl+Shift+D
@@ -1238,6 +1243,7 @@ class App:
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
                 "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "lag_range": list(LAG_RANGE),                         # Lag compensation's, ms
                 "quantizes": QUANTIZE_SHORT,                          # the global Quantize's, {value: name}
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)

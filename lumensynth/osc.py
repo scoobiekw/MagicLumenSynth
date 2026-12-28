@@ -55,6 +55,10 @@ the same path the rest of the host uses:
     /lumensynth/beats_per_bar <n>          the master clock's bar, 1-16 beats
     /lumensynth/restart_on_bar <1|0>       modulators restart on the bar (those left to the clock)
     /lumensynth/clock_priority <id> ...    the clock sources' priority order
+    /lumensynth/lag_compensation <ms>      how late the picture is seen, -200 to 500 ms
+                                           (the clock runs that far early)
+    /lumensynth/compensate/<source> <1|0>  a clock source's Compensate switch, 1 on
+                                           (0: its sender already compensates)
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py; Triggers)
     /lumensynth/transport/locate <s>       jump the show position there (feedback sends position)
     /lumensynth/transport/playing <1|0>    play or pause
