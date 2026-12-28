@@ -1,0 +1,44 @@
+{
+  "id": "dof_proto",
+  "version": "0.0.1",
+  "name": "DOF prototype (throwaway, #799)",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "depth", "kind": "picture", "name": "Depth"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "method", "type": "choice", "choices": ["gaffer_full", "gaffer_half", "hyacinth", "tiles_half", "tiles_full"], "default": "gaffer_full"},
+    {"id": "taps", "type": "float", "range": [4, 128], "default": 32},
+    {"id": "blur", "type": "float", "range": [0, 0.08], "default": 0},
+    {"id": "focus", "type": "float", "range": [0, 1], "default": 0.5},
+    {"id": "levels", "type": "float", "range": [1, 3], "default": 2},
+    {"id": "blades", "type": "float", "range": [0, 12], "default": 0},
+    {"id": "blade_curve", "type": "float", "range": [0, 1], "default": 0},
+    {"id": "iris_rotate", "type": "float", "range": [-180, 180], "default": 0},
+    {"id": "highlights", "type": "float", "range": [0, 32], "default": 0},
+    {"id": "threshold", "type": "float", "range": [0, 1], "default": 0.6},
+    {"id": "power", "type": "float", "range": [1, 3], "default": 1}
+  ],
+  "passes": [
+    {"fragment": "coc2.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "coc2", "scale": 2,
+     "when": {"parameter": "method", "in": ["gaffer_half", "hyacinth", "tiles_half", "tiles_full"]}},
+    {"fragment": "pre2.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "pre2", "scale": 2,
+     "when": {"parameter": "method", "in": ["gaffer_half", "hyacinth", "tiles_half"]}},
+    {"fragment": "pre4.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "pre4", "scale": 4,
+     "when": {"parameter": "levels", "above": 1.5}},
+    {"fragment": "pre8.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "pre8", "scale": 8,
+     "when": {"parameter": "levels", "above": 2.5}},
+    {"fragment": "tiles.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "tiles", "scale": 8,
+     "when": {"parameter": "method", "in": ["hyacinth", "tiles_half", "tiles_full"]}},
+    {"fragment": "dil_x.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "dil_x", "scale": 8,
+     "when": {"parameter": "method", "in": ["hyacinth", "tiles_half", "tiles_full"]}},
+    {"fragment": "dil_y.frag", "include": ["Iris.glsl", "DofCommon.glsl"], "target": "dil", "scale": 8,
+     "when": {"parameter": "method", "in": ["hyacinth", "tiles_half", "tiles_full"]}},
+    {"fragment": "half.frag", "include": ["Iris.glsl", "DofCommon.glsl", "DofHalf.glsl", "DofGather.glsl"], "target": "blurred", "scale": 2,
+     "when": {"parameter": "method", "in": ["gaffer_half", "hyacinth", "tiles_half"]}},
+    {"fragment": "final.frag", "include": ["Iris.glsl", "DofCommon.glsl", "DofFull.glsl", "DofGather.glsl"]}
+  ]
+}

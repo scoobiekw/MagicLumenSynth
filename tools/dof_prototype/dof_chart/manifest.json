@@ -1,0 +1,16 @@
+{
+  "id": "dof_chart",
+  "version": "0.0.1",
+  "name": "DOF prototype chart (throwaway, #799)",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"},
+    {"id": "depth", "kind": "picture", "name": "Depth"}
+  ],
+  "parameters": [
+    {"id": "chart", "type": "choice", "choices": ["points", "occlusion", "ramp"], "default": "points"}
+  ],
+  "passes": [
+    {"fragment": "chart.frag"}
+  ]
+}

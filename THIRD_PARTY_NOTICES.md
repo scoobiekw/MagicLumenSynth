@@ -15,14 +15,17 @@ when first used (see "libomt").
 ## Stoatworks Labs hyacinth and gaffer (MIT), adapted in shaders/Iris.glsl
 
 Not a library the builds bundle: parts of these two projects' code are adapted into the app's own
-aperture shader, `shaders/Iris.glsl` (and its test reference, `reference/iris.py`), which travels
-inside every build:
+aperture shader, `shaders/Iris.glsl`, which travels inside every build (with its test reference,
+`reference/iris.py`, which stays in the source):
 
 - hyacinth, https://github.com/stoatworks-labs/hyacinth at commit 2fce194 (`source/Shaders.cpp`,
   `source/Iris.cpp`): the polygon with its blade curve, the flip in front of focus, and keeping a
   disc's light whatever its shape.
 - gaffer, https://github.com/stoatworks-labs/gaffer at commit 9c7328f (`source/Shaders.cpp`): the
   area normalisation and the polygon mapping of a gather's spiral.
+
+The throwaway depth of field prototype, `tools/dof_prototype/` (not in the builds), adapts more of
+both: their gathers, hyacinth's tile max, dilate and highlight restore.
 
 ```
 MIT License
