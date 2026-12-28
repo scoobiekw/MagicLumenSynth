@@ -17,6 +17,8 @@
      "tip": "An installed font by name, such as Arial Bold; Default is the app's own. One that isn't installed draws in Default"},
     {"id": "size", "perform": true, "type": "float", "unit": "canvas", "range": [0.02, 1], "curve": "log", "default": 0.25, "glide": 0, "group": "Look",
      "tip": "The height of one line, as a share of the canvas's height (the whole text is smaller when it would be wider or taller than the canvas)"},
+    {"id": "line_spacing", "type": "float", "unit": "x", "range": [0.6, 2], "curve": "linear", "default": 1, "glide": 0, "group": "Look",
+     "tip": "From one line of the message to the next, in line heights: less brings the lines closer. The numbers are one line, so it leaves them alone"},
     {"id": "align", "type": "choice", "choices": ["left", "center", "right"], "default": "center", "group": "Look",
      "tip": "Which side of the text sits at its position, and which side its lines line up on"},
     {"id": "color", "type": "color", "default": "#ffffff", "group": "Look",

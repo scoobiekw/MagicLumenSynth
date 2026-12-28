@@ -19,7 +19,8 @@ font, size or canvas): the shader colors it (`color`, `opacity`), fills its lett
 Picture wired in (`fill_message`, `fill_numbers`; fitted to the text's box and laid over
 `color`), places it (`offset_x`, `offset_y`, `align`) and moves it, so a frame between costs a
 few texture reads a pixel and nothing on the CPU. A message may hold several lines, lined up
-with each other as `align` says. `size` is one line's height (ascent + descent), a share of the
+with each other as `align` says, each `line_spacing` line heights below the one before (1: the
+lines touch, top to bottom). `size` is one line's height (ascent + descent), a share of the
 canvas's; a block wider than FIT of the canvas (numbers: less the room a pulse grows them by),
 or a block of several lines taller than FIT of it, is drawn smaller to fit, and a line taller
 than MOST_PX texture px is drawn at that and scaled up, so a huge one costs no more to draw.
@@ -179,11 +180,12 @@ def load_font(spec, px):
 
 
 def render(text, spec, px, oversample=1.0, most_width=None, most_px=MOST_PX, align="left", most_height=None,
-           held=True):
+           held=True, spacing=1.0):
     """The text drawn as coverage: (uint8 array, rows from the top; layout), where layout is
     {"box": (width, height), "pad": margin} in canvas px, the box the widest line's advance width
-    by its lines' height (ascent + descent each), so digits of equal advance never move the text,
-    and "oversample", texture px per canvas px. Its lines are lined up in the box as `align` says.
+    from its first line's top to its last's bottom (a line is ascent + descent, and the next one
+    `spacing` lines below it), so digits of equal advance never move the text, and "oversample",
+    texture px per canvas px. Its lines are lined up in the box as `align` says.
     A line is `px` canvas px tall (the whole block smaller if its width passes `most_width` or its
     height `most_height`), drawn `oversample` times larger, but never more than `most_px` texture
     px tall (so a huge text costs no more than that to draw and upload: the GPU scales it up).
@@ -194,24 +196,26 @@ def render(text, spec, px, oversample=1.0, most_width=None, most_px=MOST_PX, ali
     em = px * px / max(1, ascent + descent)         # the font size whose line is px tall
     font = load_font(spec, em)
     width = max(font.getlength(line) for line in lines)
+    tall = 1 + (len(lines) - 1) * spacing           # the block's height, in lines
     shrink = min(1.0, most_width / width if most_width and width > 0 else 1.0,
-                 most_height / (px * len(lines)) if most_height else 1.0)
+                 most_height / (px * tall) if most_height else 1.0)
     em, px = em * shrink, px * shrink
     scale = max(1e-3, min(oversample, most_px / max(px, 1.0)) if most_px else oversample)
     big = load_font(spec, em * scale)
     ascent, descent = big.getmetrics()
     step = max(1, ascent + descent)
     widths = [big.getlength(line) for line in lines]
-    w, h = max(1.0, *widths), step * len(lines)
+    w, h = max(1.0, *widths), step * tall
     # a font's size is a whole number of px, so a small one can come out wider than asked: held
     drawn = max(scale, w / most_width if held and most_width else 0.0,
                 h / most_height if held and most_height else 0.0)
     pad = int(math.ceil(PAD * step))
-    image = Image.new("L", (int(math.ceil(w)) + 2 * pad, h + 2 * pad), 0)
+    image = Image.new("L", (int(math.ceil(w)) + 2 * pad, int(math.ceil(h)) + 2 * pad), 0)
     draw = ImageDraw.Draw(image)
     for k, (line, own) in enumerate(zip(lines, widths)):
         if line:
-            draw.text((pad + SIDES[align] * (w - own), pad + k * step + ascent), line, font=big, fill=255, anchor="ls")
+            top = pad + round(k * step * spacing)
+            draw.text((pad + SIDES[align] * (w - own), top + ascent), line, font=big, fill=255, anchor="ls")
     return np.asarray(image), {"box": (w / drawn, h / drawn), "pad": pad / drawn, "oversample": drawn}
 
 
@@ -225,7 +229,7 @@ class CountdownService:
         self.fonts.scan()
         self.texture = None
         self.layout = None
-        self.drawn = None           # what the texture holds: (text, font, ready, px, oversample, fit, align)
+        self.drawn = None           # what the texture holds: (text, font, ready, px, oversample, fit, align, .., spacing)
         self.renders = 0            # how many times it has been drawn (tests, benches)
         self.name = None            # the instance name its Measurements are under
         self.state = {}             # the last tick's: text, remaining, envelope, target, error, since
@@ -317,15 +321,16 @@ class CountdownService:
         lines = len(text.splitlines())
         most_height = None if released else h if lines == 1 else FIT * h    # one line is `size`, up to all of it
         align = params["align"] if lines > 1 else "left"       # it moves a single line's box, not the drawing
+        spacing = round(float(params["line_spacing"]), 3) if lines > 1 else 1.0    # (0.1.0, always one line, has none)
         font = str(params["font"]).strip()
         default = font.casefold() == fonts_module.DEFAULT.casefold()
         key = (text, font, default or self.fonts.ready(), round(px, 2), oversample,    # again once the scan is done
-               (round(most_width, 2), most_height), align, released)
+               (round(most_width, 2), most_height), align, released, spacing)
         if key != self.drawn:
             spec = None if default else self.fonts.find(font)
             try:
                 image, layout = render(text, spec, px, oversample, most_width=most_width, align=align,
-                                       most_height=most_height, held=not released)
+                                       most_height=most_height, held=not released, spacing=spacing)
             except (OSError, ValueError) as e:          # a text or font Pillow can't draw
                 self.state["error"] = f"Can't draw {text!r}: {e}"
                 return False

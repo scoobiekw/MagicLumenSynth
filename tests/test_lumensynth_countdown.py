@@ -419,6 +419,38 @@ def test_its_lines_line_up_as_align_says(align, at_):
     assert max(edges) - min(edges) <= 2
 
 
+def rows(image):
+    """The rows of `image` where each run of drawn rows starts: its lines' tops."""
+    drawn = np.concatenate([[False], image.max(axis=1) > 128])
+    return np.nonzero(drawn[1:] & ~drawn[:-1])[0]
+
+
+@pytest.mark.parametrize("spacing", [0.7, 1.0, 1.5, 2.0])
+def test_line_spacing_is_from_one_line_to_the_next_in_line_heights(spacing):
+    _, one = countdown.render("HH", None, 80)
+    image, layout = countdown.render("HH\nHH\nHH", None, 80, spacing=spacing)
+    line = one["box"][1]
+    assert np.diff(rows(image)) == pytest.approx([spacing * line] * 2, abs=1.01)
+    assert layout["box"][1] == pytest.approx(line * (1 + 2 * spacing), abs=1)     # no space after the last
+
+
+def test_line_spacing_of_1_draws_what_was_drawn_before_there_was_one():
+    text = "Happy\nNew\nYear"
+    for args in ({}, {"oversample": 1.3}, {"most_width": 150, "most_height": 90}):
+        before, was = countdown.render(text, None, 53, align="center", **args)
+        after, now = countdown.render(text, None, 53, align="center", spacing=1.0, **args)
+        np.testing.assert_array_equal(before, after)
+        assert was == now and was["box"][1] == pytest.approx(3 * (was["box"][1] / 3))
+
+
+def test_a_block_spaced_past_the_canvas_is_shrunk_to_fit_and_one_line_never_changes():
+    _, tall = countdown.render("10\n10\n10", None, 100, most_width=1000, most_height=300, spacing=2.0)
+    assert tall["box"][1] <= 300.5
+    _, close = countdown.render("10\n10\n10", None, 100, most_width=1000, most_height=300, spacing=0.7)
+    assert close["box"][1] == pytest.approx(240, rel=0.03)            # closer lines leave the letters larger
+    np.testing.assert_array_equal(countdown.render("10", None, 100)[0], countdown.render("10", None, 100, spacing=2.0)[0])
+
+
 def test_a_block_too_wide_or_too_tall_is_shrunk_to_fit():
     _, wide = countdown.render("W" * 200, None, 40, most_width=300, most_height=300)
     assert wide["box"][0] <= 300.5
@@ -507,6 +539,30 @@ def test_size_is_one_lines_height_and_the_block_stands_on_its_position(canvas, c
     assert service(canvas).layout["box"][1] == pytest.approx(0.2 * h, rel=0.05)
     _, _, top, bottom = box(out)
     assert abs((top + bottom) / 2 - h / 2) <= 0.02 * h
+
+
+def test_line_spacing_moves_the_messages_lines_about_its_position_and_leaves_the_numbers(canvas, clock):
+    heights = []
+    for spacing in (0.7, 1.0, 1.8):
+        load(canvas, message="HH\nHH", size=0.1, line_spacing=spacing)
+        out = frame(canvas, clock, LANDED)
+        _, _, top, bottom = box(out)
+        h = canvas.graph.size[1]
+        assert abs((top + bottom) / 2 - h / 2) <= 0.02 * h            # it still stands on its position
+        heights.append(bottom - top)
+    assert heights[0] < heights[1] < heights[2]
+    before = frame(canvas, clock, 30.0)
+    renders = service(canvas).renders
+    canvas.apply_control_message("/lumensynth/c1/line_spacing", [0.7])
+    np.testing.assert_array_equal(before, frame(canvas, clock, 30.0))
+    assert service(canvas).renders == renders                         # nor draws them again
+
+
+def test_a_patch_from_before_line_spacing_opens_with_its_lines_as_they_were(host, clock):
+    p = Registry().get("countdown", "0.2.0").parameter("line_spacing")
+    assert p.default == 1.0 and p.range[0] < 1 < p.range[1]
+    load(host, message="Happy\nNew\nYear")
+    assert host.graph.values(host.graph.instances["c1"])["line_spacing"] == 1.0
 
 
 @pytest.mark.parametrize("kind", ("none", *ENTRANCES))
