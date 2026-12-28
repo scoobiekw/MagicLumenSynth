@@ -298,6 +298,9 @@ at 4K. So at 4K, Depth of field expects **Half size** (#705).
 | Show | 32 taps at ÷2, tile skip, radius-chosen ÷2/÷4 prefilter | L 8, G 12, ÷4 | DOF ≤ 2.5 ms, Flare ≤ 1 ms |
 | Best | 64 taps at full size, tile skip | L 16, G 16, ÷2 | DOF ≤ 5 ms, Flare ≤ 2 ms |
 
+The depth of field column above is the estimate from before the prototype (section 9), which
+hasn't been timed yet.
+
 **Naming.** GLOSSARY's **Quality** is File > Settings' Low/Medium/High, and says "a module has
 no quality of its own". #761 gives Lens a per-module Quality with Draft, Show and Best. Depth
 of field and Flare follow whatever #761 settles: the same word and steps, or a renamed per-module
@@ -364,12 +367,59 @@ Map: #798. Order and blocking edges:
 - **Which lens designs**, and whether their prescriptions are clear to ship (#800).
 - **Halo and streak**: kept as named looks beside the physical ghosts, or left out?
   Recommended: kept, 0 by default (#804).
-- **Does the gather's bokeh need sprites?** tilter says points under about 10 px won't make
-  clean discs. Whether that matters on show content is for the maintainer's eye (#806).
+- **Sprites for small highlights** (#806). The prototype confirms it (section 9): no gather draws
+  a clean iris shape from a point of 10 px or less. Whether that matters on show content is for
+  the maintainer's eye.
+- **Alpha through a half-size gather** (section 9): it needs five channels, and a prepass writes
+  one target.
 - **Cost on the Zephyrus** is unmeasured. Every figure above is an estimate or hyacinth's M4
-  Max figure.
+  Max figure. `tools/dof_profile.py` will measure depth of field's (section 9).
 - **Stoatworks' fidelity** comes from their code, comments and own harness reports. Nothing
   was run, and their READMEs say nothing was compared with a real lens.
+
+## 9. What the depth of field prototype showed (#799)
+
+`tools/dof_prototype/` (throwaway) holds the gathers, and `tools/dof_profile.py` times them
+and draws the sheets below. All of them use `Iris.glsl`, so the shape and the flip are the
+module's. "Full" and "half" are the size the gather runs at; "tiles" is gaffer's gather reaching
+only as far as hyacinth's tile max and dilate say; "pre8" adds a ÷8 prefilter to the ÷2 and ÷4.
+
+**Weak points first.**
+
+- **Small highlights don't take the iris's shape.** From points of 2 to 10 px at Blur size 8 %
+  (a 43 px radius at 1080p), 16 and 32 taps at full size draw separate copies of the point,
+  one per tap. The best (half size, 64 taps, pre8) draws a soft, lumpy pentagon. At 4 % it
+  draws a readable hexagon.
+- **The half-size gathers bleed a sharp foreground's colour** into the blurred background beside
+  it, because the prefilters ignore depth: 1 to 4 levels of 255 round a red disc, the most with
+  pre8. Full size bleeds nothing.
+- **The half-size composite steps a sharp edge** slightly. Full size doesn't.
+- The charts are still pictures. Nothing here says how the noise looks in motion, and no show
+  content was tried.
+- The prototype takes alpha from the sharp picture, so a transparent edge doesn't blur.
+
+| Sheet | What it shows |
+|---|---|
+| [points-round](dof-prototype/points-round.webp) | 2, 5 and 10 px points, round iris, beside a NumPy scatter of every point |
+| [points-5-blades](dof-prototype/points-5-blades.webp) | The same with five blades: corner up behind focus, down in front |
+| [points-6-blades-mid](dof-prototype/points-6-blades-mid.webp) | Six blades at Blur size 4 % |
+| [occlusion](dof-prototype/occlusion.webp) | A disc at the focus before a far checkerboard, a near bar over it |
+| [ramp](dof-prototype/ramp.webp) | Stripes and squares on a ramp of depth |
+
+**Grain and bleed**, on the occlusion chart, 2 to 30 px outside the disc (levels of 255; a
+perfect blur of this background is close to even):
+
+| Gather | Grain (standard deviation) | Red over green |
+|---|---|---|
+| gaffer full 16 / 32 / 64 | 14.3 / 11.6 / 7.1 | 0 |
+| gaffer half 32 | 9.5 | 1.3 |
+| hyacinth 96 | 4.1 | 2.3 |
+| tiles full 64 | 7.1 | 0 |
+| tiles half 16 / 32 | 10.2 / 8.6 | 2.3 |
+| tiles half 16 / 32 / 64, pre8 | 6.8 / 5.8 / 3.5 | 3.9 to 4.1 |
+
+**Cost: not measured yet.** The timings need a quiet computer. The recommendation for Draft,
+Show and Best follows them.
 
 ## Sources
 

@@ -18,7 +18,7 @@ the top (8 %) over a Pattern's ramp of depth; then everything at the focus; then
 Color and Blur; then at Half size at 4K.
 
 A number counts only when the computer is quiet (no MagicLumenSynth.exe open, the CI runner
-ROGER idle, no tests or headless browser running, the graphics card near idle): the script says
+ROGER idle, no tests running, the graphics card near idle): the script says
 what it found before and after, and calls the run provisional otherwise.
 """
 import argparse
@@ -267,8 +267,8 @@ def loud(state):
         why.append(f"ROGER is {state['roger'] or 'unknown'}")
     if state["tests"]:
         why.append(f"{state['tests']} pytest processes")
-    if state["headless"]:
-        why.append(f"{state['headless']} headless browsers")
+    # A headless browser is described but doesn't count by itself: one left over from hours ago does
+    # nothing, and one that is drawing shows in the GPU's load.
     if state["gpu"] is None or state["gpu"] > 12:
         why.append(f"GPU {state['gpu']} % busy")
     return why
