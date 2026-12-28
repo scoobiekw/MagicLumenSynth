@@ -1125,7 +1125,7 @@ def route(c, crosspoint, n):
 def test_a_ptz_cameras_zoom_and_focus_are_rockers(instrument):
     """On the Source panel's panel and the Setup page the PTZ head's zoom and focus positions are
     rockers (ROCKER_SCRIPT): + over \u2212, each a button's size, a press 2 % of the zoom's range or 0.5 %
-    of the focus's, a held zoom again no faster than its lens goes, a held focus once, and the value's bar at their side. No other control of the layout is one, and none a wheel."""
+    of the focus's, once however long it is held, and the value's bar at their side. No other control of the layout is one, and none a wheel."""
     pytest.importorskip("lupa.lua51")
     blob, _ = instrument_layout(instrument)
     head, xml = "/lumensynth/ndi_ptz_head", tree(blob)
@@ -1136,8 +1136,8 @@ def test_a_ptz_cameras_zoom_and_focus_are_rockers(instrument):
     for up in (n for n in buttons if prop(n, "name").endswith("_up")):
         name, those = prop(up, "name").removesuffix("_up"), beside[id(up)]
         value, down = those[name], those[name + "_down"]
-        step, again = ("0.005", 0) if name.endswith("_focus") else ("0.02", 250)     # sharp is a finer thing to find than a framing
-        assert prop(up, "tag") == f"rocker {name} {step} {again}" and prop(down, "tag") == f"rocker {name} -{step} {again}"
+        step = "0.005" if name.endswith("_focus") else "0.02"           # sharp is a finer thing to find than a framing
+        assert prop(up, "tag") == f"rocker {name} {step} 0" and prop(down, "tag") == f"rocker {name} -{step} 0"
         assert not up.findall("messages/osc") and not down.findall("messages/osc")
         assert prop(value, "interactive") == "0" and all(m.findtext("send") == "1" for m in value.findall("messages/osc"))
         (x, y, w, h), (dx, dy, dw, dh), (bx, by, _, bh) = frame(up), frame(down), frame(value)
