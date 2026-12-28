@@ -275,7 +275,9 @@ plugins. The repo and the shader survey have no gear-curve or guilloché module.
 
 In the order I would try them:
 
-### 1. Groove Plate: the film's machine
+### 1. Fishered: the film's machine
+
+The name was chosen on 2026-12-28.
 
 - **Turns:** corners, roundness and depth of the groove; number of turns; spiral or rings; the pen's
   reach and angle (the two numbers of `c`, which change the whole look); plate angle; one to three
@@ -329,5 +331,5 @@ were not run, and "more like this" and morphing were not tried.
 **Names.** Avoid "Spirograph" and "Spiro": the name is
 [Hasbro's trademark](https://en.wikipedia.org/wiki/Spirograph), and PlayMonster sells the toy
 [under license](https://toybook.com/playmonster-hasbro-extend-licensing-partnership-spirograph/). I
-did not check the registers, or whether "Groove Plate" or "Trochoid" are taken. All the patents
+did not check the registers, or whether "Fishered" or "Trochoid" are taken. All the patents
 above are old enough to have expired, going by their dates and Google Patents' status.
