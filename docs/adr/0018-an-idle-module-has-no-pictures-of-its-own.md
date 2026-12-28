@@ -1,7 +1,7 @@
 # 0018. An idle module has no pictures of its own
 
 Status: accepted (2026-12-27). Context: scoobiekw/MagicLumenSynth#893, measured in
-`docs/research/live-edit-cost.md`; adds to 0017.
+`docs/research/render-performance.md` (the addendum on idle modules); adds to 0017.
 
 ## Context
 
@@ -43,7 +43,9 @@ had free: the driver moved pictures out to the computer's memory and back, and t
 
 ## Consequences
 
-MEASURED
+On NYEE at 1920x1080 an edit at High takes about 125 ms where it took 1.6 to 2 seconds, and at most 5.2 GB
+of pictures where it took 8.2. **It still drops frames**, as an edit at Medium does, where little is gained but
+memory: 2.9 GB at most in place of 4.5.
 
 A cut to a hidden chain now needs textures. With spares in the pool they cost nothing to speak of;
 without, each one is made on that frame, and a whole Side B at High can take one frame past its time.
