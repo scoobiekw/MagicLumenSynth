@@ -14,7 +14,7 @@ DOCS = re.compile(r"docs/(?:.+/)?[^/]*\.(?:md|webp|png|jpe?g|svg|html|css|htacce
 
 # Every test module that reads one of those files (tests/test_ci_scope.py finds them).
 DOCS_TESTS = ("tests/test_docs_site.py", "tests/test_docs_writing_a_module.py", "tests/test_lumensynth_controller_layout.py",
-              "tests/test_lumensynth_group_library.py", "tests/test_lumensynth_groups.py",
+              "tests/test_lumensynth_group_library.py", "tests/test_lumensynth_groups.py", "tests/test_lumensynth_iris.py",
               "tests/test_lumensynth_patch_guides.py", "tests/test_lumensynth_support.py", "tests/test_requirements.py")
 
 
