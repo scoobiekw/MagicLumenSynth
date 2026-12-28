@@ -333,3 +333,22 @@ were not run, and "more like this" and morphing were not tried.
 [under license](https://toybook.com/playmonster-hasbro-extend-licensing-partnership-spirograph/). I
 did not check the registers, or whether "Fishered" or "Trochoid" are taken. All the patents
 above are old enough to have expired, going by their dates and Google Patents' status.
+
+## Which shapes are liked
+
+Hot-or-not rounds on grooved-disc patterns, judged by the person the module would be for
+(2026-12-28). The page, scripts and settings are throwaway and are not in the repo.
+
+**Round 1, 48 still pictures:** 25 hot. The comment was: less dense, and patterns that lend
+themselves to motion.
+
+- **No rule came out of the numbers.** Of 13 measures of the pictures and settings, the one that
+  best split hot from not did so about as well as it would with the answers shuffled 14% of the time.
+- By kind: copies turned in steps (the plate) did well, 5 of 6; two different discs laid over each
+  other for moiré did badly, 1 of 5. Both counts are tiny.
+- By eye (mine, not measured): pinwheels and rings of scallops were liked, and many of the rejects
+  were nearly plain rings.
+
+**Round 2, 42 moving pictures:** sparser, 21 shapes (9 of round 1's hot ones, 7 crossed from them,
+5 new) with two motions each out of seven: spin, march outward, step on the beat, counter-rotating
+pens, twist, pen morph, and drawn as you watch. Not judged yet.
