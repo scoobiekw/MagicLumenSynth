@@ -197,3 +197,59 @@ def test_a_locked_mapping_says_so_holds_every_surface_and_unlocks_here(app):
         page.evaluate(f"{note}.querySelector('button').click()")
         until(page, f"{note}.hidden")
         assert of(app)["mapping"]["locked"] is False
+
+
+MOVING = "document.querySelector('#mapping .map-moving').textContent"
+
+
+def test_the_pane_says_nothing_moves_for_a_locked_or_welded_surface_and_names_one_turned_off(app):
+    reset(app)
+    welded = [["surface1", 2], ["surface2", 1]]
+    assert app.post("/api/edit", {"edits": [{"op": "map_weld", "id": "map1", "points": welded}]})["ok"]
+    assert app.post("/api/edit", {"edits": [{"op": "map_surface", "id": "map1", "surface": "surface1",
+                                            "locked": True}]})["ok"]
+    before = surfaces(app)
+    try:
+        with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as page:
+            opened(app, page)
+            page.evaluate(f"{ROWS}[0].click()")
+            until(page, f"{MOVING} === 'Nothing moves: Panel 1 is locked'")
+
+            # welded to the locked one: the pane sends nothing (the host would say "Panel 1 is locked")
+            drag_surface(page, "surface2")
+            until(page, f"{MOVING} === 'Nothing moves: welded to a locked surface'")
+            time.sleep(0.5)
+            said = page.evaluate("document.querySelector('#mapping .map-side').textContent")
+            assert "Welded to a locked surface: nothing moves" in said and "Panel 1 is locked: unlock" not in said
+            assert surfaces(app) == before
+
+            press(page, 2, "eye")
+            page.evaluate(f"{ROWS}[2].click()")
+            until(page, f"{MOVING}.endsWith('Panel 3 is turned off: not on the wall')")
+    finally:
+        app.post("/api/edit", {"edits": [{"op": "map_unweld", "id": "map1", "points": welded}]})
+        reset(app)
+
+
+def test_fit_leaves_out_the_handles_the_pane_hides(app):
+    reset(app)
+    width = "document.querySelector('#mapping .map-frame').getBoundingClientRect().width"
+
+    def corner(x, y):
+        assert app.post("/api/edit", {"edits": [{"op": "map_points", "id": "map1", "surface": "surface1",
+                                                "which": "to", "points": [[1, x, y]]}]})["ok"]
+
+    corner(-1.0, 0.1)
+    try:
+        with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as page:
+            opened(app, page)
+            fit = "[...document.querySelectorAll('#mapping .map-head button')].find(b => b.textContent === 'Fit').click()"
+            page.evaluate(fit)
+            time.sleep(0.5)
+            wide = page.evaluate(width)
+            press(page, 0, "handles")
+            until(page, "mappingReport().surfaces === 5")
+            page.evaluate(fit)
+            until(page, f"{width} > {wide} * 1.2")
+    finally:
+        corner(*SURFACES[0]["to"][0])

@@ -920,6 +920,7 @@ const mappingPane = (() => {
   function moving() {
     if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
+    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];
     if (view === "to" && keyOn && kSel) return [`Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
     const picked = new Map();               // owner id -> its picked points
     for (const k of sel) {
@@ -928,9 +929,14 @@ const mappingPane = (() => {
     }
     if (!picked.size) {                     // nothing selected: the arrows move the current mask or surface
       if (focus === "mask" && view === "to" && mask(curMask)) return [`Moving: ${mask(curMask).name}, the whole mask`, new Set()];
-      if (!surface(current)) return ["Nothing to move: this Mapping has no surfaces", null];
+      const cur = surface(current);
+      if (!cur) return ["Nothing to move: this Mapping has no surfaces", null];
+      if (locked(cur)) return [`Nothing moves: ${cur.name} is locked`, null];
+      if (paneHidden(cur)) return [`Nothing moves: ${cur.name}'s handles are hidden`, null];
       picked.set(current, [1, 2, 3, 4]);
     }
+    if ([...picked].some(([id, ns]) => surface(id) && ns.some(n => !Array.isArray(n) && held(key(id, n)))))
+      return ["Nothing moves: welded to a locked surface", null];
     const owners = [...picked].map(([id, ns]) => {
       const s = surface(id), m = s ? null : mask(id);
       const whole = s ? ns.filter(n => !Array.isArray(n)).length === 4 && ns.length === 4 : !!m && ns.length === m.points.length;
@@ -953,7 +959,9 @@ const mappingPane = (() => {
       what = owners.every(o => o.whole) ? names : `${owners.reduce((a, o) => a + o.ns.length, 0)} points on ${names}`;
     }
     const welds = carried.size ? `, and the corners welded to them on ${listed([...carried].map(id => surface(id).name))}` : "";
-    return [`Moving: ${what}${welds}`, moves];
+    const off = [...moves].filter(id => !isOn(`${id}_visible`)).map(id => surface(id).name);
+    const dark = off.length ? `. ${listed(off)} ${off.length === 1 ? "is" : "are"} turned off: not on the wall` : "";
+    return [`Moving: ${what}${welds}${dark}`, moves];
   }
   // corner n's name (CORNERS, as the Point box says it) while it still sits there, else its number
   // as the stage shows it: turned or folded over, "top left" would name another corner
@@ -1166,7 +1174,7 @@ const mappingPane = (() => {
     if (view === "camera") return [];       // its corners stay on the picture
     if (view === "from") return visible().flatMap(s => s.from);
     const out = [];
-    for (const s of surfaces()) {
+    for (const s of surfaces().filter(x => !paneHidden(x))) {
       out.push(...s.to);
       const grid = meshOut(s);
       if (grid) for (const row of grid) out.push(...row);
@@ -1769,6 +1777,7 @@ const mappingPane = (() => {
       return;
     }
     let kind = "box";
+    if (mapLocked() && (t.dataset.kcorner || t.dataset.handle)) return;     // locked: nothing to drag
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
       drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
@@ -1797,11 +1806,14 @@ const mappingPane = (() => {
       if (m) { curMask = m.id; focus = "mask"; } else { current = t.dataset.sid; focus = "surface"; }
       [sel, kind] = mappingPick(selectMode(e, mouseNav), sel, ks, true);
     } else [sel] = pick;
-    const from = {};
+    prune();                                // a locked surface's points don't ride along
+    const from = {}, stuck = kind === "points" && [...sel].some(held);    // welded to a locked one
+    if (stuck) msg.textContent = "Welded to a locked surface: nothing moves";
     for (const k of sel) {
       const p = placeOf(k);
       if (p) from[k] = p.slice();
     }
+    if (kind === "points" && (stuck || !Object.keys(from).length)) kind = "none";   // send nothing
     drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
     stage.setPointerCapture(e.pointerId);
     draw();
