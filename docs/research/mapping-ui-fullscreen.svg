@@ -17,9 +17,19 @@
   <text x="14" y="64" fill="#9aa0a8">Screen 2: open</text>
   <text x="14" y="98" fill="#e8eaed" font-weight="600">Surfaces</text>
   <rect x="8" y="108" width="204" height="26" rx="3" fill="#22262d"/>
-  <text x="14" y="126" fill="#e6d36a">👁  🔓  Wall</text>
-  <text x="14" y="156" fill="#e8eaed">👁  🔒  Door</text>
-  <text x="14" y="186" fill="#6b7178">–  🔓  Window</text>
+  <!-- each row: eye (on the wall), corner box (handles in the pane), padlock -->
+  <g stroke="#e8eaed" stroke-width="1.5" fill="none">
+    <path d="M14 121 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="23" cy="121" r="2.5"/>
+    <path d="M14 151 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="23" cy="151" r="2.5"/>
+    <path d="M14 181 q9 -9 18 0 q-9 9 -18 0 z" stroke="#6b7178"/><path d="M15 189 l16 -16" stroke="#6b7178"/>
+    <rect x="40" y="116" width="10" height="10"/><rect x="40" y="146" width="10" height="10"/><rect x="40" y="176" width="10" height="10" stroke="#6b7178"/>
+    <rect x="60" y="120" width="11" height="8" stroke="#6b7178"/><path d="M62 120 v-3 a3.5 3.5 0 0 1 7 0" stroke="#6b7178"/>
+    <rect x="60" y="150" width="11" height="8" stroke="#e6d36a" fill="#e6d36a"/><path d="M62 150 v-3 a3.5 3.5 0 0 1 7 0 v3" stroke="#e6d36a"/>
+    <rect x="60" y="180" width="11" height="8" stroke="#6b7178"/><path d="M62 180 v-3 a3.5 3.5 0 0 1 7 0" stroke="#6b7178"/>
+  </g>
+  <text x="84" y="126" fill="#e6d36a">Wall</text>
+  <text x="84" y="156" fill="#e8eaed">Door</text>
+  <text x="84" y="186" fill="#6b7178">Window</text>
   <text x="14" y="222" fill="#9aa0a8">Add   Duplicate   Delete</text>
   <text x="14" y="276" fill="#e8eaed" font-weight="600">Masks</text>
   <text x="14" y="302" fill="#9aa0a8">Draw mask</text>

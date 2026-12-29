@@ -6,8 +6,10 @@ patterns users of other mapping software already know. No code changed. Our pane
 and its first-time workflow was walked in a throwaway copy.
 
 Since the first draft the maintainer has said: drag should work as in the node graph; they know **MadMapper and
-Resolume**; they map with a **mouse and a trackpad**; the workflow wasn't intuitive or discoverable; and the pane
-should be **designed for full screen use**.
+Resolume**; they map with a **mouse and a trackpad**; the workflow wasn't intuitive or discoverable; the pane should
+be **designed for full screen use**, with nothing else in sight and a **larger preview**; **Space stays Take**, and
+Take stays off Enter; surfaces need **both ways to hide**; and about 98 % of mapping is done before the show, but a
+mistake spotted during one gets tweaked.
 
 ## The answer first
 
@@ -42,10 +44,10 @@ should be **designed for full screen use**.
   step (none of the others documents one under 1 px), a typed position for any one point, a crosshair on the wall at
   the picked points, a blend helper and camera mapping.
 
-**A bug found on the way:** the Mapping pane's picture is a still, not live, and with default settings it isn't
-retaken while any output is on air, which a Mapping is as soon as it exists. **Wire a picture into a new one and its
-Output view stays black.** Until that is fixed, File > Settings' "Update the modules' thumbnails while an Output is on
-air" brings the still back.
+**A bug found on the way** ([#952](https://github.com/scoobiekw/MagicLumenSynth/issues/952)): the Mapping pane's
+picture is a still, not live, and with default settings it isn't retaken while any output is on air, which a Mapping
+is as soon as it exists. **Wire a picture into a new one and its Output view stays black.** Until that is fixed,
+File > Settings' "Update the modules' thumbnails while an Output is on air" brings the still back.
 
 **Build first:** drag, pan, zoom, scrollbars and Fit on the stage, as the node graph has them. Then give the pane a
 larger live picture of its own, [lay it out for the full screen](#designed-for-the-full-screen) and put it in the View
@@ -155,8 +157,9 @@ A fresh throwaway copy with the starter patch, in the browser page, at 1280 × 8
 6. Neither the pane nor its parameters card says that it is on no screen. The card says it is on air over Spout. The
    way to a projector is View > Projector window ([Windows only][o-win]).
 7. The side panel shows **a fifth of its controls** at 1920 × 1080 and a ninth at 1280 × 800.
-8. **The surface list is 4 px tall**, at both sizes: it can't be read or clicked. It [shrinks to make room][o-list-css]
-   for everything below it. This is a bug whatever else is decided.
+8. **The surface list is a few pixels tall**, at both sizes: it can't be read or clicked. It
+   [shrinks to make room][o-list-css] for everything below it, and stopped when told not to shrink
+   ([#953](https://github.com/scoobiekw/MagicLumenSynth/issues/953)).
 9. The only instructions are one paragraph of small text at the bottom of that side panel.
 10. The lost corner happens: a corner dragged past the stage could not be clicked again.
 
@@ -167,7 +170,7 @@ A fresh throwaway copy with the starter patch, in the browser page, at 1280 × 8
 | Wheel zooms | [Resolume][rz-keys] | the same |
 | Ctrl/Cmd + and − zoom | both ([MadMapper][mm-keys], [Resolume][rz-keys]) | the same (today: nothing) |
 | Ctrl/Cmd+0 fits the window | [MadMapper][mm-keys] | the same, beside F |
-| Space+drag pans | [Resolume][rz-keys] | **No, and it can bite**: Space is [Take][o-take] here, today too |
+| Space+drag pans | [Resolume][rz-keys] | **No, and it can bite**: Space stays [Take][o-take]; pan with middle or Alt+drag |
 | Shift keeps one axis, Ctrl stops snapping, while dragging | [Resolume][rz-keys] | the same, pressed once the drag is under way |
 | Ctrl/Cmd+D duplicates | both ([MadMapper][mm-surf], [Resolume][rz-keys]) | the same |
 | Alt+drag duplicates | [Resolume][rz-keys] | pans, as in the node graph |
@@ -186,7 +189,7 @@ several pull requests.
 | 2 | A larger, live picture for the pane, its own and not the box's thumbnail; [below](#designed-for-the-full-screen) | The black or still stage; blur at full screen | [MadMapper][mm5-ui], [Resolume][rz-in] (i) | Medium | The pane's picture moves, at a frame-time cost while shown |
 | 3 | Lay the pane out for the full screen, opened from View > Mapping even with no Mapping; it says what is missing (no picture, no screen); [design below](#designed-for-the-full-screen) | [What a newcomer meets](#our-workflow-walked): no way in, a tiny stage, controls and surface list out of sight | [MadMapper][mm5-ui], [Resolume][rz-screens] | Large | Yes: the pane's controls move |
 | 4 | A projector wizard inside the Mapping pane; [design below](#a-projector-wizard) | A setup spread over three places | None of the programs, in what I read | Medium | No: it starts only when asked |
-| 5 | Eye and padlock on each row of the surface list ([drawing](mapping-ui-surface-list.svg)) | Knocking a calibrated surface; hiding one to reach another's corner | [MadMapper][mm5-ui], [Millumin][ml-layers], [HeavyM (s)][hm-panels] (both); [kantanMapper][td-kan] (eye) | Eye small, lock medium | The eye is today's `visible` parameter, so it changes the wall. The lock changes nothing until pressed |
+| 5 | Eye, handles switch and padlock on each row of the surface list; [design below](#hide-and-lock) | Knocking a calibrated surface; reaching another's corner without changing the wall | [MadMapper][mm5-ui], [Millumin][ml-layers], [HeavyM (s)][hm-panels] (hide and lock); [kantanMapper][td-kan] (eye) | Hiding small, lock medium | The eye is today's `visible` parameter, so it changes the wall. The other two change nothing until pressed |
 | 6 | Double-click a name to rename; Ctrl/Cmd+D duplicates the surface | Habits from both | [MadMapper][mm-surf], [Resolume][rz-keys], [Millumin][ml-layers] | Small | No |
 | 7 | Press Shift once a drag is under way for one axis, Ctrl/Cmd for no snapping | Squaring an edge; placing a corner near another without it jumping | [Resolume][rz-keys] (both); [QLab][ql-vo] (⌘, no snap) | Small | No. Held at the press they stay the node graph's selection modifiers |
 | 8 | "Reset corners" for the current surface (back to the whole output, one undo step) | A surface dragged into a mess, or partly off the stage | [Resolume][rz-keys], [QLab][ql-vo], [kantanMapper][td-kan] | Small | No |
@@ -196,8 +199,10 @@ several pull requests.
 | 12 | A pointer on the wall, under the mouse, while edit is on | Aiming at a corner while watching the wall | [HeavyM (s)][hm-warp]; [MadMapper][mm-keys] lists a video cursor (what it shows is unconfirmed) | Medium | Only while edit is on |
 | 13 | Guide: test card first; and tile the Canvas view beside the Mapping pane to see input and output together | The first five minutes; side-by-side views | [MadMapper][mm5-first] and [Millumin][ml-start] (test card); [MadMapper][mm5-ui], [IzzyMap][iz-start] (side by side) | Small, words only | No |
 
-Not recommended: **Space+drag to pan**, though Resolume and HeavyM use it. The node graph doesn't, and Space is
-[Take][o-take] here, so a slip could put the next picture on air.
+Ruled out: **Space+drag to pan**, though Resolume and HeavyM use it, so **Space stays [Take][o-take]**. Take doesn't
+move to Enter to make room (the maintainer's call): the key listener [runs before the pane's own][o-capture], so with
+Take bound to Enter by hand, Enter while drawing a mask took the next picture to air and left the mask open (seen in a
+throwaway copy).
 
 ## Designed for the full screen
 
@@ -211,13 +216,14 @@ one's numbers at the right ([Input Selection][rz-in]).
 | Part | Holds |
 |---|---|
 | Top bar | which Mapping; Input, Output, Both or Camera; Edit, Test card, Blend check, Snap; Fit, Undo, Redo; Set up |
-| Left | the screen it is on; surfaces with eye and padlock; masks |
+| Left | the screen it is on; surfaces with eye, handles switch and padlock; masks |
 | Middle | the stage, as large as it can be; Both shows input and output together, stacked or side by side, as MadMapper can |
 | Right | the selected surface's point, input, soft edge, mesh and corners, in sections that fold; with none selected, the projector's keystone, blend helper and mapping file |
 | Bottom | one line of hints, as the node graph has |
 
 - **Opening it:** View > Mapping, there with or without a Mapping, and a button on the pane. It fills the app window;
-  the same item goes back. Space still Takes, and blackout still works.
+  the same item goes back. Nothing else stays in sight (the maintainer's call); Space still Takes, and blackout still
+  works.
 - **In a small tile** it still works: the side columns fold away.
 - **A larger preview texture** (the maintainer's call). Today's picture is a [240 × 135 thumbnail][o-thumb], which a
   single view in a 1920 px window would stretch about five times, and which is [a still][o-still], on air or off.
@@ -225,6 +231,26 @@ one's numbers at the right ([Input Selection][rz-in]).
   [Viewer pane's feed][o-feed] does: a copy scaled on the graphics card to the stage's size, made only while the pane
   shows it. I would start at no more than 1280 px wide and 15 fps (2.8 MB a frame, sent raw), then measure frame time
   on the show machine before raising either. Zoomed in further it softens; the points stay exact.
+
+## Hide and lock
+
+Mapping is mostly done before the show, but a mistake spotted during one gets tweaked, so these have to be safe on
+air.
+
+![Each surface row with an eye, a handles switch and a padlock](mapping-ui-surface-list.svg)
+
+| Control | Does | Changes the wall |
+|---|---|---|
+| Eye | turns the surface off (today's `visible`) | yes |
+| Handles switch | hides its outline and handles in the pane, to reach a corner under them | no |
+| Padlock | stops drags, nudges, typed values, Delete and the eye for that surface | no |
+
+- **Both ways to hide** are the maintainer's call. The drawings' icons are placeholders.
+- **What the lock stops is my proposal; the maintainer wasn't sure.** It stops hands on the pane. It leaves OSC, MIDI
+  and the keystone alone, since those are set up on purpose. The pane should also obey the Mapping's lock, which today
+  [stops only the Canvas view][o-adr].
+- **Mid-show** the pane's picture has to be live ([#952](https://github.com/scoobiekw/MagicLumenSynth/issues/952)) and
+  cheap: measure its frame time.
 
 ## The unreachable corner: what to build
 
@@ -315,17 +341,11 @@ is not a dialog box: it uses the pane's own stage and buttons, and teaches them.
 
 What it won't fix: finding hide, mask or mesh again later. That is the full-screen layout's job.
 
-## Questions for you
+## Questions still open
 
 1. Where did you get stuck: adding a Mapping, getting it onto the projector, or somewhere later? A wizard helps the
    first two only.
-2. While the Mapping pane fills the screen, what else must stay in sight: viewers, Take, nothing?
-3. Space+drag pans in Resolume, and here Space is Take, so that habit can put the next picture on air. Leave Space as
-   it is (my advice: it is a show key), or should Space over the stage pan and never Take?
-4. Should a surface's lock stop only the mouse in the pane, or also nudges, OSC, MIDI and the keystone? Should the
-   pane then honour the Mapping's lock too, which today [stops only the Canvas view][o-adr]?
-5. Should the eye in the list turn a surface off on the wall (the `visible` parameter, as other tools do), or only in
-   the editor?
+2. [What should a surface's lock stop](#hide-and-lock)? You weren't sure; the design there is my proposal.
 
 ## What I couldn't confirm
 
@@ -362,6 +382,7 @@ What it won't fix: finding hide, mask or mesh again later. That is the full-scre
 [o-thumbs-pause]: ../../lumensynth/app.py#L1200
 [o-feed]: ../../lumensynth/viewer_feed.py
 [o-still]: ../../lumensynth/thumbs.py#L1
+[o-capture]: ../../lumensynth/page/keys.js#L123
 [o-list-css]: ../../lumensynth/page.html#L555
 [nng-wiz]: https://www.nngroup.com/articles/wizards/
 [ms-wiz]: https://learn.microsoft.com/en-us/windows/win32/uxguide/win-wizards

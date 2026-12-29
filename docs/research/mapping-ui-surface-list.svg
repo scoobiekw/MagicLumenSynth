@@ -1,26 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 190" width="420" height="190" font-family="system-ui, sans-serif" font-size="13">
-  <title>The surface list with an eye and a padlock on each row</title>
-  <rect width="420" height="190" fill="#15171b"/>
-  <rect x="20" y="20" width="240" height="96" rx="4" fill="none" stroke="#343a43"/>
-  <rect x="21" y="53" width="238" height="30" fill="#22262d"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 240" width="500" height="240" font-family="system-ui, sans-serif" font-size="13">
+  <title>The surface list with an eye, a handles switch and a padlock on each row</title>
+  <rect width="500" height="240" fill="#15171b"/>
+  <rect x="20" y="20" width="260" height="127" rx="4" fill="none" stroke="#343a43"/>
+  <rect x="21" y="53" width="258" height="30" fill="#22262d"/>
   <g stroke="#e8eaed" stroke-width="1.5" fill="none">
-    <!-- eyes: on, on, off -->
+    <!-- eyes: on, on, on, off -->
     <path d="M30 37 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="39" cy="37" r="2.5"/>
     <path d="M30 68 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="39" cy="68" r="2.5"/>
-    <path d="M30 99 q9 -9 18 0 q-9 9 -18 0 z" stroke="#666"/><path d="M31 107 l16 -16" stroke="#666"/>
-    <!-- padlocks: open, locked, open -->
-    <rect x="58" y="36" width="12" height="9" stroke="#666"/><path d="M60 36 v-4 a4 4 0 0 1 8 0" stroke="#666"/>
-    <rect x="58" y="67" width="12" height="9" stroke="#e6d36a" fill="#e6d36a"/><path d="M60 67 v-4 a4 4 0 0 1 8 0 v4" stroke="#e6d36a"/>
-    <rect x="58" y="98" width="12" height="9" stroke="#666"/><path d="M60 98 v-4 a4 4 0 0 1 8 0" stroke="#666"/>
+    <path d="M30 99 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="39" cy="99" r="2.5"/>
+    <path d="M30 130 q9 -9 18 0 q-9 9 -18 0 z" stroke="#666"/><path d="M31 138 l16 -16" stroke="#666"/>
+    <!-- handles in the pane: shown, shown, hidden, shown -->
+    <rect x="57" y="32" width="11" height="11"/>
+    <rect x="57" y="63" width="11" height="11"/>
+    <rect x="57" y="94" width="11" height="11" stroke="#666" stroke-dasharray="2 2"/><path d="M55 107 l15 -15" stroke="#666"/>
+    <rect x="57" y="125" width="11" height="11" stroke="#666"/>
+    <!-- padlocks: open, locked, open, open -->
+    <rect x="80" y="36" width="12" height="9" stroke="#666"/><path d="M82 36 v-4 a4 4 0 0 1 8 0" stroke="#666"/>
+    <rect x="80" y="67" width="12" height="9" stroke="#e6d36a" fill="#e6d36a"/><path d="M82 67 v-4 a4 4 0 0 1 8 0 v4" stroke="#e6d36a"/>
+    <rect x="80" y="98" width="12" height="9" stroke="#666"/><path d="M82 98 v-4 a4 4 0 0 1 8 0" stroke="#666"/>
+    <rect x="80" y="129" width="12" height="9" stroke="#666"/><path d="M82 129 v-4 a4 4 0 0 1 8 0" stroke="#666"/>
   </g>
-  <text x="80" y="42" fill="#e8eaed">Left wall</text>
-  <text x="80" y="73" fill="#7fb4ff">Centre</text>
-  <text x="80" y="104" fill="#666">Right wall</text>
-  <g fill="#9aa0a8" font-size="11"><text x="196" y="42">picture 1</text><text x="196" y="73">picture 1</text><text x="196" y="104">picture 2</text></g>
-  <text x="276" y="42" fill="#9aa0a8">shown, editable</text>
-  <text x="276" y="73" fill="#e6d36a">locked: no drag,</text>
-  <text x="276" y="89" fill="#e6d36a">nudge or delete</text>
-  <text x="276" y="112" fill="#9aa0a8">off, on the wall too</text>
-  <text x="20" y="146" fill="#9aa0a8">The eye is the surface's existing "visible" parameter, so it changes</text>
-  <text x="20" y="164" fill="#9aa0a8">what the projector shows. The padlock is new.</text>
+  <g fill="#e8eaed">
+    <circle cx="57" cy="32" r="2"/><circle cx="68" cy="32" r="2"/><circle cx="68" cy="43" r="2"/><circle cx="57" cy="43" r="2"/>
+    <circle cx="57" cy="63" r="2"/><circle cx="68" cy="63" r="2"/><circle cx="68" cy="74" r="2"/><circle cx="57" cy="74" r="2"/>
+  </g>
+  <g fill="#666">
+    <circle cx="57" cy="125" r="2"/><circle cx="68" cy="125" r="2"/><circle cx="68" cy="136" r="2"/><circle cx="57" cy="136" r="2"/>
+  </g>
+  <text x="102" y="42" fill="#e8eaed">Left wall</text>
+  <text x="102" y="73" fill="#7fb4ff">Centre</text>
+  <text x="102" y="104" fill="#e8eaed">Right wall</text>
+  <text x="102" y="135" fill="#666">Window</text>
+  <g fill="#9aa0a8" font-size="11"><text x="216" y="42">picture 1</text><text x="216" y="73">picture 1</text><text x="216" y="104">picture 2</text><text x="216" y="135">picture 2</text></g>
+  <g font-size="12" fill="#9aa0a8">
+    <text x="296" y="42">shown, editable</text>
+    <text x="296" y="73" fill="#e6d36a">locked</text>
+    <text x="296" y="104">handles hidden, still on wall</text>
+    <text x="296" y="135">off the wall</text>
+  </g>
+  <text x="20" y="176" fill="#9aa0a8">Eye: off the wall (the surface's existing "visible").</text>
+  <text x="20" y="196" fill="#9aa0a8">Corner box: hides its outline and handles in the pane only. New.</text>
+  <text x="20" y="216" fill="#9aa0a8">Padlock: no drag, nudge, typing, delete or eye. New.</text>
 </svg>
