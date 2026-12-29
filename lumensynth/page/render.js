@@ -331,6 +331,7 @@ function render(s) {
   nowPlayingPanel.update();
   audioPanel.update();
   mappingPane.update(s);
+  projectorList.update(s);              // the Mapping pane's list of projectors, and the cards' lines
   canvasPane.update(s);
   matrixPane.update(s);
   performPane.update(s);

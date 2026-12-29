@@ -1,16 +1,20 @@
-/* the Mapping pane's projector list (#967): projectors.js. One line a projector; past three, it
-   scrolls, so it never squeezes the picture or the surface list */
+/* the projector list (#967): projectors.js. At the top of the Mapping pane, one line a projector;
+   past three it scrolls, so it never squeezes the picture or the surface list. A module's own card
+   in Parameters has its line too */
 #mapping .proj-list { flex: none; max-height: 82px; overflow: hidden auto; list-style: none; margin: 0; padding: 0;
                       border: 1px solid var(--line); border-radius: 4px; }
 #mapping .proj-list:empty { display: none; }
 #mapping .proj-line { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 330px) max-content 84px minmax(0, 1fr);
                       gap: 2px 10px; align-items: center; min-height: 26px; padding: 0 6px; }
 #mapping .proj-line + .proj-line { border-top: 1px solid var(--line); }
-#mapping .proj-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#mapping .proj-line select { min-width: 0; width: 100%; }
-#mapping .proj-line.on .proj-on { color: var(--warn); }
-#mapping .proj-line input { margin: 0; }
-#mapping .proj-note { color: var(--warn); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-line select { min-width: 0; width: 100%; }
+.proj-line.on .proj-on { color: var(--warn); }
+.proj-line input { margin: 0; }
+.proj-note { color: var(--warn); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-card { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 8px; align-items: center; margin: 4px 0; }
+.proj-card .proj-note { grid-column: 1 / -1; white-space: normal; }
+.proj-card .proj-note:empty { display: none; }
 @container (max-width: 759px) {      /* a narrow pane: what there is to say goes under the line */
   #mapping .proj-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) max-content 84px; gap: 2px 6px; }
   #mapping .proj-note { grid-column: 1 / -1; }

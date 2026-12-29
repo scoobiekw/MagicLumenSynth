@@ -1047,7 +1047,6 @@ const mappingPane = (() => {
     if (s.patches_opened !== patchSeen) { patchSeen = s.patches_opened; hiddenHandles.clear(); }
     const inst = follow(s);
     drawPicker();
-    projectorList.update(s);                // the projectors, at the pane's top (projectors.js)
     box.classList.toggle("map-empty", !inst);
     mapWizard.update(s, inst);              // the steps under the lines (mapwizard.js)
     if (!inst) {

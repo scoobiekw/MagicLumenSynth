@@ -1,6 +1,6 @@
 """The projector list at the top of the Mapping pane (#967): one line for each Mapping and Combine
 (projector_list.py): the screen its projector window is on, on/off and blackout, worked while editing
-is locked. The app through its HTTP API, and the real page in a headless Edge or Chrome, with
+is locked; and the screen menu and on/off again on the module's own card in Parameters. The app through its HTTP API, and the real page in a headless Edge or Chrome, with
 stand-ins for GLFW: no window opens on any screen; the browser tests skip without one."""
 import os
 import sys
@@ -194,7 +194,7 @@ def test_turning_projectors_off_and_on_moving_them_and_blackout_work_while_editi
     until(app, lambda got: got["map1"]["blackout"] and got["combine1"]["blackout"], "both black")
 
 
-# ---------------------------------------------------------------- the page's list
+# ---------------------------------------------------------------- the page's list, and the cards'
 class Page:
     """The page's projector list, and waiting until it reads something."""
 
@@ -225,15 +225,40 @@ class Page:
                 raise AssertionError(f"never {what}; it shows {got!r}")
             time.sleep(0.1)
 
+    def at(self, iid):
+        """The selector of the line of `iid`."""
+        return f'#mapping .proj-line[data-id="{iid}"]'
+
     def press(self, iid, what):                 # "proj-on" or "proj-blackout"
-        self.js(f"document.querySelector('#mapping .proj-line[data-id=\"{iid}\"] .{what} input').click()")
+        self.js(f"document.querySelector('{self.at(iid)} .{what} input').click()")
 
     def choose(self, iid, text):
         self.js(f"""(() => {{
-          const s = document.querySelector('#mapping .proj-line[data-id="{iid}"] select');
+          const s = document.querySelector('{self.at(iid)} select');
           s.value = [...s.options].find(o => o.textContent.startsWith({text!r})).value;
           s.onchange();
         }})()""")
+
+
+class Cards(Page):
+    """The same controls on the modules' cards in Parameters."""
+
+    def rows(self):
+        return self.js("""[...document.querySelectorAll('.instance .proj-card')].map(line => {
+          const select = line.querySelector('select'), on = line.querySelector('.proj-on input');
+          return {id: line.closest('.instance').dataset.id,
+                  screen: select.options[select.selectedIndex].textContent,
+                  on: on.checked, canSwitch: !on.disabled,
+                  note: line.querySelector('.proj-note').textContent};
+        })""")
+
+    def at(self, iid):
+        return f'.instance[data-id="{iid}"] .proj-card'
+
+    def open(self, iid):
+        """Pick the box, which opens its card, and wait until its controls are in sight."""
+        self.js(f"selectBox({{instance: '{iid}'}})")
+        self.until(lambda _: self.js(f"!!document.querySelector('{self.at(iid)} select').offsetParent"), f"{iid}'s card open")
 
 
 PAGE_PATCH = patch(
@@ -284,6 +309,33 @@ def test_the_list_turns_projectors_off_and_on_and_moves_them(app):
         page.press("combine1", "proj-on")                               # a Combine's, the same way
         then(lambda got: got["combine1"]["on"], lambda r: r["combine1"]["on"], "the Splitter on")
         until(app, lambda got: open_on(app).get("combine1") == "EPSON 2", "its window on screen 3")
+
+
+@needs_browser
+def test_a_mappings_and_a_combines_own_card_turn_it_off_and_on_and_move_it(app):
+    load(app, PAGE_PATCH)
+    with page_probe.Browser(app.url, gpu=False) as b:
+        cards, listed = Cards(b, 6), Page(b, 6)
+        got = cards.until(lambda r: r.get("map3", {}).get("note"), "the cards")
+        assert list(got) == ["map1", "map2", "map3", "combine1"]        # no other box's card has one
+        assert got["map1"]["screen"] == "2: EPSON, 1920 × 1200" and got["map1"]["on"]
+        assert got["map2"]["screen"] == "No projector: choose a screen" and not got["map2"]["canSwitch"]
+        assert got["map3"]["note"] == "On a screen through Wall"
+        until(app, lambda _: app.host.edit_lock()["locked"], "editing locked")
+
+        cards.open("map1")
+        cards.press("map1", "proj-on")
+        until(app, lambda got: not got["map1"]["on"], "Left off")
+        listed.until(lambda r: not r["map1"]["on"], "the pane's list says so too")
+        cards.choose("map1", "3:")                                      # staying off
+        until(app, lambda got: got["map1"]["screen"] == 3, "Left's screen chosen")
+        cards.until(lambda r: r["map1"]["screen"].startswith("3:") and not r["map1"]["on"], "the card to say so")
+        cards.press("map1", "proj-on")
+        until(app, lambda got: open_on(app).get("map1") == "EPSON 2", "its window on screen 3")
+        cards.open("combine1")
+        cards.press("combine1", "proj-on")
+        until(app, lambda got: open_on(app).get("combine1") == "EPSON 2", "the Splitter's window")
+        assert app.host.edit_lock()["locked"], "the lock let go"
 
 
 @needs_browser

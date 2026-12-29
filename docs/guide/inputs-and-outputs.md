@@ -107,6 +107,8 @@ At the very top of the **Mapping** pane is a list of the patch's projectors: one
 - **On**: off closes the projector window and keeps its screen for next time.
 - **Blackout**: the Mapping's or the Combine's own.
 
+The screen menu and **On** are on the Mapping's or Combine's own card in **Parameters** too.
+
 A line also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
 the list: set it in **Parameters**.
 

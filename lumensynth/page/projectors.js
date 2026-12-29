@@ -6,11 +6,14 @@
 // editing is locked. The menu never switches a projector on by itself: a new screen for a closed
 // window is kept by opening and closing it in one edit, which opens nothing. A line with no
 // projector yet is the exception: picking a screen there opens it.
-// element() builds it, for mapping.js to place; update(state) redraws it.
+// The same screen menu and on/off stand on the module's own card in Parameters.
+// element() builds the list, for mapping.js to place, and card(id) a card's line, for
+// parameters.js; update(state) redraws both (render.js).
 const projectorList = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   let root, state = null;
-  const rows = new Map();                   // id -> its li, with .parts
+  const rows = new Map();                   // id -> its line in the list, with .parts
+  const cards = new Map();                  // id -> its line on the module's card, the same
   const refused = new Map();                // id -> why its last change didn't apply
 
   const param = (id, pid) => CFG.control.param.replace("{instance}", id).replace("{param}", pid);
@@ -41,8 +44,9 @@ const projectorList = (() => {
     label.append(box, text);
     return [label, box];
   }
-  function row(id) {
-    const li = el("li", {className: "proj-line"}), select = el("select");
+  // a line: on a card, without the name and Blackout, which the card has already
+  function line_of(id, onCard) {
+    const li = el(onCard ? "div" : "li", {className: onCard ? "proj-line proj-card" : "proj-line"}), select = el("select");
     li.dataset.id = id;
     select.onchange = () => {
       select.blur();                        // the arrows and Space go back to the pane and Take
@@ -51,7 +55,7 @@ const projectorList = (() => {
     const [onLabel, on] = switched("proj-on", "On", v => turn(id, v));
     const [darkLabel, black] = switched("proj-blackout", "Blackout", v => dark(id, v));
     const name = el("span", {className: "proj-name"}), note = el("span", {className: "proj-note"});
-    li.append(name, select, onLabel, darkLabel, note);
+    li.append(...(onCard ? [select, onLabel, note] : [name, select, onLabel, darkLabel, note]));
     li.parts = {name, select, on, onLabel, darkLabel, black, note};
     return li;
   }
@@ -92,18 +96,23 @@ const projectorList = (() => {
     state = s;
     if (!root || !s) return;
     const lines = s.projectors || [];
+    for (const [id, li] of cards) { const l = line(id); if (l) draw(li, l); else cards.delete(id); }
     for (const [id, li] of rows) if (!lines.some(l => l.id === id)) { li.remove(); rows.delete(id); refused.delete(id); }
     lines.forEach((l, i) => {
-      if (!rows.has(l.id)) rows.set(l.id, row(l.id));
+      if (!rows.has(l.id)) rows.set(l.id, line_of(l.id, false));
       const li = rows.get(l.id);
       if (root.children[i] !== li) root.insertBefore(li, root.children[i] || null);     // moved only when it has to
       draw(li, l);
     });
+  }
+  function card(id) {
+    cards.set(id, line_of(id, true));       // the cards are made again as the patch's boxes change
+    return cards.get(id);
   }
   function element() {
     root = el("ul", {className: "proj-list"});
     root.setAttribute("aria-label", "Projectors");
     return root;
   }
-  return {element, update};
+  return {element, card, update};
 })();
