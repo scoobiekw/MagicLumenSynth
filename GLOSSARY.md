@@ -353,7 +353,7 @@ A perspective correction of a whole Mapping's output: drag the four corners of i
 _Avoid_: output pin, master pin
 
 **Mesh warp**:
-A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).
+A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69). Its rows and columns are evenly spaced in the picture until one is added or removed by hand on the Mapping pane's stage (#961).
 _Avoid_: grid warp, bezier warp
 
 **Bend**:

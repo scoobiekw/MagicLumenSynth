@@ -123,9 +123,13 @@ ACTIONS = (
       for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
     Action("map_next_point", "The Mapping pane's next point", MAPPING, ("Tab",), True),
     Action("map_previous_point", "The Mapping pane's point before", MAPPING, ("Shift+Tab",), True),
+    *(Action(f"map_beside_{way.lower()}", f"Pick the Mapping pane's point beside the one picked: {says}", MAPPING,
+             (f"Mod+Arrow{way}",), True)
+      for way, says in (("Left", "to its left"), ("Right", "to its right"), ("Up", "above it"), ("Down", "below it"))),
     Action("map_row", "Select the row of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("R",)),
     Action("map_column", "Select the column of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("C",)),
-    Action("map_remove", "Remove the Mapping pane's current surface or mask (Ctrl+Z brings it back)", MAPPING,
+    Action("map_remove", "Remove the Mapping pane's current surface or mask, or the mesh row or column picked whole "
+                         "(Ctrl+Z brings it back)", MAPPING,
            ("Delete", "Backspace")),
     Action("map_duplicate", "Duplicate the Mapping pane's current surface", MAPPING, ("Mod+D",)),
     Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),

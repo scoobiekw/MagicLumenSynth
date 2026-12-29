@@ -97,6 +97,19 @@ def test_apply_camera_maps_the_surface_as_one_undo_step(host, world):
     assert host.mapping("map1")["mapping"] == before
 
 
+def test_apply_replaces_a_mesh_whose_rows_were_put_in_by_hand(host, world):
+    w, corr = world
+    quad = _target(w)
+    one = {"op": "map_mesh", "id": "map1", "surface": "surface1"}
+    corner = mapping.find(host.mapping("map1")["mapping"], "surface1")["to"]
+    at = [sum(p[k] * share for p, share in zip(corner, (0.35, 0.35, 0.15, 0.15))) for k in (0, 1)]
+    host.apply_edits([{**one, "rows": 12, "cols": 12}, {**one, "add_row": at}, {**one, "remove_row": 9}])       # (#961)
+    assert "rows_at" in mapping.find(host.mapping("map1")["mapping"], "surface1")["mesh"]
+    host.apply_scan("map1", "surface1", [[(x + 0.5) / CAMERA[0], (y + 0.5) / CAMERA[1]] for x, y in quad], 12, 12)
+    mesh = mapping.find(host.mapping("map1")["mapping"], "surface1")["mesh"]
+    assert mesh == scan.solve(corr, quad, 12, 12)["mesh"]                 # the camera's own, evenly spaced
+
+
 def test_apply_refuses_what_it_cant_do(host):
     with pytest.raises(ValueError, match="no surface"):
         host.apply_scan("map1", "surface9", [[0.3, 0.3], [0.6, 0.3], [0.6, 0.6], [0.3, 0.6]])
