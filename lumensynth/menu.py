@@ -49,7 +49,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "edit_lock", "delete_selected", "rename_selected", "copy_narrowed_ranges", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
-           "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
+           "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "mapping_full", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "presets_import", "presets_export", "check_updates", "check_updates_on_start", "log_folder", "about")
@@ -236,6 +236,9 @@ def _view(window, ctx):
                   enabled=bool(mappings) and not ctx.get("projector_error"),
                   title=(ctx.get("projector_error") or None) if mappings
                   else "The patch has no Mappings: add one (Outputs) to show it on a projector"),
+            # checked: the page's own (each window fills itself), with or without a Mapping (#964)
+            _item("Mapping", "mapping_full", checked=False,
+                  title="The Mapping pane alone on the whole window; again, or Esc: back to the panes"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),

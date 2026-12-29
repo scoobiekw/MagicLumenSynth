@@ -4,6 +4,12 @@
 // Canvas view, else the one it showed, else the patch's first. Under the header it says where you
 // are (MagicLumenSynth#956): which screen, whether a drag shows there now, what the view means,
 // which picture, and what a drag or the arrows move (the other surfaces dimmed).
+// The layout (#964; docs/research/mapping-ui-fullscreen.svg): a top bar, the surfaces and masks at
+// the left, the stage, and at the right the settings of the surface or mask picked in sections that
+// fold, or with none picked (a press on the empty stage, "Projector") the projector's keystone,
+// blend helper and mapping file; hints at the bottom. View > Mapping or "Fill window" lends the pane
+// out of its tile (tiles.lend) to fill the window, with nothing else in sight but a Blackout's badge
+// and, while a menu is open (Alt, F10), the menu bar. In a narrow tile the side columns fold away.
 // Output view: the Mapping's output (its wire's picture, cut to its own size) with each surface's
 // corner pin. Input view: the picture wired into the current surface's input, with the input
 // region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
@@ -105,6 +111,9 @@ const mappingPane = (() => {
   const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
   let box = null, picker, where, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let full = false, fullBtn;                // filling the window (#964)
+  let picked = true;                        // the right column is the surface's or mask's; false: the projector's
+  let snapBtn, screenLine, sideTitle, sideOther, sects, surfaceBox, maskBox, projBox;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
   let mid = null, view = "to", local = null, info = null, current = null, state = null;
@@ -249,19 +258,16 @@ const mappingPane = (() => {
   function build() {
     box = el("div", {className: "box", id: "mapping"});
     box.append(el("h2", {textContent: "Mapping"}));
-    const head = el("div", {className: "map-head"});
+    const head = el("div", {className: "map-head map-top"});
     picker = el("select", {className: "map-pick", ariaLabel: "Mapping", title: "The Mapping this pane edits, and where it shows"});
     picker.onchange = () => pick(picker.value);
     swatchEl = el("span", {className: "swatch", title: "This Mapping's color, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
-    viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
-                from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
+    viewBtns = {from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
+                to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
                                + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
     fitBtn = button("Fit", "Show the whole picture and every handle (F)", fitView);
-    head.append(swatchEl, picker, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
-                button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
-                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])), fitBtn);
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
                test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
     keyBtns = {on: button("Keystone", "Show the keystone frame on the Output view: drag its corners and every surface and mask follows, "
@@ -269,11 +275,35 @@ const mappingPane = (() => {
                  keyOn = !keyOn; kSel = null; draw(); }),
                reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
                              () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
-    checkSel = el("select", {title: "Blend check: a flat color through the soft edges in place of the picture, to see the overlap on the wall. "
-                                     + "White or gray should look even across the overlap; black shows only Black level"});
-    checkSel.append(...["off", "white", "gray", "black"].map(c => new Option(c === "off" ? "Check: off" : `Check: ${c}`, c)));
+    checkSel = el("select", {ariaLabel: "Blend check",
+                             title: "Blend check: a flat color through the soft edges in place of the picture, to see the overlap on the wall. "
+                                    + "White or gray should look even across the overlap; black shows only Black level"});
+    checkSel.append(...["off", "white", "gray", "black"].map(c => new Option(`Blend check: ${c}`, c)));
     checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
-    head.append(toggles.edit, toggles.test_card, checkSel, keyBtns.on, keyBtns.reset);
+    snapBtn = button("Snap", "A dragged corner lands on another surface's corner nearby", () => {
+      snapOn = !snapOn;
+      localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off");
+      drawSnap();
+    });
+    drawSnap();
+    fullBtn = button("Fill window", "The Mapping pane alone on the whole window (View > Mapping); again, or Esc: back to the panes",
+                     () => setFull(!full));
+    fullBtn.classList.add("map-fill");
+    fullBtn.onmousedown = e => e.preventDefault();    // no focus: Space never presses it again
+    const folds = [["Surfaces", "show-left", "The surfaces and masks"], ["Settings", "show-right", "The settings of what is picked"]]
+      .map(([text, shown, title]) => {      // a narrow pane: the side columns fold away behind these
+        const b = button(text, title, () => {
+          for (const other of ["show-left", "show-right"]) box.classList.toggle(other, other === shown && !box.classList.contains(shown));
+        });
+        b.classList.add("map-fold");
+        return b;
+      });
+    const sep = () => el("span", {className: "sep"});
+    head.append(swatchEl, picker, sep(), viewBtns.from, viewBtns.to, viewBtns.camera, sep(),
+                toggles.edit, toggles.test_card, checkSel, snapBtn, sep(), fitBtn,
+                button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
+                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])),
+                sizeEl, el("span", {className: "gap"}), ...folds, fullBtn);
     const body = el("div", {className: "map-body"});
     stage = el("div", {className: "map-stage", tabIndex: 0});
     frame = el("div", {className: "map-frame"});
@@ -301,7 +331,6 @@ const mappingPane = (() => {
       if (placed) placed.seen = true;      // nothing left in view: Fit
       afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });
     }).observe(stage);
-    const side = el("div", {className: "map-side"});
     list = el("ul", {className: "map-list map-surfaces"});
     lockNote = el("div", {className: "row map-locknote", hidden: true});
     lockNote.append(el("span", {textContent: "🔒 This Mapping is locked"}),
@@ -314,7 +343,8 @@ const mappingPane = (() => {
                 up: button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
                 down: button("↓", "Draw the current surface later (over the others)", () => reorder(1))};
     listButtons.append(...Object.values(listKeys));
-    fields = {name: el("input", {type: "text", size: 12}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
+    fields = {name: el("input", {type: "text", className: "map-title", ariaLabel: "Name",
+                                 title: "The surface's name: click to rename (its id stays its OSC address)"}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
               flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
               turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
               rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1}),
@@ -327,7 +357,6 @@ const mappingPane = (() => {
     fields.input.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current, input: Number(fields.input.value)}]);
     const flip = () => current && edit([{op: "map_surface", id: mid, surface: current, flip: [fields.flipH.checked, fields.flipV.checked]}]);
     fields.flipH.onchange = fields.flipV.onchange = flip;
-    const surfaceBox = el("div", {className: "map-fields"});
     const flips = el("div", {className: "row"});
     flips.append(labelled("Flip H", fields.flipH, "Mirror the picture left to right"),
                  labelled("Flip V", fields.flipV, "Mirror the picture top to bottom"), fields.turn);
@@ -343,9 +372,6 @@ const mappingPane = (() => {
                                title: "Soft edges: how far in from each side of its input region the picture fades out, "
                                       + "through the Mapping's blend curve (its Blend parameters). Overlapping projectors' soft edges add up to even light"}),
                    ...fields.soft);
-    surfaceBox.append(labelled("Name", fields.name, "The surface's name (its id stays its OSC address)"),
-                      labelled("Input", fields.input, "Which of the Mapping's input pictures it shows (picture n)"),
-                      flips, turning, scaling, softRow);
     blendBox = el("div", {className: "blend-list"});
     blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
                    rows: el("input", {type: "number", min: 1, max: 16, step: 1, value: 1}),
@@ -381,7 +407,6 @@ const mappingPane = (() => {
                          + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
     blendView = svgEl("svg", {class: "blend-preview", viewBox: "0 0 160 60"});
     blendSays = el("div", {className: "blend-says"});
-    const extras = el("div", {className: "map-extras"});
     fields.mesh = el("input", {type: "checkbox"});
     fields.rows = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
     fields.cols = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
@@ -412,13 +437,9 @@ const mappingPane = (() => {
                       button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
                       button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0]))];
     bendPresets.append(...fields.presets);
-    const snap = el("input", {type: "checkbox", checked: snapOn});
-    snap.onchange = () => { snapOn = snap.checked; localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off"); };
     const weldRow = el("div", {className: "row"});
-    weldRow.append(labelled("Snap", snap, "A dragged corner lands on another surface's corner nearby"),
-                   button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
+    weldRow.append(button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
                    button("Unweld", "Let the selected corners move alone", () => weld(false)));
-    extras.append(el("h3", {textContent: "Mesh"}), meshRow, meshSize, bendRow, bendPresets, el("h3", {textContent: "Corners"}), weldRow, buildMasks());
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
@@ -433,20 +454,73 @@ const mappingPane = (() => {
     const pointRow = el("div", {className: "row"});
     pointRow.append(labelled("X", pointFields.x, "The selected point's place across, in px of the view (output or input) from its left edge"),
                     labelled("Y", pointFields.y, "The selected point's place down, in px from the view's top edge"));
-    side.append(lockNote, list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
-                overlapRow, feetRow, blendView, blendSays, fitRow,
-                el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
-    body.append(stage, side);
+    const maskPart = buildMasks();
+    screenLine = el("div", {className: "dim map-screen"});
+    const left = el("div", {className: "map-left"});
+    left.append(screenLine, el("h3", {textContent: "Surfaces"}), lockNote, list, listButtons,
+                el("h3", {textContent: "Masks"}), maskList, maskPart.buttons);
+    sideTitle = el("span", {className: "map-title"});
+    sideOther = button("", "", () => {      // the projector's settings, and back to the surface's or mask's
+      picked = !picked;
+      if (!picked) { sel = new Set(); kSel = null; }
+      draw();
+    });
+    const sideHead = el("div", {className: "map-sidehead"});
+    sideHead.append(fields.name, sideTitle, sideOther);
+    sects = {point: section("point", "Point", true, pointFields.what, pointRow)};
+    surfaceBox = el("div", {className: "map-fields"});
+    surfaceBox.append(section("input", "Input", true,
+                              labelled("Picture", fields.input, "Which of the Mapping's input pictures it shows (picture n)"), flips, turning, scaling),
+                      section("soft", "Soft edge", false, softRow),
+                      section("mesh", "Mesh", false, meshRow, meshSize, bendRow, bendPresets),
+                      section("corners", "Corners", false, weldRow));
+    maskBox = el("div", {className: "map-fields"});
+    maskBox.append(section("mask", "Mask", true, ...maskPart.fields));
+    const keyRow = el("div", {className: "row"});
+    keyRow.append(keyBtns.on, keyBtns.reset);
+    projBox = el("div", {className: "map-projector"});
+    sects.keystone = section("keystone", "Keystone", true, keyRow);
+    projBox.append(sects.keystone,
+                   section("blend", "Blend helper", true, blendBox, blendRow, overlapRow, feetRow, blendView, blendSays, fitRow),
+                   section("file", "Mapping file", true, fileRow, saveRow));
+    const side = el("div", {className: "map-side"});
+    side.append(sideHead, sects.point, surfaceBox, maskBox, projBox);
+    const middle = el("div", {className: "map-middle"});
+    middle.append(stage, el("div", {className: "map-nomapping", textContent:
+      "No Mapping in this patch. Add one in the node graph: right-click there, then Outputs."}));
+    body.append(left, middle, side);
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
     const lines = el("div", {className: "map-where"});
     lines.append(where.wall, where.view, where.moving);
-    box.append(head, lines, buildCamera(), body);
+    const foot = el("div", {className: "map-foot"});
+    foot.append(msg, hint);
+    box.append(head, lines, buildCamera(), body, foot);
     box.hint = hint;
+    // Filling the window there is no Take button in sight: a tick box or a menu changed with the mouse
+    // gives the keys back to the stage, so that Space still Takes
+    let byMouse = false;
+    box.addEventListener("pointerdown", () => { byMouse = true; }, true);
+    box.addEventListener("keydown", () => { byMouse = false; }, true);
+    box.addEventListener("change", e => {
+      if (full && byMouse && (e.target.tagName === "SELECT" || e.target.type === "checkbox")) stage.focus({preventScroll: true});
+    });
     $("parked").append(box);                // a pane: tiles places it
   }
 
-  function buildMasks() {                   // the side panel's masks (#71)
-    const part = el("div", {className: "map-fields"});
+  // A section of the right column that folds, kept open or shut on this computer (#964)
+  function section(name, title, open, ...parts) {
+    const d = el("details", {className: "map-sect"}), head = el("summary", {textContent: title});
+    const key = `lumensynth.mapping.sect.${name}`, kept = localStorage.getItem(key);
+    d.open = kept ? kept === "open" : open;
+    d.ontoggle = () => localStorage.setItem(key, d.open ? "open" : "shut");
+    head.onmousedown = e => e.preventDefault();       // no focus: Space stays Take, never folds a section
+    const body = el("div", {className: "map-sectbody"});
+    body.append(...parts);
+    d.append(head, body);
+    return d;
+  }
+
+  function buildMasks() {                   // the masks (#71): their list's buttons, and the picked one's fields
     maskList = el("ul", {className: "map-list"});
     const buttons = el("div", {className: "row"});
     maskKeysRow = [button("Draw mask", "Click points on the output; Enter or clicking the first point closes it, Esc cancels", startDrawing),
@@ -466,11 +540,9 @@ const mappingPane = (() => {
     const flags = el("div", {className: "row"}), points = el("div", {className: "row"});
     flags.append(labelled("Invert", maskFields.invert, "Keep only the inside"), labelled("On", maskFields.enabled, "Off: the mask does nothing"));
     points.append(el("span", {className: "dim", textContent: "Points"}), maskFields.round, maskFields.sharp);
-    part.append(el("h3", {textContent: "Masks"}), maskList, buttons,
-                labelled("Name", maskFields.name, "The mask's name (its id stays its OSC address)"),
-                labelled("Feather px", maskFields.feather, "The soft edge's width across the mask's edge, in output px"),
-                flags, points);
-    return part;
+    return {buttons, fields: [labelled("Name", maskFields.name, "The mask's name (its id stays its OSC address)"),
+                              labelled("Feather px", maskFields.feather, "The soft edge's width across the mask's edge, in output px"),
+                              flags, points]};
   }
 
   // ---- what it shows
@@ -793,6 +865,7 @@ const mappingPane = (() => {
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
     views = {}; placed = null; panning = null;           // a Mapping opened is fitted
     drawing = null; kSel = null;            // a mask half drawn, and a corner picked, stay the last one's
+    picked = true;
   }
   function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too), unless
     setMapping(mappingList.follow(s));      // mid-drag: then this one stays, and stays picked (the pick is dropped)
@@ -804,6 +877,7 @@ const mappingPane = (() => {
     state = s;
     const inst = follow(s);
     drawPicker();
+    box.classList.toggle("map-empty", !inst);
     if (!inst) {
       setText(where.wall, "No Mapping in this patch");
       setText(where.view, ""); setText(where.moving, "");
@@ -818,18 +892,18 @@ const mappingPane = (() => {
     if (keying || (!drag && !inflight && !pending)) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
     if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
     const added = before && surfaces().find(x => !before.has(x.id));
-    if (added) { before = null; current = added.id; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
+    if (added) { before = null; current = added.id; picked = true; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     const said = info.selected || null;     // picked elsewhere (the Canvas view, another window): this pane follows
     if (!telling && said !== heard) {
       if (said && said !== current && surface(said) && !drag) {
-        current = said; sel = new Set();
+        current = said; sel = new Set(); picked = true;
         told = tellWhat()[0];               // following: nothing to tell (the window that picked it has its marks)
       }
       heard = said;
     }
     if (!surface(current)) current = surfaces().length ? surfaces()[0].id : null;
     const addedMask = beforeMasks && masks().find(x => !beforeMasks.has(x.id));
-    if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; sel = new Set(maskKeys(addedMask)); }
+    if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; picked = true; sel = new Set(maskKeys(addedMask)); }
     if (!mask(curMask)) { curMask = masks().length ? masks()[0].id : null; if (!curMask) focus = "surface"; }
     if (!telling && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
     sel = new Set([...sel].filter(k => {
@@ -839,12 +913,7 @@ const mappingPane = (() => {
       return p && n <= p.length;
     }));
     drawWhere();                            // said even while the pane is out of sight
-    const n = CFG.mapping.nudge;
-    box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
-      + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
-      + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
-      + `Draw mask: click points, Enter or the first point closes, Esc cancels. `
-      + `To tune a blend: Check: white on every projector, then the Blend parameters until the overlap disappears.`;
+    drawHint();
     const names = JSON.stringify(s.mappings || []);
     if (files.dataset.names !== names) {
       files.dataset.names = names;
@@ -979,6 +1048,9 @@ const mappingPane = (() => {
     setText(where.wall, !on.live ? on.at
       : `${on.at}: ${view === "camera" ? "dragging these corners changes nothing until you press Apply" : on.does}`);
     where.wall.classList.toggle("live", !!on.live);
+    setText(screenLine, on.live ? `${on.short === "in a window" ? "In a window" : on.at}: live`
+                                : on.short === "opening" ? "Opening its projector window…" : "On no screen");
+    screenLine.classList.toggle("live", !!on.live);
     const cur = surface(current), n = cur ? cur.input : 1;
     const wired = ((state.graph && state.graph.wires) || []).filter(w => w.to[0] === mid && /^picture\d+$/.test(w.to[1]));
     const wire = wired.find(w => w.to[1] === `picture${n}`);
@@ -1141,14 +1213,11 @@ const mappingPane = (() => {
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
+    drawSnap();
     camWrap.style.display = view === "camera" ? "" : "none";
     if (view === "camera") {
       askScan();
-      drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();
-      box.hint.textContent = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
-        + "Light: this surface scans only the box round its corner pin (one projector of several sharing an output). "
-        + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
-        + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
+      drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields(); drawSide(); drawHint();
       drawCamera();
       drawWhere();
       return;
@@ -1164,10 +1233,82 @@ const mappingPane = (() => {
     drawPoint();
     drawMaskList();
     drawMaskFields();
+    drawSide();
+    drawHint();
     placeFrame(w, h);
     drawPicture();
     drawOverlay();
   }
+  // ---- the right column, the Snap button and the hints (#964)
+  function sideMode() {                     // whose settings the right column holds
+    if (!picked && view !== "camera") return "projector";
+    if (view === "to" && focus === "mask" && mask(curMask)) return "mask";
+    return surface(current) ? "surface" : "projector";
+  }
+  function drawSide() {
+    const mode = sideMode(), cur = surface(current), m = focus === "mask" && view === "to" ? mask(curMask) : null;
+    setHidden(fields.name, mode !== "surface");
+    setHidden(sideTitle, mode === "surface");
+    setText(sideTitle, mode === "mask" ? mask(curMask).name : "Projector");
+    setText(sideOther, mode === "projector" ? `◂ ${(m || cur || {}).name || ""}` : "Projector ▸");
+    setTitle(sideOther, mode === "projector" ? "Back to its settings"
+             : "The projector's keystone, blend helper and mapping file (or press the empty stage)");
+    setHidden(sideOther, view === "camera" || (mode === "projector" && !m && !cur));
+    setHidden(sects.point, mode === "projector" && !(keyOn && kSel));
+    setHidden(surfaceBox, mode !== "surface");
+    setHidden(maskBox, mode !== "mask");
+    setHidden(projBox, mode !== "projector");
+    setHidden(sects.keystone, view !== "to");
+  }
+  function drawSnap() {
+    snapBtn.classList.toggle("on", snapOn);
+    snapBtn.setAttribute("aria-pressed", String(snapOn));
+  }
+  function drawHint() {                     // one line at the bottom; the rest of the keys on hovering it
+    const n = CFG.mapping.nudge;
+    let short, long;
+    if (view === "camera") {
+      short = "Scan, drag the four numbered corners onto the current surface on the camera's picture, then Apply (Ctrl+Z undoes it).";
+      long = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
+        + "Light: this surface scans only the box round its corner pin (one projector of several sharing an output). "
+        + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
+        + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
+    } else if (drawing) {
+      short = long = "Drawing a mask: click its points; clicking the first closes it, Esc cancels, Backspace drops the last.";
+    } else {
+      const pans = mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag";
+      short = `Drag a corner or a surface. Middle or ${pans} pans, the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, F fits, arrows nudge.`;
+      long = `Drag corners or a surface; Shift-click adds; drag the background to select. `
+        + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
+        + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
+        + `Draw mask: click points, Enter or the first point closes, Esc cancels. `
+        + `To tune a blend: Blend check: white on every projector, then the Blend parameters until the overlap disappears.`;
+    }
+    setText(box.hint, short);
+    setTitle(box.hint, long);
+  }
+  // ---- filling the window (#964): View > Mapping, the pane's button, Esc
+  function setFull(on) {
+    if (!box || on === full || drag || camDrag || panning) return;
+    if (on && !tiles.lend("mapping", $("solo"))) return;
+    if (!on) tiles.giveBack();
+    full = on;
+    document.body.classList.toggle("mapping-full", on);
+    setText(fullBtn, on ? "Back to panes" : "Fill window");
+    fullBtn.classList.toggle("on", on);
+    box.classList.remove("show-left", "show-right");
+    views = {}; placed = null;              // the picture as large as the new size allows
+    menubar.refresh();                      // View > Mapping's check
+    draw();
+    if (on) stage.focus({preventScroll: true});
+  }
+  // Esc leaves it once nothing else wants it: not a mask being drawn (onKey), a menu, a dialog or a
+  // text field; and then the app's own Fullscreen stays (keys.js)
+  document.addEventListener("keydown", e => {
+    if (!full || e.key !== "Escape" || e.repeat || e.defaultPrevented || escBusy) return;
+    e.preventDefault();
+    setFull(false);
+  });
   // ---- the stage's view (#955)
   const pictureKey = () => (view === "from" ? `from ${surface(current) ? surface(current).input : ""}` : view);
   function handlePoints() {                 // what Fit, the scrollbars and "nothing in view" count besides the frame
@@ -1496,7 +1637,7 @@ const mappingPane = (() => {
       on.onclick = e => e.stopPropagation();
       on.onchange = () => edit([{op: "map_mask", id: mid, mask: x.id, enabled: on.checked}]);
       li.append(on, el("span", {textContent: x.name}), el("span", {className: "in", textContent: x.invert ? "keeps inside" : "hides inside"}));
-      li.onclick = () => { setView("to"); curMask = x.id; focus = "mask"; sel = new Set(maskKeys(x)); draw(); };
+      li.onclick = () => { setView("to"); curMask = x.id; focus = "mask"; picked = true; sel = new Set(maskKeys(x)); draw(); };
       li.ondragstart = e => { draggedMask = x.id; e.dataTransfer.setData("text/x-mask", x.id); e.dataTransfer.effectAllowed = "move"; };
       li.ondragover = e => { if (draggedMask && draggedMask !== x.id) { e.preventDefault(); li.classList.add("over"); } };
       li.ondragleave = () => li.classList.remove("over");
@@ -1578,7 +1719,7 @@ const mappingPane = (() => {
                           + "or eye in this pane (saved in the patch)",
                           () => edit([{op: "map_surface", id: mid, surface: x.id, locked: !shut}])),
                 el("span", {className: "name", textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
-      li.onclick = () => { current = x.id; focus = "surface"; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
+      li.onclick = () => { current = x.id; focus = "surface"; picked = true; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
       li.ondragstart = e => { dragged = x.id; e.dataTransfer.setData("text/x-surface", x.id); e.dataTransfer.effectAllowed = "move"; };
       li.ondragover = e => { if (dragged && dragged !== x.id) { e.preventDefault(); li.classList.add("over"); } };
       li.ondragleave = () => li.classList.remove("over");
@@ -1780,6 +1921,7 @@ const mappingPane = (() => {
     if (mapLocked() && (t.dataset.kcorner || t.dataset.handle)) return;     // locked: nothing to drag
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
+      picked = false;
       drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
       stage.setPointerCapture(e.pointerId);
       drawOverlay();
@@ -1789,6 +1931,7 @@ const mappingPane = (() => {
     if (t.dataset.handle) {                 // a bezier handle of the current mask
       const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
       if (!h) return;
+      picked = true;
       drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y, moved: false};
       stage.setPointerCapture(e.pointerId);
       return;
@@ -1806,6 +1949,7 @@ const mappingPane = (() => {
       if (m) { curMask = m.id; focus = "mask"; } else { current = t.dataset.sid; focus = "surface"; }
       [sel, kind] = mappingPick(selectMode(e, mouseNav), sel, ks, true);
     } else [sel] = pick;
+    if (t.dataset.key || t.dataset.sid || t.dataset.mid) picked = true;
     prune();                                // a locked surface's points don't ride along
     const from = {}, stuck = kind === "points" && [...sel].some(held);    // welded to a locked one
     if (stuck) msg.textContent = "Welded to a locked surface: nothing moves";
@@ -1903,11 +2047,12 @@ const mappingPane = (() => {
       const clears = panning.clears && !panning.moved && e.type === "pointerup";
       panning = null;
       stage.classList.remove("panning");
-      if (clears) { sel = new Set(); kSel = null; draw(); }
+      if (clears) { sel = new Set(); kSel = null; picked = false; draw(); }
       return;
     }
     if (view === "camera") { camUp(); return; }
     if (!drag) return;
+    if (drag.kind === "box") picked = sel.size > 0;       // a press on the empty stage: the projector's settings
     drag = null;
     if (gesture && !inflight && !pending) endGesture();     // else the last send ends it
     draw();
@@ -1937,6 +2082,7 @@ const mappingPane = (() => {
     const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
     const next = all[(at + d + all.length) % all.length];
     sel = new Set([next]);
+    picked = true;
     const id = parse(next)[0];
     if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
     draw();
@@ -1953,6 +2099,7 @@ const mappingPane = (() => {
     }
     sel = new Set(ks);
     current = sid;
+    picked = true;
     draw();
     reveal(ks);
   }
@@ -2005,7 +2152,7 @@ const mappingPane = (() => {
   keyBindings.on("map_zoom_out", viewAction(() => zoomBy(1 / 1.25)));
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
-  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn, hidden: hiddenIn(mid),
+  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn, hidden: hiddenIn(mid), full, picked,
                                  point: pointFields ? {what: pointFields.what.textContent, x: pointFields.x.value, y: pointFields.y.value} : null,
                                  surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
                                  mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,
@@ -2015,5 +2162,5 @@ const mappingPane = (() => {
                                  blend: blendPlan, blend_parts: blendView ? blendView.querySelectorAll("rect.part").length : 0,
                                  drawing: drawing ? drawing.points.length : null,
                                  keystone: keyOn ? kframe : null, keystone_handles: svg ? svg.querySelectorAll("rect.khandle").length : 0});
-  return {update};
+  return {update, setFull, get full() { return full; }};
 })();

@@ -510,7 +510,11 @@
   #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the Mapping editor (#66) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
+  #mapping [hidden] { display: none !important; }          /* a row's display would win over the attribute */
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #mapping .map-top .sep { width: 1px; align-self: stretch; margin: 0 4px; background: var(--line); }
+  #mapping .map-top .gap { flex: 1; }
+  #mapping select.on { border-color: var(--accent); color: var(--accent); }
   #mapping .map-head .map-pick { font-weight: 600; max-width: 100%; }
   #mapping .map-where { display: flex; flex-direction: column; gap: 1px; font-size: 11px; }   /* where you are (#956) */
   #mapping .map-where .map-wall { font-size: 12px; font-weight: 600; }
@@ -519,7 +523,31 @@
   #mapping .map-head .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }   /* its Mapping colour (#461) */
   #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
   #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }
-  #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
+  /* the layout (#964): surfaces and masks left, the stage, the picked one's settings right, hints below */
+  #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; position: relative; }
+  #mapping .map-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; position: relative; }
+  #mapping .map-left, #mapping .map-side { display: flex; flex-direction: column; gap: 5px; overflow: auto; padding: 6px;
+                                           background: #181b20; border: 1px solid var(--line); border-radius: 4px; }
+  #mapping .map-left { flex: 0 0 220px; }
+  #mapping .map-side { flex: 0 0 224px; }
+  #mapping .map-left > *, #mapping .map-side > * { flex-shrink: 0; }
+  #mapping .map-screen.live { color: var(--warn); }
+  #mapping .map-sidehead { display: flex; gap: 6px; align-items: center; }
+  #mapping .map-title { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping input.map-title { background: none; border-color: transparent; border-bottom-color: #343a43; }
+  #mapping input.map-title:hover:not(:disabled), #mapping input.map-title:focus { border-color: #343a43; background: #0f1114; }
+  #mapping .map-sidehead button { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping details.map-sect { border-top: 1px solid var(--line); padding-top: 3px; }
+  #mapping details.map-sect > summary { cursor: pointer; font-weight: 600; user-select: none; }
+  #mapping .map-sectbody { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
+  #mapping .map-foot { flex: none; display: flex; min-width: 0; padding: 0 2px; white-space: nowrap; }
+  #mapping .map-foot > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #mapping .map-foot .bad:not(:empty) + .hint { display: none; }     /* what went wrong, in the hint's place */
+  #mapping .map-nomapping { display: none; }
+  #mapping.map-empty .map-nomapping { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center;
+                                      padding: 20px; text-align: center; color: var(--dim); }
+  #mapping.map-empty :is(.map-left, .map-side, .map-frame, .map-scroll, .map-cam, .hint),
+  #mapping.map-empty .map-top > :not(.map-fill) { display: none !important; }
   #mapping .map-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013; outline: none;
                         overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#955) */
   #mapping .map-stage:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }   /* over a zoomed frame too */
@@ -571,15 +599,15 @@
   #mapping .drawing { fill: #ff6a6a14; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
   #mapping .drawing-pt { fill: var(--warn); pointer-events: none; }
   #mapping .map-list input[type=checkbox] { margin: 0; }
-  #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
-  #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
+  #mapping h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
   #mapping .map-list { list-style: none; margin: 0; padding: 2px 0; border: 1px solid var(--line); border-radius: 4px; max-height: 40%; overflow: auto; }
   #mapping .map-list li { display: flex; gap: 6px; padding: 2px 6px; cursor: pointer; }
   #mapping .map-list li.current { background: #22262d; color: var(--accent); }
   #mapping .map-list li.over { outline: 1px dashed var(--accent); }
   #mapping .map-list .in { margin-left: auto; color: var(--dim); font-size: 11px; white-space: nowrap; }
   /* the surface list keeps its height, so what is below it scrolls (#953); each row: eye, handles switch, padlock */
-  #mapping .map-surfaces { flex: none; max-height: max(40%, 8.5em); }
+  #mapping .map-surfaces { flex: none; max-height: max(55%, 8.5em); }
+  #mapping .map-list:empty { display: none; }
   #mapping .map-surfaces li { align-items: center; gap: 2px; padding: 1px 4px; }
   #mapping .map-surfaces .name { margin-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #mapping .map-surfaces li.off .name { color: #666; }
@@ -604,11 +632,28 @@
   #mapping .bad { color: var(--bad); font-size: 12px; }
   #mapping .bad:empty { display: none; }
   #mapping { container-type: size; }
-  @container (max-width: 620px) {         /* a narrow pane: the side panel under the view */
-    #mapping .map-body { flex-direction: column; }
-    #mapping .map-stage { flex: 1 1 55%; }
-    #mapping .map-side { flex: 1 1 45%; }
+  #mapping .map-top .map-fold { display: none; }
+  @container (max-width: 759px) {         /* a narrow pane: the side columns fold away, each over the stage when asked */
+    #mapping .map-left, #mapping .map-side { display: none; }
+    #mapping .map-top .map-fold { display: inline-block; }
+    #mapping .map-top :is(.sep, .gap, .dim) { display: none; }      /* fewer rows, so more picture */
+    #mapping .map-top .map-fill { order: -1; }                       /* the way to all of it, first */
+    #mapping.show-left .map-left, #mapping.show-right .map-side { display: flex; position: absolute; z-index: 2; top: 0; bottom: 0;
+                                                                  box-shadow: 0 0 16px #000c; }
+    #mapping:is(.show-left, .show-right) .map-where { display: none; }     /* more height for the column */
+    #mapping.show-left .map-left { left: 0; width: 220px; }
+    #mapping.show-right .map-side { right: 0; width: 224px; }
   }
+  /* the Mapping pane filling the window (#964): nothing else in sight but a Blackout's badge; the menu bar
+     while a menu is open (Alt, F10) */
+  #solo { display: none; flex: 1; min-width: 0; min-height: 0; }
+  body.mapping-full #solo { display: flex; }
+  body.mapping-full :is(#tiles, footer, .banner:not(#hostError, #sessionError)) { display: none; }
+  #solo > #mapping { flex: 1; min-width: 0; border: 0; border-radius: 0; }
+  #solo > #mapping > h2 { display: none; }
+  body.mapping-full header { position: fixed; z-index: 30; top: -200px; left: 0; right: 0; background: var(--bg); }
+  body.mapping-full:has(#menubar .top.open) header { top: 0; }
+  body.mapping-full #blackoutBadge:not([hidden]) { position: fixed; z-index: 30; right: 12px; bottom: 30px; }
   #now_playing .np-share { display: block; margin: 0 0 6px auto; }
 </style>
 <link rel="stylesheet" href="page/now_playing.css">
@@ -638,6 +683,7 @@
 <div class="banner" id="firstRun"></div>
 <div class="banner" id="addressNote"></div>
 <div id="tiles"></div>
+<div id="solo"></div>                      <!-- a pane filling the window (the Mapping pane's, #964) -->
 <footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">

@@ -94,6 +94,18 @@ The top of the **Mapping** pane says where you are:
 - **What you are looking at** (Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
+**View > Mapping**, or **Fill window** on the pane, gives the whole window to it:
+
+- **Top**: the Mapping, the view (Input, Output, Camera), Edit, Test card, Blend check, Snap, Fit, Undo and Redo.
+- **Left**: the screen it is on, the surfaces and the masks.
+- **Middle**: the picture, as large as it can be.
+- **Right**: the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or
+  **Projector**, for the keystone, the blend helper and the mapping file.
+
+The same item or button, or <kbd>Esc</kbd>, goes back. <kbd>Space</kbd> still takes, and Blackout still works.
+The menu bar is out of the way: <kbd>Alt</kbd> or <kbd>F10</kbd> shows it. In a small pane the side columns fold
+away, and **Surfaces** and **Settings** unfold them.
+
 In the **Mapping** pane:
 
 1. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
@@ -129,7 +141,8 @@ A padlock is saved with the patch. It protects against slips in the pane only: O
 mapping, the blend helper, a mapping file, Undo and the Canvas pane can still move a locked surface.
 
 The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
-changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list.
+changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list (in a small pane,
+under **Surfaces**).
 
 ### Blend projectors
 

@@ -1,0 +1,198 @@
+"""The Mapping pane filling the window (MagicLumenSynth#964): View > Mapping with and without a
+Mapping, the pane's own button and Esc, what stays in sight, Space and Blackout, and the columns
+folding away in a narrow tile. The real page in a headless Edge or Chrome; skips without one."""
+import os
+import sys
+import time
+
+import pytest
+
+pytest.importorskip("moderngl")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import page_probe  # noqa: E402
+from test_lumensynth_save import folder  # noqa: E402, F401
+from test_lumensynth_save import running  # noqa: E402
+
+pytestmark = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+
+# a Bus router for Space to take on, and no Mapping yet
+PATCH = {"format": 3, "canvas": [64, 48], "instances": [
+    {"id": "pattern1", "name": "Stripes", "module": "pattern"}, {"id": "router1", "module": "router"}],
+    "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}
+MAPPING = [{"op": "add_instance", "instance": {"id": "map1", "module": "mapping", "name": "Mapping 1"}},
+           {"op": "add_wire", "from": ["pattern1", "picture"], "to": ["map1", "picture1"]}]
+CTRL, SHIFT = 2, 8
+
+
+@pytest.fixture
+def app(folder):  # noqa: F811
+    with running(folder) as app:
+        app.on_frame_thread(lambda: app.host.load_patch(PATCH))
+        yield app
+
+
+class Page:
+    def __init__(self, browser):
+        self.browser = browser
+        page_probe.settle(browser, len(PATCH["instances"]))
+        # what the page sends the patch, for Space
+        self.js("window.__sent = []; const real = window.fetch; window.fetch = (path, o) => {"
+                " if (path === '/api/control') __sent.push(JSON.parse(o.body).address); return real(path, o); };")
+
+    def js(self, expression):
+        return self.browser.evaluate(expression)
+
+    def until(self, expression, seconds=20):
+        end = time.monotonic() + seconds
+        while not self.js(expression):
+            assert time.monotonic() < end, f"never: {expression}"
+            time.sleep(0.1)
+
+    def shown(self, selector):
+        return self.js(f"(e => !!e && e.getClientRects().length > 0)(document.querySelector('{selector}'))")
+
+    def size(self, selector):
+        return self.js(f"(r => [r.width, r.height])(document.querySelector('{selector}').getBoundingClientRect())")
+
+    def press(self, element, at=(0.5, 0.5)):
+        """A real left click on what the JavaScript `element` gives."""
+        x, y = self.js(f"(r => [r.left + r.width * {at[0]}, r.top + r.height * {at[1]}])(({element}).getBoundingClientRect())")
+        for kind in ("mousePressed", "mouseReleased"):
+            self.browser.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+
+    def click(self, selector, **kw):
+        self.press(f"document.querySelector('{selector}')", **kw)
+
+    def key(self, key, code, vk, modifiers=0, **more):
+        for kind in ("keyDown", "keyUp"):
+            self.browser.call("Input.dispatchKeyEvent", type=kind, key=key, code=code, windowsVirtualKeyCode=vk,
+                              modifiers=modifiers, **more)
+
+    def view_mapping(self):
+        """View > Mapping, as a hand does it: full screen the menu bar is off the window until F10."""
+        if self.full():
+            self.key("F10", "F10", 121)
+        self.until("document.querySelector('#menubar button.top').getBoundingClientRect().top >= 0")
+        self.press("[...document.querySelectorAll('#menubar button.top')].find(b => b.textContent === 'View')")
+        item = ("[...document.querySelectorAll('ul.menu li')]"
+                ".find(li => li.querySelector('.label')?.textContent === 'Mapping')")
+        self.until(f"!!({item})")
+        checked = self.js(f"({item}).getAttribute('aria-checked')")
+        self.press(item)
+        return checked
+
+    def full(self):
+        return self.js("document.body.classList.contains('mapping-full')")
+
+
+def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
+    with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:
+        page = Page(browser)
+        window = page.js("[innerWidth, innerHeight]")
+
+        # with no Mapping: the pane alone, saying how to get one
+        assert page.view_mapping() == "false"
+        page.until("mappingReport().full")
+        assert page.size("#mapping") == window
+        assert not page.shown("#tiles") and not page.shown("footer") and page.shown("#mapping .map-nomapping")
+        assert not page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
+        assert page.view_mapping() == "true"                # the same item goes back
+        page.until("!mappingReport().full")
+        assert page.shown("#tiles") and page.shown("#menubar") and page.js("$('mapping').parentNode.id") == "parked"
+
+        # with one: the stage between its columns, nothing else
+        assert app.edit(MAPPING)["ok"]
+        page.until("mappingReport().mapping === 'map1'")
+        page.until("!!document.querySelector('#mapping').closest('.tile-body')")
+        tile = page.size("#mapping .map-frame")
+        page.view_mapping()
+        page.until("mappingReport().full && document.activeElement.classList.contains('map-stage')")
+        assert page.size("#mapping") == window and not page.shown("#tiles")
+        assert page.js("document.querySelector('header').getBoundingClientRect().bottom <= 0")
+        for part in (".map-top", ".map-where", ".map-left", ".map-stage", ".map-side", ".map-foot"):
+            assert page.shown(f"#mapping {part}"), part
+        page.until(f"document.querySelector('#mapping .map-frame').getBoundingClientRect().width > {tile[0] * 2}")
+
+        # Space takes, also after a tick box of the pane; blackout works and its badge shows
+        page.click("#mapping .map-side input[type=checkbox]")
+        page.until("__sent.length === 0 && mappingReport().full && document.activeElement.classList.contains('map-stage')")
+        page.key(" ", "Space", 32, text=" ")
+        page.until("__sent.includes('/lumensynth/router1/take')")
+        page.key("B", "KeyB", 66, modifiers=CTRL | SHIFT)
+        page.until("!$('blackoutBadge').hidden")
+        assert page.shown("#blackoutBadge")
+        assert page.js("$('blackoutBadge').getBoundingClientRect().bottom <= innerHeight")
+        page.key("B", "KeyB", 66, modifiers=CTRL | SHIFT)
+
+        # Esc: not out of a mask being drawn, then back to the panes
+        page.press("[...document.querySelectorAll('#mapping .map-left button')].find(b => b.textContent === 'Draw mask')")
+        page.click("#mapping .map-frame", at=(0.3, 0.3))
+        page.key("Escape", "Escape", 27)
+        assert page.full()
+        page.key("Escape", "Escape", 27)
+        page.until("!mappingReport().full")
+        assert page.shown("#tiles") and page.js("!!$('mapping').closest('.tile-body')")
+
+
+def test_the_panes_button_and_what_the_right_column_holds(app):
+    assert app.edit(MAPPING)["ok"]
+    with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:
+        page = Page(browser)
+        page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
+        page.click("#mapping .map-fill")
+        page.until("mappingReport().full")
+        # the surface picked: its name and sections; none after a press on the empty stage: the projector's
+        assert page.shown("#mapping input.map-title") and not page.shown("#mapping .map-projector")
+        page.click("#mapping .map-stage", at=(0.01, 0.01))
+        page.until("!mappingReport().picked")
+        assert page.shown("#mapping .map-projector") and not page.shown("#mapping input.map-title")
+        page.click("#mapping .map-sidehead button")             # back to the surface's
+        page.until("mappingReport().picked")
+        assert page.shown("#mapping input.map-title")
+        page.click("#mapping .map-fill")                        # the same button goes back
+        page.until("!mappingReport().full")
+        assert page.shown("#tiles") and page.js("!!$('mapping').closest('.tile-body')")
+
+
+def test_the_tiles_place_it_again_from_behind_a_tab_and_after_a_rebuild(app):
+    assert app.edit(MAPPING)["ok"]
+    with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:
+        page = Page(browser)
+        page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
+        # behind the Canvas pane's tab: full, and back behind it
+        page.js("api('/api/layout', {op: 'activate', pane: 'canvas'})")
+        page.until("$('mapping').parentNode.id === 'parked'")
+        page.view_mapping()
+        page.until("mappingReport().full")
+        assert page.shown("#mapping")
+        page.click("#mapping .map-fill")
+        page.until("!mappingReport().full && $('mapping').parentNode.id === 'parked'")
+        page.js("api('/api/layout', {op: 'activate', pane: 'mapping'})")
+        page.until("!!$('mapping').closest('.tile-body')")
+        # a pane hidden while it fills the window (as another window's menu could): the tiles are rebuilt
+        page.click("#mapping .map-fill")
+        page.until("mappingReport().full")
+        page.js("api('/api/layout', {op: 'hide', pane: 'clock'})")
+        page.until("$('clock').parentNode.id === 'parked'")
+        assert page.full() and page.shown("#mapping .map-stage")
+        page.click("#mapping .map-fill")
+        page.until("!mappingReport().full && !!$('mapping').closest('.tile-body')")
+        assert page.shown("#mapping .map-stage") and not page.shown("#clock")
+
+
+def test_in_a_narrow_tile_the_side_columns_fold_away(app):
+    assert app.edit(MAPPING)["ok"]
+    with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:
+        page = Page(browser)
+        page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
+        assert page.size("#mapping")[0] < 760, "the default layout's tile, narrow enough to fold"
+        assert not page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
+        fold = "[...document.querySelectorAll('#mapping .map-fold')].find(b => b.textContent === '{}')"
+        page.js(f"({fold.format('Surfaces')}).click()")
+        assert page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
+        page.js(f"({fold.format('Settings')}).click()")
+        assert page.shown("#mapping .map-side") and not page.shown("#mapping .map-left")
+        page.js(f"({fold.format('Settings')}).click()")
+        assert not page.shown("#mapping .map-side")

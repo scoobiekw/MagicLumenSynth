@@ -70,7 +70,8 @@ const menubar = (() => {
       const li = document.createElement("li");
       if (it.separator) { li.setAttribute("role", "separator"); ul.append(li); return; }
       li.setAttribute("role", "menuitem");
-      const checked = it.action === "midi_learn" ? midiLearnShown() : it.checked;     // the page's own setting
+      const checked = it.action === "midi_learn" ? midiLearnShown()                   // the page's own settings
+        : it.action === "mapping_full" ? mappingPane.full : it.checked;
       if (checked !== undefined) li.setAttribute("aria-checked", String(!!checked));
       if (it.enabled === false) li.setAttribute("aria-disabled", "true");
       if (it.title) li.title = it.title;
@@ -124,9 +125,12 @@ const menubar = (() => {
     closeAll();
     run(it);
   }
+  // an item that acts on another pane brings the panes back from the Mapping pane filling the window (#964)
+  const ELSEWHERE = /^(graph_|delete_selected$|rename_selected$|pane_to_window$|layout_reset$|show_window$)/;
   async function run(it) {
     if (it.confirm && !confirm(it.confirm)) return;
     if (it.fn) return it.fn();              // a popup's own item (popup())
+    if (ELSEWHERE.test(it.action) || (it.action === "show_pane" && (it.args.show || it.args.pane === "mapping"))) mappingPane.setFull(false);
     const f = ACTIONS[it.action];
     if (f) await f(it.args || {});
   }
@@ -1437,6 +1441,7 @@ const menubar = (() => {
     full_preview_close: () => winApi() && winApi().full_preview_close(),
     projector: a => api("/api/edit", {edits: [{op: "map_screen", id: a.id, screen: a.screen}]}).then(done),
     projector_identify: () => api("/api/mapping", {action: "identify"}).then(done),
+    mapping_full: () => mappingPane.setFull(!mappingPane.full),
     fullscreen: () => {
       if (winApi()) return winApi().fullscreen(WINDOW);
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
