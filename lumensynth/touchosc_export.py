@@ -61,7 +61,6 @@ from . import saved_colours
 from . import short_labels
 from .bus_router import BUSES
 from .bus_router import is_bus_router
-from .controller_layout import MADE
 from .controller_layout import TOUCH
 from .host import BEATS_PER_BAR
 from .host import BPM_ADDRESS
@@ -3887,9 +3886,11 @@ def rocker(fader, frame, colour, step, repeat, lying, visible=True):
 
 
 WHEEL_BAR = 6                           # how thick the bar is that shows a wheel's or a zoom rocker's value beside it
-CAMERA_ROCKERS = {"zoom": 0.02, "focus": 0.01}       # a PTZ camera's positions the generator makes zoom rockers
-                                        # (is_camera_rocker): how much of its range a press moves each, sharp being finer to
-                                        # find than a framing; held, end to end in about 5 s and 10 s
+# A PTZ camera's positions the generator makes zoom rockers (is_camera_rocker): how much of its range a
+# press moves each, sharp being finer to find than a framing. Once, however long it is held (the
+# maintainer's choice, until a hold is tuned): held steps pile up on a slow lens, which then runs on after
+# the finger lifts (measured on the Tongveo: 1.3 s after a 2 s hold, even at its zoom's own pace).
+CAMERA_ROCKERS = {"zoom": 0.02, "focus": 0.005}
 WHEEL_LINES = 24                        # the lines across a wheel in TouchOSC (a fader's grid; the page draws its own, turning)
 WHEEL_SCRIPT = """\
 -- A wheel for MagicLumenSynth (#688): an endless control seen edge-on, dragged along its length
@@ -5938,7 +5939,7 @@ def _drawn(pp, page, item, frame, colour):
         fx = x + (w - fw) // 2                          # button wide, its name in its foot as a fader's
         bar, room = wheel_frames((fx, y, fw, h), False)
         return [_fader_nodes(pp, name, slot, bar, colour, bar=True),
-                *rocker(name, room, colour, CAMERA_ROCKERS[slot.present[0][1].id], MADE["zoom_rocker"]["repeat"], False,
+                *rocker(name, room, colour, CAMERA_ROCKERS[slot.present[0][1].id], 0, False,
                         visible=slot.params[0] is not None),
                 under, *auto_shade(name, slot, (fx, y, fw, h))]
     if kind == "xy":

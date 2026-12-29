@@ -37,7 +37,7 @@ def run_js(body):
     if not node:
         pytest.skip("no Node.js to run the page's script")
     source = (between("  const centredAt = ", "  function fitAll() {")
-              + between("  function addMenu(e) {", "  const key = (id, port, dir)")
+              + between("  const wayBack = ", "  const key = (id, port, dir)")
               + between("  function chooseAdded(id) {", "  function choose(id) {"))
     geometry = ", ".join(f"{k} = {BOX[v]}" for k, v in
                          [("W", "width"), ("HEAD", "head"), ("THUMB_H", "thumb"), ("PORTS", "ports"), ("ROW", "row")])
@@ -70,7 +70,7 @@ ADD = """
   graph = {{modules: [{{id: "pattern", height: {h}}}],
            menu: [{{label: "Patterns", items: [{{label: "Pattern", module: "pattern"}}]}}]}};
   addMenu({{clientX: {sx}, clientY: {sy}, target: {{classList: {{contains: () => false}}}}}});
-  items[0].items[0].fn();
+  items.find(i => i.items).items[0].fn();              // inside a Group, "Back to the patch" comes first
   await null; await null;
   const e = sent[0][0], [x, y] = e.instance.position;
   return {{centre: [(x + W / 2) * cam.k + cam.tx, (y + {h} / 2) * cam.k + cam.ty], edit: e, chosen, added}};

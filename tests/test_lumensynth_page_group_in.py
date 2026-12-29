@@ -102,6 +102,38 @@ def test_in_has_a_named_point_per_source_and_any_number_of_wires_leave_it(app):
         assert until(lambda: page.evaluate(named) == ["Rings", "Wet"]), page.evaluate(named)
 
 
+def right_click(page, at):
+    for kind in ("mousePressed", "mouseReleased"):
+        page.call("Input.dispatchMouseEvent", type=kind, x=at[0], y=at[1], button="right", clickCount=1)
+
+
+MENU = "[...document.querySelectorAll('.menu > li')].map(li => li.textContent.trim()).filter(Boolean)"
+
+
+def test_a_right_click_anywhere_inside_a_group_offers_the_way_back_to_the_patch(app):
+    # the breadcrumb is at the top of the pane, and Esc isn't to be seen; TouchOSC's editor has it here
+    with page_probe.Browser(app.url, gpu=False) as page:
+        page_probe.settle(page, len(PATCH["instances"]))
+        time.sleep(0.5)
+        corner = "(r => [r.right - 12, r.bottom - 12])(document.querySelector('#graph svg').getBoundingClientRect())"
+        boxes = lambda: page.evaluate("[...document.querySelectorAll('#graph .node')].map(n => n.dataset.id)")  # noqa: E731
+        right_click(page, page.evaluate(corner))
+        assert until(lambda: page.evaluate(MENU)) and "Back to the patch" not in page.evaluate(MENU)     # nowhere to go back to
+        for kind in ("keyDown", "keyUp"):                   # close that menu: it stands where the next click goes
+            page.call("Input.dispatchKeyEvent", type=kind, key="Escape", code="Escape", windowsVirtualKeyCode=27)
+        assert until(lambda: not page.evaluate(MENU))
+        for place in (corner, f"{MIDDLE}(document.querySelector('#graph .node[data-id=second]'))",
+                      f"{MIDDLE}(document.querySelector('#graph .node.group-edge .head, #graph .node.group-edge'))"):
+            page.evaluate("graphOpen('fx'); 1")
+            assert until(lambda: "second" in boxes())
+            time.sleep(0.5)                                 # the view has fitted the opened Group
+            right_click(page, page.evaluate(place))
+            assert until(lambda: page.evaluate(MENU)[:1] == ["Back to the patch"]), (place, page.evaluate(MENU))
+            at = page.evaluate(f"{MIDDLE}(document.querySelector('.menu > li'))")
+            page.drag(at, at, steps=1)
+            assert until(lambda: "source" in boxes() and "second" not in boxes()), (place, boxes())
+
+
 def port(page, key):
     """Where the port `key` ("box/port/in") is on the screen."""
     return page.evaluate(f"{MIDDLE}(document.querySelector('#graph .port-hit[data-key=\\\"{key}\\\"]'))")

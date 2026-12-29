@@ -300,8 +300,8 @@ HTTP API (JSON in and out):
                               Preview too, and the Parameters pane's tab shows (a Mapping's:
                               the Mapping pane's; a Matrix's: the Matrix pane's; "show": false,
                               as a click in the Canvas view sends: no tab changes); state's
-                              "selection" ({"instance", "n"}) tells every window, which scrolls its
-                              Parameters pane to it
+                              "selection" ({"instance", "n"}) tells every window, whose Parameters
+                              pane shows that box alone; "instance": null, none selected
   GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
                               messages); the panes a page shows go in Host.watch, so they run
   GET  /api/update            the update check (updater.Updater.status): what it found, whether
@@ -2067,7 +2067,11 @@ class App:
         tab group (#463): every tab stays as it is), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it.
         A Group's box (groups.py): its first output's instance becomes the last Preview, and the
-        Parameters pane scrolls to the Group's Controls."""
+        Parameters pane scrolls to the Group's Controls. None: no box is selected any more (a click on
+        the node graph's background); the last Preview stays."""
+        if instance_id is None:
+            self.selection = {"instance": None, "n": self.selection["n"] + 1}
+            return {"ok": True}
         group = groups.find(host.fields, str(instance_id))
         if group is not None:
             outputs = [p["port"][0] for p in group.get("ports", []) if p["dir"] == groups.OUT]

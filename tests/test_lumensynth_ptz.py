@@ -6,6 +6,7 @@ that ignore their speed, 2-count steps, end stops), and the module through the h
 Expected bytes are Sony's VISCA command list; expected positions come from the profiles' ranges
 (the Tongveo's measured on #274). The camera on the bench is checked by hand, and by
 test_the_real_camera_moves_and_comes_back where LUMENSYNTH_PTZ_CAMERA names it."""
+import collections
 import dataclasses
 import json
 import math
@@ -319,7 +320,7 @@ def test_the_zoom_follows_a_moving_fader_without_stopping_and_lands_on_it():
 
 
 @pytest.mark.parametrize("max_speed", [0.01, 0.25, 1.0])
-@pytest.mark.parametrize("to", [0.0, 0.15, 0.5, 1.0])
+@pytest.mark.parametrize("to", [0.0, 0.25, 0.5, 1.0])
 def test_a_jump_of_the_zoom_is_one_smooth_move_that_does_not_overshoot(to, max_speed):
     lens, trace, _ = follow(lambda t: to, 13.0, max_speed)
     goal = to * 1437
@@ -483,6 +484,40 @@ def test_a_lost_answer_never_puts_the_focus_in_the_zooms_place():
                     seen.add((rb["zoom"], rb["focus"]))
                     time.sleep(0.01)
             assert not cam.lose and seen == {(850, 724)}
+        finally:
+            client.close()
+
+
+class Crosses(FakeCamera):
+    """Answers its next `crossed` zoom inquiries with its focus, as the Tongveo did with two programs asking."""
+    crossed = 0
+
+    def _inquiry(self, m):
+        if m == visca.ZOOM_INQUIRY and self.crossed:
+            self.crossed -= 1
+            m = visca.FOCUS_INQUIRY
+        return super()._inquiry(m)
+
+
+def test_the_focus_answered_for_the_zoom_isnt_taken_for_it():
+    """Taken, it reads as fully in (or far past it), and a step out from there zooms in. A zoom that
+    did jump, to a preset, is taken once it has read so a few times."""
+    with Crosses(zoom=47, focus=0xFABF) as cam:
+        client = visca.Client(("127.0.0.1", cam.port), inquiries=("pan_tilt", "zoom", "focus"))
+        try:
+            assert wait_for(lambda: {"zoom", "focus"} <= set(client.status()["readback"]))
+            seen = set()
+            for _ in range(2):
+                cam.crossed = 2
+                end = time.monotonic() + 0.9
+                while time.monotonic() < end:
+                    seen.add(client.status()["readback"]["zoom"])
+                    time.sleep(0.01)
+            assert not cam.crossed and seen == {47}
+            cam.zoom.pos = 1437.0
+            assert wait_for(lambda: client.status()["readback"]["zoom"] == 1437)
+            cam.focus_axis.pos = -4000.0
+            assert wait_for(lambda: client.status()["readback"]["focus"] & 0xFFFF == -4000 & 0xFFFF)
         finally:
             client.close()
 
@@ -1274,6 +1309,159 @@ def test_a_focus_position_is_driven_to_by_readback_on_a_camera_that_takes_none(r
     assert sent.count(visca.focus_drive(1, 7)) > 2                      # sent again on the way: one may be missed
 
 
+class ReadsLate(FakeCamera):
+    """Its focus reads where it was 0.45 s ago, as the Tongveo's does."""
+    def _inquiry(self, m):
+        if m != visca.FOCUS_INQUIRY:
+            return super()._inquiry(m)
+        was, now = self.__dict__.setdefault("was", collections.deque()), time.monotonic()
+        was.append((now, self.focus_axis.reading))
+        while len(was) > 1 and was[1][0] <= now - 0.45:
+            was.popleft()
+        return b"\x90\x50" + visca.nibbles(was[0][1] & 0xFFFF) + b"\xFF"
+
+
+def test_a_small_step_of_the_focus_is_one_short_run_whatever_readback_says(running):
+    """A tap of the controller's focus + or \u2212: the lens goes that way for a moment and stops, by
+    time, since readback comes too late to stop it by. Back takes it back; quick taps add up."""
+    r = running(ReadsLate())
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.run(1.0)
+
+    def taps(*ways, apart=0.12):
+        start, asked = r.cam.focus_axis.pos, r.value("focus")
+        for way in ways:
+            asked += way * 0.005
+            r.send("focus", asked)
+            t = time.monotonic()
+            r.run(apart)
+        assert r.run(3.0, until=lambda: not r.cam.focus_axis.moving)
+        return (start - r.cam.focus_axis.pos) / 47.0, time.monotonic() - t      # seconds of travel at full speed, far +
+
+    for way in (1, 1, -1, -1, 1):
+        ran, took = taps(way, apart=0.1)
+        assert 0.15 < ran * way < 0.42 and took < 0.6, (way, ran, took)
+        r.run(0.2)
+    ran, _ = taps(1, 1, 1)
+    assert 0.6 < ran < 1.0
+    ran, _ = taps(1, -1, -1)                                            # turned round on the way
+    assert -0.45 < ran < -0.05
+    r.run(2.5)
+    assert r.value("focus") == pytest.approx(_focused(r), abs=0.006) and not commands_of(r.cam, 0x48)
+
+
+def test_a_focus_step_as_the_rocker_is_let_go_runs_no_longer_than_any_other(running):
+    """Both in one frame, the other way (a scene recalled, two fingers): the step's clock had stood
+    still since the last step, so the lens was sent back for all of that time, to its end."""
+    r = running(ReadsLate())
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.run(0.5)
+    r.send("focus_speed", -1.0)
+    r.run(1.5)
+    r.send("focus_speed", 0.0)
+    r.send("focus", r.value("focus") + 0.005)
+    at = r.cam.focus_axis.pos
+    r.run(1.5)
+    assert not r.cam.focus_axis.moving and abs(r.cam.focus_axis.pos - at) < 47 * 0.6
+
+
+def test_a_small_step_of_the_zoom_is_one_short_run_and_quick_ones_join_up(running):
+    """A tap of the controller's zoom + or \u2212, 2%: the lens drives that way for a moment, no jump to
+    a position (one sent during another's move pauses the lens: measured on the Tongveo), and taps
+    a finger's pace apart are one movement. The value then takes where the lens rests."""
+    r = running(FakeCamera(zoom=400))
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.run(0.5)
+
+    def taps(*ways, apart):
+        at, asked, starts, was = r.cam.zoom.pos, r.value("zoom"), 0, False
+        for k, way in enumerate(ways):
+            asked += way * 0.02
+            r.send("zoom", asked)
+            end = time.monotonic() + (apart if k < len(ways) - 1 else 1.0)
+            while time.monotonic() < end:
+                r.run(0.02)
+                r.cam.advance()
+                starts, was = starts + (r.cam.zoom.moving and not was), r.cam.zoom.moving
+        assert not was
+        return (r.cam.zoom.pos - at) / 1437, starts
+
+    for way in (1, -1, -1, 1):
+        moved, starts = taps(way, apart=0)
+        assert 0.012 < moved * way < 0.03 and starts == 1, (way, moved, starts)
+    for way in (1, -1):
+        moved, starts = taps(*[way] * 4, apart=0.18)
+        assert 0.055 < moved * way < 0.1 and starts <= 2, (way, moved, starts)
+    moved, _ = taps(1, -1, -1, apart=0.1)                               # turned round on the way
+    assert -0.035 < moved < -0.005
+    r.run(2.0)
+    assert r.value("zoom") == pytest.approx(r.cam.zoom.pos / 1437, abs=0.005) and not commands_of(r.cam, 0x47)
+
+
+def test_a_zoom_stop_the_camera_misses_is_sent_again(running):
+    """After a step of it, else the lens runs on to its end."""
+    r = running(MissesStops(zoom=400))
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.cam.missed = 3
+    r.send("zoom", r.value("zoom") + 0.02)
+    assert r.run(5.0, until=lambda: r.cam.missed == 0 and not r.cam.zoom.moving)
+    r.run(2.0)
+    assert not r.cam.zoom.moving and r.value("zoom") == pytest.approx(r.cam.zoom.pos / 1437, abs=0.005)
+
+
+class MissesStops(FakeCamera):
+    """Acknowledges its next `missed` focus or zoom stops and drives on, as the Tongveo does now and then."""
+    missed = 0
+
+    def _command(self, m):
+        if m in (visca.focus_drive(0), visca.zoom_stop()) and self.missed:
+            self.missed -= 1
+            return True
+        return super()._command(m)
+
+
+@pytest.mark.parametrize("by", ["position", "speed", "stop"])
+def test_a_focus_stop_the_camera_misses_is_sent_again(running, by):
+    """Else the lens runs on to its end, with nothing left to stop it."""
+    r = running(MissesStops())
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.run(0.3)
+    r.cam.missed = 3                                                     # both of one, and one of the next
+    if by == "position":
+        r.send("focus", _focused(r) + 0.01)
+    else:
+        r.send("focus_speed", 1.0)
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+    if by == "stop":
+        r.send("stop")
+    r.send("focus_speed", 0.0)
+    assert r.run(WAIT, until=lambda: not r.cam.missed)
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+    r.run(2.0)
+    sent = len(commands_of(r.cam, 0x08))
+    r.run(1.0)
+    assert len(commands_of(r.cam, 0x08)) == sent and not r.cam.focus_axis.moving      # at rest: nothing more to say
+
+
+def test_a_stopped_focus_leaves_autofocus_alone(running):
+    r = running()
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.send("focus_speed", 1.0)
+    assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
+    r.send("focus_speed", 0.0)
+    assert r.run(WAIT, until=lambda: not r.cam.focus_axis.moving)
+    r.send("focus_mode", "auto")
+    r.run(0.2)
+    sent = len(commands_of(r.cam, 0x08))
+    r.cam.focus_axis.drive(-47.0)                                       # the camera focuses for itself
+    r.run(2.0)
+    assert len(commands_of(r.cam, 0x08)) == sent
+
+
 def test_a_focus_the_lens_cant_reach_is_given_up_and_the_parameter_says_where_it_is(running):
     """A drive that gets no nearer stops, not to run on."""
     r = running(FakeCamera(focus_range=(-2200, -1973), focus=-2150 & 0xFFFF))
@@ -1283,6 +1471,7 @@ def test_a_focus_the_lens_cant_reach_is_given_up_and_the_parameter_says_where_it
     assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(1, 7)])
     assert r.run(WAIT, until=lambda: commands_of(r.cam, 0x08)[-1:] == [visca.focus_drive(0)])
     assert r.run(WAIT, until=lambda: abs(r.value("focus") - _focused(r)) < 0.003)
+    r.run(0.4)                                                          # its stop goes twice
     before = len(commands_of(r.cam, 0x08))
     r.run(0.5)
     assert len(commands_of(r.cam, 0x08)) == before                      # and it stays there

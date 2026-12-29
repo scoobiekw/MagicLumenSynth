@@ -629,7 +629,7 @@ def test_a_ptz_cameras_panel_on_the_nest_page_is_widgets_shown_for_the_input_tha
         assert home is group and corner == (0, 436) and at[w["id"]] == [x, 436 + y, width, height]
         assert w["colour"] == {"role": "tab"} and "tabs" not in w             # every tab's, in the picked tab's colour
     zoom = next(w for w in panel if w.get("bind") == {"address": "/lumensynth/ndi_ptz_head/zoom"})
-    assert zoom["id"] == "nest:sources/fader/ndi_ptz_head/zoom" and zoom["settings"] == {"step": 0.02, "repeat": 0.1, "inputs": [3]}
+    assert zoom["id"] == "nest:sources/fader/ndi_ptz_head/zoom" and zoom["settings"] == {"step": 0.02, "repeat": 0.0, "inputs": [3]}
     assert at[zoom["id"]] == [402, 489, 51, 252]
     # as on its Setup page: each control there too, playing the same in the same way
     setup = {(w["kind"], json.dumps(w["bind"], sort_keys=True)): w for w, _, p in by_id(doc).values()

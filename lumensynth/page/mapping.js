@@ -47,6 +47,43 @@ function mappingPick(mode, sel, ks, whole = false) {
   if (mode === "add") { ks.forEach(k => now.add(k)); return [now, "points"]; }
   return [ks.every(k => now.has(k)) ? now : new Set(ks), "points"];
 }
+// The stage's view (scoobiekw/MagicLumenSynth#955): where the frame (the output, the input picture
+// or the camera's) is drawn, moved over as the node graph's boxes are. A view is {s, x, y}: the
+// frame's top-left corner at (x, y) stage px, s stage px to each of its own. A box is
+// [x0, y0, x1, y1] in frame fractions. "Today's view" is the frame as large as the stage allows.
+const MAP_VIEW = {pad: 16, zoom: [0.25, 8], floor: 0.02, bar: 10, thumb: 24, margin: 40};
+// today's scale: a w x h frame just fitting an sw x sh stage, `pad` round it
+function mapScale(w, h, sw, sh) {
+  return Math.min(Math.max(sw - 2 * MAP_VIEW.pad, 10) / w, Math.max(sh - 2 * MAP_VIEW.pad, 10) / h);
+}
+// Fit: `box` (the frame and every handle) whole in the stage, centred, never closer than today's view
+function mapFit(w, h, sw, sh, [x0, y0, x1, y1]) {
+  const s = Math.min(mapScale(w, h, sw, sh), mapScale(w * (x1 - x0), h * (y1 - y0), sw, sh));
+  return {s, x: sw / 2 - (x0 + x1) / 2 * w * s, y: sh / 2 - (y0 + y1) / 2 * h * s};
+}
+// view v zoomed by `factor` about stage point (px, py): what is under it stays there. From a quarter
+// of today's scale (`base`), or as far out as Fit needs (`fitted`), to 8 times it; a view already past
+// either (the stage was resized) stays there till it is zoomed back
+function mapZoom(v, [px, py], factor, base, fitted) {
+  const lo = Math.max(MAP_VIEW.floor * base, Math.min(MAP_VIEW.zoom[0] * base, fitted)), hi = MAP_VIEW.zoom[1] * base;
+  const s = Math.min(Math.max(hi, lo, v.s), Math.max(Math.min(lo, v.s), v.s * factor));
+  return {s, x: px - (px - v.x) * s / v.s, y: py - (py - v.y) * s / v.s};
+}
+// one scrollbar along an axis of the stage (v long), the frame and handles spanning lo..hi: null
+// when all show, or there is no room for a bar (graph.js's reach, #635)
+function mapReach(lo, hi, v) {
+  const track = v - MAP_VIEW.bar;
+  if ((lo >= 0 && hi <= v) || track < MAP_VIEW.thumb) return null;
+  const a = Math.min(0, lo - MAP_VIEW.margin), b = Math.max(v, hi + MAP_VIEW.margin), span = b - a;
+  if (span <= v + 0.5) return null;
+  const thumb = Math.min(track, Math.max(MAP_VIEW.thumb, track * v / span));
+  return {a, b, span, track, thumb, at: (track - thumb) * -a / (span - v)};
+}
+// whether any of the fw x fh frame at (x, y), or a handle (frame fractions), shows in an sw x sh stage
+function mapSees({x, y}, fw, fh, sw, sh, points) {
+  return (x < sw && x + fw > 0 && y < sh && y + fh > 0)
+    || points.some(([u, v]) => x + u * fw > 0 && x + u * fw < sw && y + v * fh > 0 && y + v * fh < sh);
+}
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -70,6 +107,9 @@ const mappingPane = (() => {
   let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   let fw = 1, fh = 1;                       // the frame on screen, px
+  // this window's views, one for each picture shown (pictureKey): {box} follows the stage, fitting
+  // it (Fit), until a pan or zoom makes it {s, x, y}; placed: the one on screen; panning: a pan drag
+  let views = {}, placed = null, panning = null, zooming = null, bars = null, fitBtn;
   let override = {};                        // mesh points mid-drag: {mkey: [x, y] on the output}
   let lastMesh = null;                      // the mesh point (or corner) R / C go from
   let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
@@ -188,9 +228,10 @@ const mappingPane = (() => {
                 from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
                                + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
+    fitBtn = button("Fit", "Show the whole picture and every handle (F)", fitView);
     head.append(swatchEl, nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
-                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
+                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])), fitBtn);
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
                test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
     keyBtns = {on: button("Keystone", "Show the keystone frame on the Output view: drag its corners and every surface and mask follows, "
@@ -212,12 +253,24 @@ const mappingPane = (() => {
     clip.append(img, none);
     svg = svgEl("svg", {});
     frame.append(clip, svg);
-    stage.append(frame);
+    bars = {h: makeBar("x"), v: makeBar("y"), x: null, y: null};
+    stage.append(frame, bars.h, bars.v);
     stage.onkeydown = onKey;
-    svg.addEventListener("pointerdown", onDown);
-    svg.addEventListener("pointermove", onMove);
-    svg.addEventListener("pointerup", onUp);
-    svg.addEventListener("pointercancel", onUp);
+    stage.addEventListener("pointerdown", onDown);
+    stage.addEventListener("pointermove", onMove);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) stage.addEventListener(type, onUp);
+    // the press's own default (a text selection, the middle button's autoscroll) is stopped here, not
+    // at pointerdown: that would keep mousedown from the menu bar, and letting go of Alt would open it
+    stage.addEventListener("mousedown", e => e.preventDefault());
+    stage.addEventListener("contextmenu", e => {            // a right drag pans (#455); a Mac's Ctrl+click
+      if (mouseNav.pan === "middle_right" || (e.button === 0 && e.ctrlKey)) e.preventDefault();
+    });
+    stage.addEventListener("wheel", onWheel, {passive: false});
+    new ResizeObserver(() => {             // moved to another tile or window, or resized
+      if (!stage.clientWidth || !stage.clientHeight) return;      // hidden: the view is left alone
+      if (placed) placed.seen = true;      // nothing left in view: Fit
+      afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });
+    }).observe(stage);
     const side = el("div", {className: "map-side"});
     list = el("ul", {className: "map-list"});
     const listButtons = el("div", {className: "row"});
@@ -624,7 +677,7 @@ const mappingPane = (() => {
     const [w, h] = size();
     sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
       + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
-    fit(w, h);
+    placeFrame(w, h);
     none.textContent = scanInfo ? "" : "No scan of this Mapping yet: pick the camera that sees it, then Scan";
     img.hidden = !scanInfo;
     if (scanInfo) {
@@ -640,7 +693,7 @@ const mappingPane = (() => {
     const [w, h] = has ? covInfo.camera_size : [16, 9];
     sizeEl.textContent = has ? `Camera ${w} × ${h}: lit ${Math.round(covInfo.lit * 1000) / 10} %, overlap ${Math.round(covInfo.overlap * 1000) / 10} %`
       + (covInfo.missing.length ? `; no scan yet of ${covInfo.missing.length}` : "") : "No scans of these projectors yet";
-    fit(w, h);
+    placeFrame(w, h);
     none.textContent = has ? "" : "No scans of the ticked projectors yet: Scan all";
     img.hidden = !has;
     svg.replaceChildren();
@@ -661,6 +714,7 @@ const mappingPane = (() => {
   function setQuad(q) { if (covOn) covQuad = q; else camQuad = q; }
   function drawCamOverlay() {
     svg.replaceChildren();
+    showBars();
     if (!quadNow() || (!covOn && !surface(current))) return;
     const pts = quadNow().map(([x, y]) => [x * fw, y * fh]);
     const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf current"});
@@ -682,7 +736,7 @@ const mappingPane = (() => {
     if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: q.map(p => p.slice())};
     else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: q.map(p => p.slice())};
     else return;
-    svg.setPointerCapture(e.pointerId);
+    stage.setPointerCapture(e.pointerId);
   }
   function camMove(e) {
     if (!camDrag) return;
@@ -699,6 +753,7 @@ const mappingPane = (() => {
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
+    views = {}; placed = null; panning = null;           // a Mapping opened is fitted
   }
   function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too), unless
     setMapping(mappingList.follow(s));      // mid-drag: then this one stays, and stays picked (the pick is dropped)
@@ -917,17 +972,179 @@ const mappingPane = (() => {
     drawPoint();
     drawMaskList();
     drawMaskFields();
-    fit(w, h);
+    placeFrame(w, h);
     drawPicture();
     drawOverlay();
   }
-  function fit(w, h) {                      // the frame: the view's aspect, as large as the stage allows
-    const pad = 16, sw = Math.max(stage.clientWidth - 2 * pad, 10), sh = Math.max(stage.clientHeight - 2 * pad, 10);
-    const k = Math.min(sw / w, sh / h);
-    fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
-    Object.assign(frame.style, {width: fw + "px", height: fh + "px"});
+  // ---- the stage's view (#955)
+  const pictureKey = () => (view === "from" ? `from ${surface(current) ? surface(current).input : ""}` : view);
+  function handlePoints() {                 // what Fit, the scrollbars and "nothing in view" count besides the frame
+    if (view === "camera") return [];       // its corners stay on the picture
+    if (view === "from") return visible().flatMap(s => s.from);
+    const out = [];
+    for (const s of surfaces()) {
+      out.push(...s.to);
+      const grid = meshOut(s);
+      if (grid) for (const row of grid) out.push(...row);
+    }
+    for (const m of masks()) {
+      out.push(...m.points);
+      for (const h of m.handles || []) if (h) out.push(...h);
+    }
+    if (keyOn && kframe) out.push(...kframe);
+    if (drawing) out.push(...drawing.points);
+    return out;
+  }
+  function contentBox(points = handlePoints()) {    // the frame and those, in frame fractions
+    const box = [0, 0, 1, 1];
+    for (const p of points) {
+      for (let i = 0; i < 2; i++) {         // (a mesh through a nearly folded pin can throw a point anywhere)
+        const v = Math.min(Math.max(p[i] || 0, -10), 11);
+        box[i] = Math.min(box[i], v); box[i + 2] = Math.max(box[i + 2], v);
+      }
+    }
+    return box;
+  }
+  // The frame, placed as this picture's view has it. A view follows the stage (Fit) until panned or
+  // zoomed, then stays; while a drag moves something it holds still, whatever the stage does
+  function placeFrame(w, h) {
+    const sw = stage.clientWidth, sh = stage.clientHeight, key = pictureKey(), same = !!placed && placed.key === key;
+    const held = same && !!(drag || camDrag), points = handlePoints();
+    let v = placed;
+    if (!held) {
+      const kept = views[key] || (views[key] = {box: contentBox(points)});
+      v = kept.box ? mapFit(w, h, sw, sh, kept.box) : kept;
+    }
+    let seen = !same || placed.seen;
+    if (!held && sw && sh) {                // an undo, another patch or a resize left nothing in view: Fit
+      const sees = mapSees(v, w * v.s, h * v.s, sw, sh, points);
+      if (!sees && seen) { const box = contentBox(points); views[key] = {box}; v = mapFit(w, h, sw, sh, box); }
+      else seen = sees;
+    }
+    placed = {key, s: v.s, x: v.x, y: v.y, w, h, sw, sh, seen};
+    fw = Math.max(1, Math.round(w * v.s)); fh = Math.max(1, Math.round(h * v.s));
+    Object.assign(frame.style, {left: v.x + "px", top: v.y + "px", width: fw + "px", height: fh + "px"});
     svg.setAttribute("width", fw); svg.setAttribute("height", fh);
     svg.setAttribute("viewBox", `0 0 ${fw} ${fh}`);
+    const pans = mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag";
+    const tip = `Show the whole picture and every handle (F); middle-drag or ${pans} pans, the wheel `
+      + `${mouseNav.wheel === "pan" ? "pans" : "zooms"}, ${MAC ? "Cmd" : "Ctrl"} + and - zoom`;
+    if (fitBtn.title !== tip) fitBtn.title = tip;
+    showBars(points);
+  }
+  function moveView(v) {                    // a pan, zoom or scroll: the view stays where it is put
+    views[placed.key] = {s: v.s, x: v.x, y: v.y};
+    placed.seen = false;                    // moved away on purpose: no Fit for that
+    draw();
+  }
+  function fitView() {                      // F, Ctrl+0, the Fit button: the picture and every handle
+    if (!mid || !placed || drag || camDrag || panning) return;
+    views[pictureKey()] = {box: contentBox()};
+    draw();
+  }
+  function zoomAt(clientX, clientY, factor) {     // about that point of the window
+    if (!placed || !stage.clientWidth || drag || camDrag || panning) return;
+    const r = stage.getBoundingClientRect(), {w, h, sw, sh} = placed;
+    moveView(mapZoom(placed, [unzoom(clientX - r.left), unzoom(clientY - r.top)], factor,
+                     mapScale(w, h, sw, sh), mapFit(w, h, sw, sh, contentBox()).s));
+  }
+  function zoomBy(factor) {                 // Ctrl/Cmd + and -: about the stage's middle
+    const r = stage.getBoundingClientRect();
+    zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+  }
+  function panBy(dx, dy) { moveView({s: placed.s, x: placed.x + dx, y: placed.y + dy}); }
+  function onWheel(e) {                     // zooms about the pointer, or pans, as Mouse navigation says (#455)
+    e.preventDefault();
+    if (!placed || drag || camDrag || panning) return;    // the view holds still under a drag
+    if (wheelDoes(e, mouseNav) === "pan") {
+      const [dx, dy] = wheelPan(e);
+      return panBy(unzoom(dx), unzoom(dy));
+    }
+    const factor = Math.exp(-e.deltaY * 0.0015);
+    if (zooming) { zooming.factor *= factor; zooming.e = e; return; }   // a trackpad's many: one a frame
+    zooming = {e, factor};
+    requestAnimationFrame(() => {
+      const z = zooming;
+      zooming = null;
+      zoomAt(z.e.clientX, z.e.clientY, z.factor);
+    });
+  }
+  function startPan(e, background) {
+    panning = {x: e.clientX, y: e.clientY, from: {s: placed.s, x: placed.x, y: placed.y}, moved: false,
+               clears: background && e.button === 0 && !drawing};       // a click there selects none
+    stage.setPointerCapture(e.pointerId);
+  }
+  // Tab, R and C pan to the first of the points they picked that is out of view, at the same zoom
+  function reveal(keys) {
+    if (!placed || drag || camDrag) return;
+    const inside = (v, length) => v >= MAP_VIEW.bar && v <= length - MAP_VIEW.bar;
+    const p = keys.map(placeOf).find(p => p && !(inside(placed.x + p[0] * fw, placed.sw) && inside(placed.y + p[1] * fh, placed.sh)));
+    if (p) moveView({s: placed.s, x: placed.sw / 2 - p[0] * fw, y: placed.sh / 2 - p[1] * fh});
+  }
+  // the scrollbars, as the node graph's (#635): there while the frame or a handle is out of view
+  function showBars(points = handlePoints()) {
+    if (!placed) return;
+    const HANDLE = 8;                       // half a handle, px: one at the very edge still counts
+    const span = (i, at, length) => {
+      let lo = at, hi = at + length;
+      for (const p of points) {
+        const v = at + p[i] * length;
+        if (p[i] < 0 || p[i] > 1) { lo = Math.min(lo, v - HANDLE); hi = Math.max(hi, v + HANDLE); }
+      }
+      return [lo, hi];
+    };
+    const x = mapReach(...span(0, placed.x, fw), placed.sw), y = mapReach(...span(1, placed.y, fh), placed.sh);
+    bars.x = x; bars.y = y;
+    for (const [bar, r, at, len] of [[bars.h, x, "left", "width"], [bars.v, y, "top", "height"]]) {
+      if (bar.hidden !== !r) bar.hidden = !r;
+      if (r) Object.assign(bar.firstChild.style, {[at]: r.at + 2 + "px", [len]: r.thumb - 4 + "px",
+                                                  [at === "left" ? "right" : "bottom"]: "auto"});
+    }
+  }
+  // a scrollbar (axis "x" or "y"): its thumb dragged moves the view; a press on its track pages that
+  // way; the wheel over it scrolls it
+  function makeBar(axis) {
+    const across = axis === "x";
+    const bar = el("div", {className: `map-scroll ${across ? "h" : "v"}`, hidden: true,
+                           title: "Scroll to the rest (the wheel zooms over the picture and scrolls here)"});
+    const thumb = el("div", {className: "thumb"});
+    bar.append(thumb);
+    const along = e => (across ? e.clientX : e.clientY);
+    const length = () => (across ? placed.sw : placed.sh), now = () => (across ? placed.x : placed.y);
+    const moveTo = (v, [lo, hi]) => {
+      const to = Math.min(hi, Math.max(lo, v));
+      moveView({s: placed.s, x: across ? to : placed.x, y: across ? placed.y : to});
+    };
+    // how far the view may go: the content's far edge to its near one, margin past each, or where it is
+    const limits = r => [now() - (r.b - length()), now() - r.a];
+    let thumbDrag = null;
+    bar.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation();
+      stage.focus({preventScroll: true});
+      const r = bars && bars[axis];
+      if (e.button !== 0 || !r || drag || camDrag || panning) return;
+      if (e.target !== thumb) {             // the track: a view's length that way
+        const t = thumb.getBoundingClientRect(), before = along(e) < (across ? t.left : t.top);
+        return moveTo(now() + (before ? 1 : -1) * length() * 0.9, limits(r));
+      }
+      thumbDrag = {from: along(e), at: now(), limits: limits(r),
+                   per: (r.span - length()) / Math.max(1, r.track - r.thumb)};        // view px a thumb px
+      bar.setPointerCapture(e.pointerId);
+      thumb.classList.add("held");
+    });
+    bar.addEventListener("pointermove", e => {
+      if (thumbDrag) moveTo(thumbDrag.at - unzoom(along(e) - thumbDrag.from) * thumbDrag.per, thumbDrag.limits);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      bar.addEventListener(type, () => { thumbDrag = null; thumb.classList.remove("held"); });
+    }
+    bar.addEventListener("wheel", e => {
+      if (e.ctrlKey) return;                // a trackpad's pinch: the stage's zoom
+      e.preventDefault(); e.stopPropagation();
+      const r = bars[axis];
+      if (r && !drag && !camDrag && !panning) moveTo(now() - (e.deltaY || e.deltaX), limits(r));
+    }, {passive: false});
+    return bar;
   }
   function drawPicture() {
     const canvas = state.canvas;
@@ -959,6 +1176,7 @@ const mappingPane = (() => {
   }
   function drawOverlay() {
     svg.replaceChildren();
+    showBars();                             // a drag past the edge brings them as it goes
     const order = visible().filter(x => x.id !== current).concat(visible().filter(x => x.id === current));
     for (const x of order) {
       const pts = x[view].map(([px, py]) => [px * fw, py * fh]), cur = x.id === current;
@@ -1283,12 +1501,24 @@ const mappingPane = (() => {
     const r = frame.getBoundingClientRect();
     return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
   }
+  function placeOf(k) {                     // a point's place in this view, frame fractions, or null
+    const [id, n] = parse(k), s = surface(id);
+    if (Array.isArray(n)) return (s && view === "to" && s.mesh && (meshOut(s)[n[0]] || [])[n[1]]) || null;
+    const p = pointsOf(id);
+    return (p && p[n - 1]) || null;
+  }
   function onDown(e) {
-    if (e.button !== 0 || !mid) return;
-    e.preventDefault();
-    stage.focus();
+    const t = e.target;
+    if (!mid || drag || camDrag || panning || !placed) return;
+    const on = t.dataset || {};
+    const background = !["key", "sid", "mid", "kcorner", "handle", "camcorner", "camquad"].some(k => on[k]);
+    let how = graphDrag(e, background, mouseNav);          // pan or box select, as in the node graph (#955)
+    if (drawing && how === "pan" && e.button === 0 && !e.altKey) how = null;    // drawing: a click adds a point
+    if (how !== "pan" && e.button !== 0) return;
+    stage.focus({preventScroll: true});
+    if (how === "pan") { startPan(e, background); return; }
     if (view === "camera") { camDown(e); return; }
-    const [x, y] = at(e), t = e.target;
+    const [x, y] = at(e);
     if (drawing) {                          // drawing a mask: a click adds a point, the first closes it
       const first = drawing.points[0];
       if (drawing.points.length >= 3 && Math.hypot((x - first[0]) * fw, (y - first[1]) * fh) < 9) finishDrawing();
@@ -1299,7 +1529,7 @@ const mappingPane = (() => {
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
       drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
-      svg.setPointerCapture(e.pointerId);
+      stage.setPointerCapture(e.pointerId);
       drawOverlay();
       return;
     }
@@ -1308,7 +1538,7 @@ const mappingPane = (() => {
       const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
       if (!h) return;
       drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y, moved: false};
-      svg.setPointerCapture(e.pointerId);
+      stage.setPointerCapture(e.pointerId);
       return;
     }
     // Shift-click adds a point or surface, or takes it out: the modifiers Mouse navigation's
@@ -1326,16 +1556,22 @@ const mappingPane = (() => {
     } else [sel] = pick;
     const from = {};
     for (const k of sel) {
-      const [id, n] = parse(k), s = surface(id);
-      if (Array.isArray(n)) { if (s && view === "to" && s.mesh) from[k] = meshOut(s)[n[0]][n[1]].slice(); continue; }
-      const p = pointsOf(id);
-      if (p && p[n - 1]) from[k] = p[n - 1].slice();
+      const p = placeOf(k);
+      if (p) from[k] = p.slice();
     }
     drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
-    svg.setPointerCapture(e.pointerId);
+    stage.setPointerCapture(e.pointerId);
     draw();
   }
   function onMove(e) {
+    if (panning) {
+      const dx = e.clientX - panning.x, dy = e.clientY - panning.y, {s, x, y} = panning.from;
+      if (!panning.moved && Math.hypot(dx, dy) < 3) return;
+      panning.moved = true;
+      stage.classList.add("panning");
+      moveView({s, x: x + unzoom(dx), y: y + unzoom(dy)});
+      return;
+    }
     if (view === "camera") { camMove(e); return; }
     if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
     if (!drag) return;
@@ -1407,7 +1643,14 @@ const mappingPane = (() => {
     if (!best) return points;
     return points.map(([n, x, y]) => (n === best.n ? [n, best.tx, best.ty] : [n, x + best.dx, y + best.dy]));
   }
-  function onUp() {
+  function onUp(e) {
+    if (panning) {
+      const clears = panning.clears && !panning.moved && e.type === "pointerup";
+      panning = null;
+      stage.classList.remove("panning");
+      if (clears) { sel = new Set(); kSel = null; draw(); }
+      return;
+    }
     if (view === "camera") { camUp(); return; }
     if (!drag) return;
     drag = null;
@@ -1441,6 +1684,7 @@ const mappingPane = (() => {
     const id = parse(next)[0];
     if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
     draw();
+    reveal([next]);
   }
   function selectLine(row) {               // R / C: the row or column of the mesh point (or corner) last picked
     const [sid, n] = lastMesh ? parse(lastMesh) : [current, null], s = surface(sid), m = s && s.mesh;
@@ -1454,6 +1698,7 @@ const mappingPane = (() => {
     sel = new Set(ks);
     current = sid;
     draw();
+    reveal(ks);
   }
   function onKey(e) {                     // the Fixed keys while drawing a mask; the rest are keyBindings'
     if (!drawing) return;
@@ -1496,6 +1741,12 @@ const mappingPane = (() => {
   keyBindings.on("map_remove", () => { if (drawing) return false; if (mid && view !== "camera") removeCurrent(); });
   keyBindings.on("map_edit", mapKey(() => flip("edit")));
   keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
+  // the view's (#955): in every view, and while drawing a mask. Taken during a drag too, where they
+  // do nothing, so that Ctrl+- never zooms the page and moves the stage under the pointer
+  const viewAction = fn => () => { if (!mid) return false; fn(); };
+  keyBindings.on("map_fit", viewAction(fitView));
+  keyBindings.on("map_zoom_in", viewAction(() => zoomBy(1.25)));
+  keyBindings.on("map_zoom_out", viewAction(() => zoomBy(1 / 1.25)));
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
