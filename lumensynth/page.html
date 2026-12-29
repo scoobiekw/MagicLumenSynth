@@ -472,6 +472,12 @@
   #canvas .hint, #canvas .dim { color: var(--dim); font-size: 11px; }
   #canvas .canvas-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
   #canvas .canvas-head { display: flex; gap: 6px; align-items: center; }
+  .viewport { display: flex; gap: 6px; align-items: center; min-width: 0; }
+  .viewport[hidden] { display: none; }
+  .viewport label { display: flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; }
+  .viewport input[type=number] { width: 5.2em; min-width: 0; }
+  #canvas .viewport .why { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mapping .viewport { flex-wrap: wrap; } #mapping .viewport .why { flex-basis: 100%; }
   #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013;
                           overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#958) */
   #canvas .canvas-stage.panning, #canvas .canvas-stage.panning * { cursor: grabbing; }
