@@ -344,7 +344,7 @@ const mappingPane = (() => {
     bothBtn = button("Both", "The input above and the output below, each with its own zoom: work on either", () => setBoth(true));
     fitBtn = button("Fit", "Show the whole picture and every handle (F)", fitView);
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
-               test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
+               test_card: button("Test card", "Show the test card on every surface in place of its picture: it follows the corners as you drag them (T)", () => flip("test_card"))};
     keyBtns = {on: button("Keystone", "Show the keystone frame on the Output view: drag its corners and every surface and mask follows, "
                           + "a perspective correction of the whole output (a knocked or keystoned projector). Arrows nudge the picked corner", () => {
                  keyOn = !keyOn; kSel = null; draw(); }),
