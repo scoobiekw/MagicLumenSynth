@@ -246,6 +246,15 @@ part may go past the edge of the view, and scrollbars show there is more. **Fit*
 and every part back. Zoomed in, the picture gets soft, as it is a small copy of the one playing; the outlines stay
 sharp.
 
+To see how the whole blend is shaping up, project a **Test grid** (**Sources** in the add menu). It draws a grid and
+circles over the whole canvas, so blended projectors should show one continuous picture, which the Mapping's own
+**Test card** can't show you.
+
+1. Add a **Test grid**, wire it into every Mapping, and turn each Mapping's **Test card** off.
+2. Drag each Mapping's corners until the lines meet where projectors overlap.
+3. Fade **lines** to 0, leaving the flat ground (the **color** parameter), and judge the blend. A darker band in the
+   overlap: raise the **blend gamma** on those Mappings; a lighter one: lower it.
+
 These patches are ready to start from: [two projectors](../patches/mapping_two_projector_blend.md),
 [three projectors](../patches/mapping_three_projector_blend.md) and
 [three through a quad splitter](../patches/mapping_quad_splitter_three_projectors.md).

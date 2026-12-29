@@ -1,0 +1,244 @@
+"""The Test grid source module: a flat ground color over the whole canvas with a grid of true squares,
+full-height circles and an outer border, for setting up projectors and judging a blend. It is
+wired into Mappings like any picture (the Mapping's own Test card is something else).
+
+The design these expect (GLOSSARY "Test grid"): squares a sixteenth of the canvas's height (or a
+thirty-second), with a grid line through the center both ways; lines `line_width` px wide on a
+1080-line canvas, the two center lines twice that and the border four times; circles a canvas
+height across, one in the middle and more side by side out to both edges, cut off where the canvas
+ends. Black ground and white lines make the picture the lines' coverage, so most tests read that."""
+import json
+import math
+import os
+import sys
+
+import numpy as np
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+
+from gl_context import standalone_context  # noqa: E402
+
+pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
+from test_lumensynth_mapping import Senders  # noqa: E402
+
+BLEND = os.path.join(ROOT, "patches", "mapping_two_projector_blend.json")
+# sRGB 0x80 = 128/255, decoded to linear light: ((0.50196 + 0.055) / 1.055) ** 2.4
+GRAY_LINEAR = 0.2158605
+
+
+@pytest.fixture(scope="module")
+def ctx():
+    ctx = standalone_context(330)
+    yield ctx
+    ctx.release()
+
+
+def drawn(ctx, size=(1920, 1080), **params):
+    """A Test grid alone on a `size` canvas: (height, width, 4), linear, top row first."""
+    patch = {"format": 4, "instances": [{"id": "grid", "module": "test_grid", "params": params}], "wires": []}
+    with Host(size, ctx=ctx, senders=Senders()) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        return host.read_output("grid")
+
+
+def coverage(ctx, size=(1920, 1080), **params):
+    """How much of each pixel the lines and circles cover, 0..1: white lines on black."""
+    return drawn(ctx, size, color="#000000", line_color="#ffffff", **params)[..., 0]
+
+
+def runs(profile):
+    """(center, width) of each run of covered px along a line of coverage: the center in px from
+    the start, the width the coverage summed."""
+    on = np.flatnonzero(profile > 1e-3)
+    groups = np.split(on, np.flatnonzero(np.diff(on) > 1) + 1)
+    return [(float(np.average(g + 0.5, weights=profile[g])), float(profile[g].sum())) for g in groups]
+
+
+def sample(cov, x, y):
+    """`cov` at points (x, y), px from the top left, between pixel centers."""
+    x0, y0 = np.floor(x - 0.5).astype(int), np.floor(y - 0.5).astype(int)
+    fx, fy = x - 0.5 - x0, y - 0.5 - y0
+    top = cov[y0, x0] * (1 - fx) + cov[y0, x0 + 1] * fx
+    bottom = cov[y0 + 1, x0] * (1 - fx) + cov[y0 + 1, x0 + 1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def radius_along(cov, center, angle, near, far):
+    """How far from `center` the ring lies along `angle` degrees, looking from `near` to `far` px."""
+    r = np.arange(near, far, 0.1)
+    a = np.radians(angle)
+    at = sample(cov, center[0] + r * np.cos(a), center[1] + r * np.sin(a))
+    assert at.max() > 0.5, f"no ring at {angle}° between {near} and {far} px of {center}"
+    first = np.flatnonzero(at > 0.05)
+    first = first[:np.argmax(np.diff(first, append=first[-1] + 2) > 1) + 1]     # the first run only
+    return float(np.average(r[first], weights=at[first]))
+
+
+def line_px(height):
+    """A line's width, px, at the default `line_width` on a canvas `height` high."""
+    return max(2.0 * height / 1080.0, 1.0)
+
+
+def width_at(profile, at):
+    """The width of the run of `profile` centered at `at` px."""
+    found = [width for c, width in runs(profile) if abs(c - at) < 0.1]
+    assert len(found) == 1, (at, runs(profile))
+    return found[0]
+
+
+def not_grid(profile, center, cell):
+    """The centers of the runs of `profile` (a row) that are no grid line, the border's two aside."""
+    return [c for c, _ in runs(profile)[1:-1] if min((c - center) % cell, (center - c) % cell) > 3]
+
+
+# ------------------------------------------------------------------ the grid
+@pytest.mark.parametrize("size", [(1920, 1080), (3240, 540)], ids=["16:9", "6:1"])
+@pytest.mark.parametrize("square_size, count", [("1/16", 16), ("1/32", 32)])
+def test_the_grid_is_of_true_squares_a_sixteenth_or_a_thirty_second_of_the_height(ctx, size, square_size, count):
+    w, h = size
+    cov = coverage(ctx, size, square_size=square_size)
+    cell = h / count
+    # down a column half a square from the center: the grid's lines, and the border at both ends
+    down = [c for c, _ in runs(cov[:, int(w / 2 + cell / 2)])]
+    np.testing.assert_allclose(down[1:-1], [k * cell for k in range(1, count)], atol=0.01)
+    # across a row near the top: the same spacing, out from a line through the center to both edges
+    row = cov[int(2.5 * cell)]
+    others = not_grid(row, w / 2, cell)                     # where the circles cross it
+    across = [c for c, _ in runs(row)[1:-1] if c not in others]
+    np.testing.assert_allclose(np.diff(across), cell, atol=0.01)
+    assert np.abs(np.array(across) - w / 2).min() < 0.01
+    assert across[0] <= cell + 0.01 and across[-1] >= w - cell - 0.01
+
+
+def test_squares_are_a_sixteenth_of_the_height_unless_asked(ctx):
+    np.testing.assert_array_equal(coverage(ctx), coverage(ctx, square_size="1/16"))
+
+
+@pytest.mark.parametrize("height", [540, 1080, 2160])
+def test_line_widths_grow_with_the_canvas_height_and_the_center_lines_are_twice_as_wide(ctx, height):
+    column = coverage(ctx, (height, height))[:, int(height / 2 + height / 32)]
+    assert width_at(column, height / 2) == pytest.approx(2 * line_px(height), abs=0.01)
+    assert width_at(column, height / 2 + height / 16) == pytest.approx(line_px(height), abs=0.01)
+
+
+def test_line_width_sets_the_lines_and_never_thins_them_below_a_pixel(ctx):
+    for params, size, want in (({"line_width": 6}, (1920, 1080), 6.0), ({"line_width": 1}, (540, 540), 1.0)):
+        w, h = size
+        column = coverage(ctx, size, **params)[:, int(w / 2 + h / 32)]
+        assert width_at(column, h / 2 + h / 16) == pytest.approx(want, abs=0.01)
+
+
+@pytest.mark.parametrize("height", [540, 1080, 2160])
+def test_the_outer_border_is_four_lines_wide_all_round(ctx, height):
+    cov = coverage(ctx, (height * 16 // 9, height))
+    border = int(4 * line_px(height))
+    for edge in (cov[:border], cov[-border:], cov[:, :border], cov[:, -border:]):
+        np.testing.assert_array_equal(edge, 1.0)
+    x = int(height * 8 / 9 + height / 32)                   # half a square right of the center
+    assert cov[border + 1, x] == 0.0 and cov[-border - 2, x] == 0.0
+
+
+# ------------------------------------------------------------------ the circles
+@pytest.mark.parametrize("size, circles", [((1920, 1080), 3), ((3240, 1080), 3), ((3240, 540), 7)],
+                         ids=["16:9", "3:1", "6:1"])
+def test_the_circles_are_a_canvas_height_across_side_by_side_and_round(ctx, size, circles):
+    """The middle one, and more out to both edges, those the edges cut included."""
+    w, h = size
+    cov = coverage(ctx, size)
+    radius, cell, margin = (h - line_px(h)) / 2, h / 16, 4 * line_px(h) + 4
+    seen = 0
+    for k in range(-4, 5):
+        center = (w / 2 + k * h, h / 2)
+        radii = []
+        for angle in range(15, 360, 5):
+            x = center[0] + radius * math.cos(math.radians(angle))
+            y = center[1] + radius * math.sin(math.radians(angle))
+            clear = all(min(d % cell, -d % cell) > 5 for d in (x - w / 2, y - h / 2))       # of the grid
+            if clear and abs(y - h / 2) > 10 and margin < x < w - margin and margin < y < h - margin:
+                radii.append(radius_along(cov, center, angle, radius - 3, radius + 3))
+        if radii:
+            np.testing.assert_allclose(radii, radius, atol=0.5)
+            seen += 1
+    assert seen == circles
+
+
+def test_a_3_to_1_canvas_has_three_circles_and_nothing_else_round(ctx):
+    """Row 168's center is 371.5 px above the middle; a circle 539 px in radius crosses it
+    sqrt(539² - 371.5²) = 390.5 px either side of its center."""
+    others = not_grid(coverage(ctx, (3240, 1080))[168], 1620, 67.5)
+    np.testing.assert_allclose(others, [c + d for c in (540, 1620, 2700) for d in (-390.5, 390.5)], atol=1.5)
+
+
+# ------------------------------------------------------------------ the colors
+def test_away_from_the_lines_the_ground_is_one_value_to_the_last_bit(ctx):
+    got = drawn(ctx)
+    ground = got[100, 320]
+    np.testing.assert_allclose(ground, [GRAY_LINEAR] * 3 + [1.0], atol=1e-6)     # mid gray, opaque
+    assert (got[70:133, 288:350] == ground).all()           # a whole square between two circles
+    assert (got[546:600, 964:1022] == ground).all()         # and one at the middle
+    assert (got[..., :3] == ground[:3]).all(axis=-1).mean() > 0.85
+    assert (got[..., :3] >= ground[:3]).all()               # white lines only lighten it: no ringing
+    np.testing.assert_array_equal(got[..., 3], 1.0)
+
+
+def test_at_lines_0_only_the_flat_ground_is_left(ctx):
+    got = drawn(ctx, lines=0)
+    assert np.unique(got.reshape(-1, 4), axis=0).shape == (1, 4)
+    np.testing.assert_allclose(got[0, 0], [GRAY_LINEAR] * 3 + [1.0], atol=1e-6)
+
+
+def test_lines_fades_the_lines_and_circles_toward_the_ground_in_linear_light(ctx):
+    full = drawn(ctx, color="#000000", line_color="#ff0000")
+    half = drawn(ctx, color="#000000", line_color="#ff0000", lines=0.5)
+    np.testing.assert_allclose(half[..., :3], full[..., :3] * 0.5, atol=1e-6)
+    np.testing.assert_allclose(full[0, 0], [1.0, 0.0, 0.0, 1.0], atol=1e-6)
+    assert full[..., 1:3].max() == 0.0
+
+
+# ------------------------------------------------------------------ in the app
+def test_the_add_menu_lists_test_grid_under_sources(ctx):
+    with Host((64, 36), ctx=ctx, senders=Senders()) as host:
+        host.load_patch({"format": 4, "instances": [{"id": "grid", "module": "test_grid"}], "wires": []})
+        menu = node_graph.describe(host)["menu"]
+    sources = next(g for g in menu if g["label"] == "Sources")
+    assert any(i.get("module") == "test_grid" and i["label"] == "Test grid" for i in sources["items"])
+
+
+@pytest.mark.parametrize("lines", [0, 1])
+def test_through_the_two_projector_blend_the_two_outputs_add_up_to_the_grid_again(ctx, lines):
+    """What the projectors are sent, laid over each other at their 840 px overlap and added in
+    linear light, is the Test grid again: flat ground at lines 0, and the lines where they were."""
+    with open(BLEND, encoding="utf-8") as f:
+        patch = json.load(f)
+    patch["instances"].append({"id": "grid", "module": "test_grid", "params": {"lines": lines}})
+    patch["wires"] = [w for w in patch["wires"] if w["to"][0] not in ("left", "right")]
+    patch["wires"] += [{"from": ["grid", "picture"], "to": [m, "picture1"]} for m in ("left", "right")]
+    with Host((3000, 1080), ctx=ctx, senders=Senders()) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        grid = host.read_output("grid")[..., :3]
+        left, right = (linear(host.sent_frame(m)) for m in ("left", "right"))
+    assert left.shape == right.shape == (1080, 1920, 3)
+    np.testing.assert_allclose(grid[30, 75], GRAY_LINEAR, atol=1e-3)            # a grid was drawn
+    assert grid.max() == pytest.approx(1.0 if lines else GRAY_LINEAR, abs=1e-3)
+    wall = np.zeros((1080, 3000, 3))
+    wall[:, :1920] += left
+    wall[:, 1080:] += right
+    # the sent frames are rounded to 8 bits: a step is 0.0037 linear at mid gray, 0.009 at white
+    np.testing.assert_allclose(wall, grid, atol=0.01)
+    if lines == 0:
+        np.testing.assert_allclose(wall, GRAY_LINEAR, atol=0.004)
+        # and both projectors do fade: each gives half the light in the middle of the overlap
+        np.testing.assert_allclose([left[300, 1500, 0], right[300, 1500 - 1080, 0]], GRAY_LINEAR / 2, atol=0.003)
+
+
+def linear(sent):
+    """An Output's sent frame (sRGB, 8-bit) as linear light."""
+    c = sent[..., :3] / 255.0
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)

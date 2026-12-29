@@ -440,6 +440,10 @@ _Avoid_: overlay mode, calibration mode
 A Mapping's `test_card` toggle: a grid, circles, color bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71). Each surface shows the whole card through its corners and mesh, at full strength, so it follows a corner as it is dragged; the output's own edge shows faintly round them.
 _Avoid_: test pattern, test image
 
+**Test grid**:
+A source module for setting up several projectors: a picture at the canvas's size with a flat ground color, a grid of true squares a sixteenth (or a thirty-second) of the canvas's height, heavier lines through the center, circles a canvas height across (one in the middle and more side by side out to both edges, cut off where the canvas ends) and a border at the canvas's edge. It is wired into Mappings like any picture, so it goes through their input regions, soft edges, blend maps and corners, and blended projectors show one continuous grid; its `lines` fades to 0 to leave the ground alone for judging the blend. Unlike a **Test card**, it covers the whole canvas rather than one Mapping's surfaces, and it is a module in the patch, not a toggle on a Mapping.
+_Avoid_: test card (the Mapping's), test pattern, alignment grid
+
 **Projector wizard**:
 The Mapping pane's steps that put a Mapping on a projector (Picture, Screen, Aim, Fit, Done), called the guide in the pane: its **Guide** button opens it (#963, `page/mapwizard.js`). The step comes from the patch's state, so closing it loses nothing.
 _Avoid_: setup wizard, blend wizard
