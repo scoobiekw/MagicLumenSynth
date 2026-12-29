@@ -7,16 +7,20 @@
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
   "parameters": [
-    {"id": "color", "perform": true, "type": "color", "default": "#808080", "group": "Color",
-     "tip": "The flat ground color under the lines: nothing else varies it, so an uneven blend shows as a lighter or darker band"},
+    {"id": "pattern", "perform": true, "type": "choice", "choices": ["grid", "color_bars", "gray_ramp", "red", "green", "blue"], "default": "grid", "group": "Pattern",
+     "tip": "What to show: the grid, eight color bars, a gray ramp over eleven gray steps, or full red, green or blue"},
+    {"id": "background", "perform": true, "type": "color", "default": "#808080", "group": "Color",
+     "tip": "The grid's flat background color: nothing else varies it, so an uneven blend shows as a lighter or darker band"},
     {"id": "line_color", "type": "color", "default": "#ffffff", "group": "Color",
-     "tip": "The color of the lines, circles and border"},
-    {"id": "square_size", "type": "choice", "choices": ["1/16", "1/32"], "default": "1/16", "group": "Grid",
-     "tip": "How big the grid squares are: a sixteenth or a thirty-second of the canvas's height"},
+     "tip": "The color of the grid's lines, circles and border"},
+    {"id": "squares", "type": "float", "whole": true, "range": [2, 64], "default": 16, "group": "Grid",
+     "tip": "How many grid squares go down the canvas's height; an odd number leaves half squares at the top and bottom"},
     {"id": "line_width", "type": "float", "unit": "px", "range": [1, 12], "default": 2, "group": "Grid",
      "tip": "How wide the lines are on a 1080-line canvas; a taller one draws them wider to match, never under a pixel. The two center lines are twice as wide, the border at the edge four times"},
+    {"id": "circles", "type": "toggle", "default": true, "group": "Grid",
+     "tip": "Draw circles as tall as the canvas, side by side from the middle"},
     {"id": "lines", "perform": true, "type": "float", "range": [0, 1], "default": 1, "group": "Grid",
-     "tip": "How strongly the lines, circles and border show; 0 leaves only the flat ground, to judge a blend by itself"}
+     "tip": "How strongly the lines, circles and border show; 0 leaves only the flat background, to judge a blend by itself"}
   ],
   "passes": [
     {"fragment": "test_grid.frag"}

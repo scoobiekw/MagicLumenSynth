@@ -1,12 +1,14 @@
-"""The Test grid source module: a flat ground color over the whole canvas with a grid of true squares,
-full-height circles and an outer border, for setting up projectors and judging a blend. It is
-wired into Mappings like any picture (the Mapping's own Test card is something else).
+"""The Test grid source module: test patterns at the canvas's size, for setting up projectors and
+judging a blend. It is wired into Mappings like any picture (the Mapping's own Test card is
+something else).
 
-The design these expect (GLOSSARY "Test grid"): squares a sixteenth of the canvas's height (or a
-thirty-second), with a grid line through the center both ways; lines `line_width` px wide on a
-1080-line canvas, the two center lines twice that and the border four times; circles a canvas
-height across, one in the middle and more side by side out to both edges, cut off where the canvas
-ends. Black ground and white lines make the picture the lines' coverage, so most tests read that."""
+The design these expect (GLOSSARY "Test grid"): a `pattern` choice of grid, color bars, gray ramp,
+red, green or blue. The grid is `squares` true squares down the canvas's height on a flat
+`background`, with a grid line through the center both ways; lines `line_width` px wide on a
+1080-line canvas, the two center lines twice that and the border four times; and, with `circles`
+on, circles a canvas height across, one in the middle and more side by side out to both edges, cut
+off where the canvas ends. Black background and white lines make the picture the lines' coverage,
+so most grid tests read that."""
 import json
 import math
 import os
@@ -49,7 +51,7 @@ def drawn(ctx, size=(1920, 1080), **params):
 
 def coverage(ctx, size=(1920, 1080), **params):
     """How much of each pixel the lines and circles cover, 0..1: white lines on black."""
-    return drawn(ctx, size, color="#000000", line_color="#ffffff", **params)[..., 0]
+    return drawn(ctx, size, background="#000000", line_color="#ffffff", **params)[..., 0]
 
 
 def runs(profile):
@@ -99,25 +101,34 @@ def not_grid(profile, center, cell):
 
 # ------------------------------------------------------------------ the grid
 @pytest.mark.parametrize("size", [(1920, 1080), (3240, 540)], ids=["16:9", "6:1"])
-@pytest.mark.parametrize("square_size, count", [("1/16", 16), ("1/32", 32)])
-def test_the_grid_is_of_true_squares_a_sixteenth_or_a_thirty_second_of_the_height(ctx, size, square_size, count):
+@pytest.mark.parametrize("squares", [2, 9, 16, 32, 64])
+def test_the_grid_is_of_true_squares_as_many_down_the_height_as_asked(ctx, size, squares):
     w, h = size
-    cov = coverage(ctx, size, square_size=square_size)
-    cell = h / count
-    # down a column half a square from the center: the grid's lines, and the border at both ends
+    cov = coverage(ctx, size, squares=squares, circles=False)
+    cell = h / squares
+    # down a column half a square from the center: the grid's lines, out from a line through the
+    # middle, and the border at both ends. An odd number leaves half a square at the top and bottom
     down = [c for c, _ in runs(cov[:, int(w / 2 + cell / 2)])]
-    np.testing.assert_allclose(down[1:-1], [k * cell for k in range(1, count)], atol=0.01)
-    # across a row near the top: the same spacing, out from a line through the center to both edges
-    row = cov[int(2.5 * cell)]
-    others = not_grid(row, w / 2, cell)                     # where the circles cross it
-    across = [c for c, _ in runs(row)[1:-1] if c not in others]
+    odd = squares % 2
+    np.testing.assert_allclose(down[1:-1], [(k + odd / 2) * cell for k in range(1 - odd, squares)], atol=0.01)
+    # across a row half a square above the center: the same spacing, out to both edges
+    across = [c for c, _ in runs(cov[int(h / 2 - cell / 2)])[1:-1]]
     np.testing.assert_allclose(np.diff(across), cell, atol=0.01)
     assert np.abs(np.array(across) - w / 2).min() < 0.01
     assert across[0] <= cell + 0.01 and across[-1] >= w - cell - 0.01
 
 
-def test_squares_are_a_sixteenth_of_the_height_unless_asked(ctx):
-    np.testing.assert_array_equal(coverage(ctx), coverage(ctx, square_size="1/16"))
+def test_there_are_16_squares_down_the_height_and_circles_unless_asked(ctx):
+    np.testing.assert_array_equal(coverage(ctx), coverage(ctx, squares=16, circles=True, pattern="grid"))
+
+
+def test_circles_off_leaves_the_grid_and_border_alone(ctx):
+    size = (3240, 1080)
+    without, with_circles = coverage(ctx, size, circles=False), coverage(ctx, size)
+    assert not_grid(without[168], 1620, 67.5) == []
+    assert (without <= with_circles).all() and (without != with_circles).any()
+    np.testing.assert_array_equal(without[:8], 1.0)                             # the border stays
+    assert without[540, 100] == 1.0 and without[100, 1620] == 1.0             # and the center lines
 
 
 @pytest.mark.parametrize("height", [540, 1080, 2160])
@@ -194,11 +205,62 @@ def test_at_lines_0_only_the_flat_ground_is_left(ctx):
 
 
 def test_lines_fades_the_lines_and_circles_toward_the_ground_in_linear_light(ctx):
-    full = drawn(ctx, color="#000000", line_color="#ff0000")
-    half = drawn(ctx, color="#000000", line_color="#ff0000", lines=0.5)
+    full = drawn(ctx, background="#000000", line_color="#ff0000")
+    half = drawn(ctx, background="#000000", line_color="#ff0000", lines=0.5)
     np.testing.assert_allclose(half[..., :3], full[..., :3] * 0.5, atol=1e-6)
     np.testing.assert_allclose(full[0, 0], [1.0, 0.0, 0.0, 1.0], atol=1e-6)
     assert full[..., 1:3].max() == 0.0
+
+
+def test_the_background_color_fills_the_grid_pattern(ctx):
+    got = drawn(ctx, background="#ff00ff", lines=0)
+    assert np.unique(got.reshape(-1, 4), axis=0).tolist() == [[1.0, 0.0, 1.0, 1.0]]
+
+
+# ------------------------------------------------------------------ the other patterns
+BARS = [(1, 1, 1), (1, 1, 0), (0, 1, 1), (0, 1, 0), (1, 0, 1), (1, 0, 0), (0, 0, 1), (0, 0, 0)]
+
+
+def encoded(linear_light):
+    """Linear light as the signal value sent out (sRGB), 0..1."""
+    c = np.asarray(linear_light, dtype=float)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 0.0) ** (1 / 2.4) - 0.055)
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (3000, 1080)], ids=["16:9", "blend"])
+def test_color_bars_are_eight_equal_full_bars_across_the_whole_canvas(ctx, size):
+    w, h = size
+    got = drawn(ctx, size, pattern="color_bars")
+    edges = [w * i // 8 for i in range(9)]
+    for color, left, right in zip(BARS, edges, edges[1:]):
+        np.testing.assert_allclose(got[:, left:right], np.broadcast_to([*color, 1], (h, right - left, 4)), atol=1e-6)
+
+
+def test_the_gray_ramp_runs_black_to_white_over_eleven_steps_of_a_tenth(ctx):
+    w, h = 1920, 1080
+    got = drawn(ctx, (w, h), pattern="gray_ramp")
+    assert (got[..., 0] == got[..., 1]).all() and (got[..., 1] == got[..., 2]).all()
+    np.testing.assert_array_equal(got[..., 3], 1.0)
+    signal = encoded(got[..., 0])
+    top, bottom = signal[:h // 2], signal[h // 2:]
+    assert (top == top[0]).all() and (bottom == bottom[0]).all()
+    np.testing.assert_allclose(top[0], np.linspace(0, 1, w), atol=1e-3)           # even in the signal
+    step = np.floor((np.arange(w) + 0.5) * 11 / w)
+    np.testing.assert_allclose(bottom[0], step / 10, atol=1e-3)
+
+
+@pytest.mark.parametrize("pattern, color", [("red", (1, 0, 0)), ("green", (0, 1, 0)), ("blue", (0, 0, 1))])
+def test_the_red_green_and_blue_patterns_are_one_full_color_all_over(ctx, pattern, color):
+    got = drawn(ctx, pattern=pattern)
+    assert np.unique(got.reshape(-1, 4), axis=0).tolist() == [[*color, 1.0]]
+
+
+@pytest.mark.parametrize("pattern", ["color_bars", "gray_ramp"])
+def test_the_grids_settings_leave_the_other_patterns_alone(ctx, pattern):
+    plain = drawn(ctx, pattern=pattern)
+    changed = drawn(ctx, pattern=pattern, background="#ff0000", line_color="#00ff00", squares=5,
+                    line_width=12, circles=False, lines=0)
+    np.testing.assert_array_equal(plain, changed)
 
 
 # ------------------------------------------------------------------ in the app
@@ -236,6 +298,20 @@ def test_through_the_two_projector_blend_the_two_outputs_add_up_to_the_grid_agai
         np.testing.assert_allclose(wall, GRAY_LINEAR, atol=0.004)
         # and both projectors do fade: each gives half the light in the middle of the overlap
         np.testing.assert_allclose([left[300, 1500, 0], right[300, 1500 - 1080, 0]], GRAY_LINEAR / 2, atol=0.003)
+
+
+def test_the_gray_ramps_smooth_half_is_on_top_of_what_a_projector_is_sent(ctx):
+    with open(BLEND, encoding="utf-8") as f:
+        patch = json.load(f)
+    patch["instances"].append({"id": "grid", "module": "test_grid", "params": {"pattern": "gray_ramp"}})
+    patch["wires"] = [w for w in patch["wires"] if w["to"][0] != "left"]
+    patch["wires"].append({"from": ["grid", "picture"], "to": ["left", "picture1"]})
+    with Host((3000, 1080), ctx=ctx, senders=Senders()) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        left = host.sent_frame("left")[..., 0].astype(int)
+    across = slice(0, 1000)                                     # clear of the soft edge
+    assert len(np.unique(left[200, across])) > 50 and len(np.unique(left[900, across])) <= 4
 
 
 def linear(sent):

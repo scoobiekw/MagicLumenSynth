@@ -129,7 +129,7 @@
     "quantize": ["immediate", "next_beat", "next_bar", "global"]
   },
   "test_grid": {
-    "square_size": ["1/16", "1/32"]
+    "pattern": ["grid", "color_bars", "gray_ramp", "red", "green", "blue"]
   },
   "text_plus": {
     "align": ["left", "center", "right"]
