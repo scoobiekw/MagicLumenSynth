@@ -96,13 +96,15 @@ class Pane:
     def __init__(self, page):
         self.page = page
 
-    def shows(self, wanted, seconds=8):
-        """Wait until the cards seen are `wanted` ({id: how}), and return them whole."""
+    def shows(self, wanted, rows=None, seconds=8):
+        """Wait until the cards seen are `wanted` ({id: how}) and hold `rows` ({id: [what each
+        shows]}, those asked about), and return them whole. A card can show before its rows do."""
         end = time.monotonic() + seconds
         while True:
             got = self.page.evaluate(CARDS)
-            if {c[0]: c[1] for c in got} == wanted:
-                return {c[0]: c[2] for c in got}
+            held = {c[0]: c[2] for c in got}
+            if {c[0]: c[1] for c in got} == wanted and all(held[k] == v for k, v in (rows or {}).items()):
+                return held
             assert time.monotonic() < end, got
             time.sleep(0.1)
 
@@ -127,6 +129,10 @@ class Pane:
         while not (got := check()) and time.monotonic() < end:
             time.sleep(0.1)
         return got
+
+    def picked(self, app, box):
+        """Wait until the app has `box` (None: none) as its pick: the page shows a pick before."""
+        assert self.until(lambda: app.state()["selection"]["instance"] == box), app.state()["selection"]
 
     def background(self):
         """Click the node graph where no box is."""
@@ -158,10 +164,10 @@ class TestThePane:
         pane.shows({"looks": "open"})
         pane.background()
         pane.shows(LINES)
-        assert app.state()["selection"]["instance"] is None
+        pane.picked(app, None)
         pane.click("#instances .box[data-id=grade] .title")         # a line clicked: that box
         pane.shows({"grade": "open"})
-        assert app.state()["selection"]["instance"] == "grade"
+        pane.picked(app, "grade")
         pane.click("#paramsAll")
         pane.shows(LINES)
 
@@ -169,12 +175,12 @@ class TestThePane:
         pane.click("#graph .node[data-id=mix]")
         pane.shows({"mix": "open"})
         pane.type("satur")                                          # typed over a selected box: it is let go
-        assert pane.shows({"grade": "some"})["grade"] == ["saturation"]
-        assert app.state()["selection"]["instance"] is None
+        pane.shows({"grade": "some"}, {"grade": ["saturation"]})
+        pane.picked(app, None)
         pane.press("Escape")
         pane.shows(LINES)
         pane.type("vivid")                                          # a Group's Control, by its own name there
-        assert pane.shows({"looks": "some"})["looks"] == ["Vividness"]
+        pane.shows({"looks": "some"}, {"looks": ["Vividness"]})
         pane.press("Escape")
         pane.type("pattern")                                        # a module's name: its boxes, whole
         pane.shows({"rings": "open", "dots": "open"})
@@ -248,7 +254,7 @@ class TestThePane:
 
     def test_a_drag_round_one_box_shows_it_and_a_drag_round_none_lets_go(self, app, pane):
         x0, y0, x1, y1 = pane.page.evaluate("(r => [r.left, r.top, r.right, r.bottom])(document.querySelector('#graph .node[data-id=dots] .frame').getBoundingClientRect())")
-        assert app.state()["selection"]["instance"] is None
+        pane.picked(app, None)
         pane.page.drag((x0 - 6, y1 + 8), (x0 + 12, y1 - 8))          # over its lower left corner
         pane.shows({"dots": "open"})
         pane.page.drag((x0 - 6, y1 + 8), (x0 - 20, y1 + 24))         # over nothing
