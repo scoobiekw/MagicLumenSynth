@@ -179,6 +179,23 @@ def test_a_region_dragged_past_the_stage_is_got_back_with_fit_and_dragged_again(
 
 
 @in_a_browser
+def test_an_undo_pressed_as_the_drag_is_let_go_waits_for_the_drag_to_land(app):
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        was, start = s.region(), s.middle()
+        # a busy app: each edit is answered late, so the drag is still on its way as the keys go down
+        s.page.evaluate("(f => { window.fetch = (path, o) => path === '/api/edit'"
+                        " ? new Promise(r => setTimeout(r, 400)).then(() => f(path, o)) : f(path, o); })(window.fetch)")
+        s.drag(start, (start[0] + 60, start[1] + 40))
+        s.key("z", "KeyZ", 90, CTRL)
+        time.sleep(2.5)
+        s.comes_to(was, within=1e-6)
+        s.key("y", "KeyY", 89, CTRL)                             # there to redo: it landed, then was undone
+        time.sleep(1)
+        assert s.region()[0][0] > was[0][0] + 0.01
+
+
+@in_a_browser
 @pytest.mark.parametrize("button, modifiers", [("middle", 0), ("left", ALT)], ids=["middle drag", "Alt+drag"])
 def test_a_pan_from_on_a_handle_moves_the_view_and_not_the_region(app, button, modifiers):
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:

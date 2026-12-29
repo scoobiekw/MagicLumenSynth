@@ -191,11 +191,13 @@ function canvasTarget(scene, s) {
 // undo step. nudge() moves the selected region (canvasTarget) by map_transform "from", in canvas
 // px; false when it sends nothing. A locked Mapping's regions start neither (canvasCorner and
 // canvasHit skip them). undo() and redo() act on the last Mapping edited here: false (not taken)
-// before any, and nothing mid-drag (the drag's next move would undo it). Every edit goes out in
-// order, the gesture's end too, so the next drag's start can't overtake it.
+// before any, and nothing mid-drag (the drag's next move would undo it); pressed as a drag is let
+// go, before all of it has reached the host, they wait for it. Every edit goes out in order, the
+// gesture's end too, so the next drag's start can't overtake it.
 const canvasEdit = (() => {
   let drag = null;                          // {mapping, surface, ns: corners moved, start: their points, x0, y0}
   let inflight = false, pending = null, gesture = null, last = null;
+  let steps = [];                           // undos and redos waiting for the drag just let go to land
   const edit = edits => api("/api/edit", {edits});
   function down(scene, p, reach) {
     const hit = canvasHit(scene, p);
@@ -204,6 +206,7 @@ const canvasEdit = (() => {
     const region = corner ? corner.region : hit;
     if (!region) return null;
     const ns = corner ? [corner.n] : region.points.map((_, i) => i + 1);
+    steps = [];
     drag = {mapping: region.mapping, surface: region.surface, ns, start: ns.map(n => region.points[n - 1].slice()),
             x0: p[0], y0: p[1]};
     return region;
@@ -236,7 +239,10 @@ const canvasEdit = (() => {
   async function endGesture() {               // in the queue: a send after it waits for it
     const id = gesture;
     gesture = null; inflight = true;
-    try { await edit([{op: "map_gesture", id, gesture: "end"}]); } catch (err) { /* stopping */ }
+    try {
+      await edit([{op: "map_gesture", id, gesture: "end"}]);
+      while (steps.length) await edit([{op: steps.shift(), id}]);
+    } catch (err) { /* stopping */ }
     inflight = false;
     if (pending) pump();
   }
@@ -249,7 +255,8 @@ const canvasEdit = (() => {
   }
   const undoRedo = op => () => {
     if (!last) return false;
-    if (drag || gesture) return;
+    if (drag) return;
+    if (gesture || inflight) { steps.push(op); return; }
     edit([{op, id: last}]).catch(() => { /* stopping */ });
   };
   return {down, move, up, nudge, undo: undoRedo("map_undo"), redo: undoRedo("map_redo"),
