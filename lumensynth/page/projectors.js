@@ -69,10 +69,11 @@ const projectorList = (() => {
     return li;
   }
 
-  // the menu's choices for a line: [[value, text, disabled]], and the one picked
+  // the menu's choices for a line: [[value, text, disabled]], and the one picked. A screen's name
+  // comes last: the menu is narrow, and its number and size are what tell it from the others
   function choices(l) {
-    const out = (state.projector_screens || []).map(s => [String(s.n), `${s.n}: ${s.name}, ${s.width} × ${s.height}`
-                                                          + (s.app ? " (MagicLumenSynth is on it)" : ""), false]);
+    const out = (state.projector_screens || []).map(s => [String(s.n), `${s.n}: ${s.width} × ${s.height}, `
+                                                          + (s.app ? "MagicLumenSynth is on it, " : "") + s.name, false]);
     out.push(["window", "In a window", false]);
     if (l.missing) out.push(["missing", l.missing, true]);
     const picked = l.missing ? "missing" : l.in_window ? "window" : l.screen ? String(l.screen) : "";

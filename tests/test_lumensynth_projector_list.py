@@ -277,9 +277,9 @@ def test_the_list_turns_projectors_off_and_on_and_moves_them(app):
         page = Page(b, 6)
         got = page.until(lambda r: r.get("map3", {}).get("note"), "the list")
         assert list(got) == ["map1", "map2", "map3", "combine1"]
-        assert got["map1"]["screen"] == "2: EPSON, 1920 × 1200" and got["map1"]["on"] and not got["map1"]["blackout"]
-        assert got["map1"]["options"] == ["1: Built-in Display, 1920 × 1080 (MagicLumenSynth is on it)",
-                                          "2: EPSON, 1920 × 1200", "3: EPSON 2, 1920 × 1200", "In a window"]
+        assert got["map1"]["screen"] == "2: 1920 × 1200, EPSON" and got["map1"]["on"] and not got["map1"]["blackout"]
+        assert got["map1"]["options"] == ["1: 1920 × 1080, MagicLumenSynth is on it, Built-in Display",
+                                          "2: 1920 × 1200, EPSON", "3: 1920 × 1200, EPSON 2", "In a window"]
         assert got["map2"]["screen"] == "No projector: choose a screen" and got["map2"]["note"] == ""
         assert not got["map2"]["canSwitch"]
         assert got["map3"]["note"] == "On a screen through Wall"
@@ -318,7 +318,7 @@ def test_a_mappings_and_a_combines_own_card_turn_it_off_and_on_and_move_it(app):
         cards, listed = Cards(b, 6), Page(b, 6)
         got = cards.until(lambda r: r.get("map3", {}).get("note"), "the cards")
         assert list(got) == ["map1", "map2", "map3", "combine1"]        # no other box's card has one
-        assert got["map1"]["screen"] == "2: EPSON, 1920 × 1200" and got["map1"]["on"]
+        assert got["map1"]["screen"] == "2: 1920 × 1200, EPSON" and got["map1"]["on"]
         assert got["map2"]["screen"] == "No projector: choose a screen" and not got["map2"]["canSwitch"]
         assert got["map3"]["note"] == "On a screen through Wall"
         until(app, lambda _: app.host.edit_lock()["locked"], "editing locked")
