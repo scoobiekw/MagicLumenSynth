@@ -10,7 +10,7 @@
     {"id": "color", "perform": true, "type": "color", "default": "#808080", "group": "Color",
      "tip": "The flat ground color under the lines: nothing else varies it, so an uneven blend shows as a lighter or darker band"},
     {"id": "line_color", "type": "color", "default": "#ffffff", "group": "Color",
-     "tip": "The color of the lines and circles"},
+     "tip": "The color of the lines, circles and border"},
     {"id": "square_size", "type": "choice", "choices": ["1/16", "1/32"], "default": "1/16", "group": "Grid",
      "tip": "How big the grid squares are: a sixteenth or a thirty-second of the canvas's height"},
     {"id": "line_width", "type": "float", "unit": "px", "range": [1, 12], "default": 2, "group": "Grid",
