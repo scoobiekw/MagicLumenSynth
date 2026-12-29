@@ -9,7 +9,8 @@ Since the first draft the maintainer has said: drag should work as in the node g
 Resolume**; they map with a **mouse and a trackpad**; the workflow wasn't intuitive or discoverable; the pane should
 be **designed for full screen use**, with nothing else in sight and a **larger preview**; **Space stays Take**, and
 Take stays off Enter; surfaces need **both ways to hide**; and about 98 % of mapping is done before the show, but a
-mistake spotted during one gets tweaked.
+mistake spotted during one gets tweaked. Their last attempt: they opened the pane and **couldn't tell where they
+were or what they were changing**, hence a wizard.
 
 ## The answer first
 
@@ -21,7 +22,7 @@ mistake spotted during one gets tweaked.
 - None of the other programs was run, and no video was watched. Neither MadMapper's nor Resolume's pages say what
   a trackpad does in their mapping views.
 - Our walk used the browser page, not the app's window, and couldn't open a projector window.
-- The full-screen layout and the wizard are sketches. Nobody has tried either.
+- The full-screen layout, the status lines and the wizard are sketches. Nobody has tried them.
 
 **What nearly all of them share**
 
@@ -49,10 +50,11 @@ picture is a still, not live, and with default settings it isn't retaken while a
 is as soon as it exists. **Wire a picture into a new one and its Output view stays black.** Until that is fixed,
 File > Settings' "Update the modules' thumbnails while an Output is on air" brings the still back.
 
-**Build first:** drag, pan, zoom, scrollbars and Fit on the stage, as the node graph has them. Then give the pane a
-larger live picture of its own, [lay it out for the full screen](#designed-for-the-full-screen) and put it in the View
-menu (today [no menu leads to it](#our-workflow-walked)), and then add [a projector wizard](#a-projector-wizard)
-inside it. [Ranked list](#recommendations-ranked).
+**Build first:** drag, pan, zoom, scrollbars and Fit on the stage, as the node graph has them. Then make the pane
+[say where you are and what you are changing](#where-am-i-and-what-am-i-changing), give it a larger live picture of
+its own, add [a projector wizard](#a-projector-wizard) inside it, and
+[lay it out for the full screen](#designed-for-the-full-screen), with a View menu entry (today
+[no menu leads to it](#our-workflow-walked)). [Ranked list](#recommendations-ranked).
 
 ## How sure each claim is
 
@@ -186,18 +188,19 @@ several pull requests.
 | # | Change | Fixes | Who already does it | Size | Changes how something works today? |
 |---|---|---|---|---|---|
 | 1 | Drag, pan, zoom, scrollbars and Fit on the stage as in the node graph; [design below](#the-unreachable-corner-what-to-build) | The lost corner; fine work on a small pane | Our node graph; [MadMapper][mm-keys] and [Resolume][rz-keys] zoom | Medium | Alt+drag, which moves a point today, would pan. With Background drag set to Pan, so would a drag on the empty stage |
-| 2 | A larger, live picture for the pane, its own and not the box's thumbnail; [below](#designed-for-the-full-screen) | The black or still stage; blur at full screen | [MadMapper][mm5-ui], [Resolume][rz-in] (i) | Medium | The pane's picture moves, at a frame-time cost while shown |
-| 3 | Lay the pane out for the full screen, opened from View > Mapping even with no Mapping; it says what is missing (no picture, no screen); [design below](#designed-for-the-full-screen) | [What a newcomer meets](#our-workflow-walked): no way in, a tiny stage, controls and surface list out of sight | [MadMapper][mm5-ui], [Resolume][rz-screens] | Large | Yes: the pane's controls move |
-| 4 | A projector wizard inside the Mapping pane; [design below](#a-projector-wizard) | A setup spread over three places | None of the programs, in what I read | Medium | No: it starts only when asked |
-| 5 | Eye, handles switch and padlock on each row of the surface list; [design below](#hide-and-lock) | Knocking a calibrated surface; reaching another's corner without changing the wall | [MadMapper][mm5-ui], [Millumin][ml-layers], [HeavyM (s)][hm-panels] (hide and lock); [kantanMapper][td-kan] (eye) | Hiding small, lock medium | The eye is today's `visible` parameter, so it changes the wall. The other two change nothing until pressed |
-| 6 | Double-click a name to rename; Ctrl/Cmd+D duplicates the surface | Habits from both | [MadMapper][mm-surf], [Resolume][rz-keys], [Millumin][ml-layers] | Small | No |
-| 7 | Press Shift once a drag is under way for one axis, Ctrl/Cmd for no snapping | Squaring an edge; placing a corner near another without it jumping | [Resolume][rz-keys] (both); [QLab][ql-vo] (⌘, no snap) | Small | No. Held at the press they stay the node graph's selection modifiers |
-| 8 | "Reset corners" for the current surface (back to the whole output, one undo step) | A surface dragged into a mess, or partly off the stage | [Resolume][rz-keys], [QLab][ql-vo], [kantanMapper][td-kan] | Small | No |
-| 9 | Snap to the output's edges and centre too, and show what it snapped to | Filling a projector or centring by eye | [Resolume][rz-in], [QLab][ql-vo] | Medium | Yes: with Snap on, a corner let go near an edge jumps to it |
-| 10 | Alt+click or double-click on a meshed surface adds a row or column there; a way to remove one | Bending one spot without re-counting the whole grid | [MadMapper][mm5-mesh], [Millumin][ml-map], [WATCHOUT][wo-warp], [kantanMapper][td-kan] | Medium | Neither does anything there today |
-| 11 | Tab steps through mesh points too; Ctrl+arrows picks the neighbouring point | Mesh points are skipped by Tab | [WATCHOUT][wo-keys] (neighbour) | Small | Tab's round gets longer on a meshed surface |
-| 12 | A pointer on the wall, under the mouse, while edit is on | Aiming at a corner while watching the wall | [HeavyM (s)][hm-warp]; [MadMapper][mm-keys] lists a video cursor (what it shows is unconfirmed) | Medium | Only while edit is on |
-| 13 | Guide: test card first; and tile the Canvas view beside the Mapping pane to see input and output together | The first five minutes; side-by-side views | [MadMapper][mm5-first] and [Millumin][ml-start] (test card); [MadMapper][mm5-ui], [IzzyMap][iz-start] (side by side) | Small, words only | No |
+| 2 | Lines at the top of the pane saying which Mapping, which screen, which picture, and whether a drag shows on a wall; a picker for the Mapping; [design below](#where-am-i-and-what-am-i-changing) | Not knowing where you are or what you are changing (the maintainer) | [Resolume][rz-screens] names each screen and its slices; the rest is mine (i) | Small, or medium if the host has to send the screen (i) | No: it only says, and adds a way to switch Mapping |
+| 3 | A larger, live picture for the pane, its own and not the box's thumbnail; [below](#designed-for-the-full-screen) | The black or still stage; blur at full screen | [MadMapper][mm5-ui], [Resolume][rz-in] (i) | Medium | The pane's picture moves, at a frame-time cost while shown |
+| 4 | A projector wizard inside the Mapping pane; [design below](#a-projector-wizard) | A setup spread over three places; being lost on a new Mapping | None of the programs, in what I read | Medium | A Mapping with no picture or screen shows it on opening |
+| 5 | Lay the pane out for the full screen, opened from View > Mapping even with no Mapping; it says what is missing (no picture, no screen); [design below](#designed-for-the-full-screen) | [What a newcomer meets](#our-workflow-walked): no way in, a tiny stage, controls and surface list out of sight | [MadMapper][mm5-ui], [Resolume][rz-screens] | Large | Yes: the pane's controls move |
+| 6 | Eye, handles switch and padlock on each row of the surface list; [design below](#hide-and-lock) | Knocking a calibrated surface; reaching another's corner without changing the wall | [MadMapper][mm5-ui], [Millumin][ml-layers], [HeavyM (s)][hm-panels] (hide and lock); [kantanMapper][td-kan] (eye) | Hiding small, lock medium | The eye is today's `visible` parameter, so it changes the wall. The other two change nothing until pressed |
+| 7 | Double-click a name to rename; Ctrl/Cmd+D duplicates the surface | Habits from both | [MadMapper][mm-surf], [Resolume][rz-keys], [Millumin][ml-layers] | Small | No |
+| 8 | Press Shift once a drag is under way for one axis, Ctrl/Cmd for no snapping | Squaring an edge; placing a corner near another without it jumping | [Resolume][rz-keys] (both); [QLab][ql-vo] (⌘, no snap) | Small | No. Held at the press they stay the node graph's selection modifiers |
+| 9 | "Reset corners" for the current surface (back to the whole output, one undo step) | A surface dragged into a mess, or partly off the stage | [Resolume][rz-keys], [QLab][ql-vo], [kantanMapper][td-kan] | Small | No |
+| 10 | Snap to the output's edges and centre too, and show what it snapped to | Filling a projector or centring by eye | [Resolume][rz-in], [QLab][ql-vo] | Medium | Yes: with Snap on, a corner let go near an edge jumps to it |
+| 11 | Alt+click or double-click on a meshed surface adds a row or column there; a way to remove one | Bending one spot without re-counting the whole grid | [MadMapper][mm5-mesh], [Millumin][ml-map], [WATCHOUT][wo-warp], [kantanMapper][td-kan] | Medium | Neither does anything there today |
+| 12 | Tab steps through mesh points too; Ctrl+arrows picks the neighbouring point | Mesh points are skipped by Tab | [WATCHOUT][wo-keys] (neighbour) | Small | Tab's round gets longer on a meshed surface |
+| 13 | A pointer on the wall, under the mouse, while edit is on | Aiming at a corner while watching the wall | [HeavyM (s)][hm-warp]; [MadMapper][mm-keys] lists a video cursor (what it shows is unconfirmed) | Medium | Only while edit is on |
+| 14 | Guide: test card first; and tile the Canvas view beside the Mapping pane to see input and output together | The first five minutes; side-by-side views | [MadMapper][mm5-first] and [Millumin][ml-start] (test card); [MadMapper][mm5-ui], [IzzyMap][iz-start] (side by side) | Small, words only | No |
 
 Ruled out: **Space+drag to pan**, though Resolume and HeavyM use it, so **Space stays [Take][o-take]**. Take doesn't
 move to Enter to make room (the maintainer's call): the key listener [runs before the pane's own][o-capture], so with
@@ -316,36 +319,52 @@ middle-drags and Alt+drags from on a handle and finds the view panned and the po
 - Stopping a drag at the stage's edge: simplest, but typed values, OSC, the keystone and mapping files can still put a
   point outside, and going further would need several drags.
 
+## Where am I, and what am I changing
+
+The maintainer opened the pane and couldn't tell. [Its top row][o-head] has the Mapping's name and colour, Output,
+Input and Camera, the size, and buttons. The stage names each surface. That is all it says.
+
+| Question | Today | Add |
+|---|---|---|
+| Which projector is this? | a name. The pane [shows the Mapping picked in the node graph or Canvas view, else the first][o-follow], and has no picker | a picker in the pane, each Mapping with its screen: "Mapping 2, screen 3" |
+| Will a drag show on a wall? | nothing. It does, at once | "On screen 2: changes show on the wall now", or "On no screen (Spout only)". [The app knows the screen][o-screens] |
+| What am I looking at? | the words Output and Input | a sentence: "where each surface lands on the projector", or "which part of the picture each surface takes" |
+| What picture is this? | nothing | "Picture: Video Out" |
+| What will move? | handles, names, a highlight in the list | "Moving: Door, top right corner", the other surfaces dimmed, and Edit (outlines on the wall) one press away |
+
+These lines are there every time the pane opens, wizard or not.
+
 ## A projector wizard
 
 **Worth building, as a strip of steps inside the Mapping pane, after recommendations 1 to 3.** Setting up is rare
 and goes in a fixed order, which is when [NN/g][nng-wiz] and [Microsoft][ms-wiz] say a wizard helps. Both warn that
 one takes you away from the real interface, and Microsoft that one shouldn't cover for a badly designed feature. So it
-is not a dialog box: it uses the pane's own stage and buttons, and teaches them.
+is not a dialog box: it uses the pane's own stage and buttons, under the
+[lines that say where you are](#where-am-i-and-what-am-i-changing), and teaches them.
 
-![The wizard as a strip of steps above the stage](mapping-ui-wizard.svg)
+![Status lines, then the wizard's strip of steps, above the stage](mapping-ui-wizard.svg)
 
 | Step | You do | The app does |
 |---|---|---|
 | 1 Picture | confirm what goes on the projector (Video Out's picture, picked) | adds a Mapping and wires it |
 | 2 Screen | pick a screen (with Identify screens), press "Open on screen 2" | opens the projector window; Esc closes it |
-| 3 Aim | move and focus the projector | turns the test card and edit on |
-| 4 Fit | drag the four corners, watching the wall | nothing new |
+| 3 Aim | press "Show test card", then move and focus the projector | turns the test card and edit on |
+| 4 Fit | drag the four corners, watching the wall | shows each drag on the wall at once |
 | 5 Done | "Another projector" or "Finish" | turns both off; offers the blend helper for two or more |
 
-- It starts from a menu item or the empty pane's button, never by itself. Anyone who knows the pane never sees it.
+- It shows by itself only while the Mapping has no picture or no screen. Otherwise a Guide button brings it back.
+- Nothing changes on the wall until you press a step's button, and each button says if it will.
 - The step shown comes from the patch's state, so closing it loses nothing and reopening carries on.
 - The list of steps is visible, with the current one marked. Back returns to a step.
 - It makes ordinary edits, so it obeys the on-air edit lock. It is a setup tool.
 - On a Mac, step 2 has to say that projector windows are [Windows only][o-win] for now.
 
-What it won't fix: finding hide, mask or mesh again later. That is the full-screen layout's job.
+What it won't fix: a Mapping that is already set up never shows it, so there the status lines have to answer. Nor does
+it help you find hide, mask or mesh again later, which is the full-screen layout's job.
 
 ## Questions still open
 
-1. Where did you get stuck: adding a Mapping, getting it onto the projector, or somewhere later? A wizard helps the
-   first two only.
-2. [What should a surface's lock stop](#hide-and-lock)? You weren't sure; the design there is my proposal.
+- [What should a surface's lock stop](#hide-and-lock)? You weren't sure; the design there is my proposal.
 
 ## What I couldn't confirm
 
@@ -383,6 +402,9 @@ What it won't fix: finding hide, mask or mesh again later. That is the full-scre
 [o-feed]: ../../lumensynth/viewer_feed.py
 [o-still]: ../../lumensynth/thumbs.py#L1
 [o-capture]: ../../lumensynth/page/keys.js#L123
+[o-head]: ../../lumensynth/page/mapping.js#L183
+[o-follow]: ../../lumensynth/page/canvas.js#L43
+[o-screens]: ../../lumensynth/app.py#L1536
 [o-list-css]: ../../lumensynth/page.html#L555
 [nng-wiz]: https://www.nngroup.com/articles/wizards/
 [ms-wiz]: https://learn.microsoft.com/en-us/windows/win32/uxguide/win-wizards
