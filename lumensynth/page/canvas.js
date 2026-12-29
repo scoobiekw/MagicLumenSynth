@@ -281,7 +281,7 @@ function canvasShade(count, w, h) {
 }
 // ---------------------------------------------------------------- Canvas view (#463)
 // The Canvas pane (docs/adr/0011; GLOSSARY "Canvas view"): the input
-// picture most surfaces take, live (the /api/preview frames the Mapping pane's Input view shows),
+// picture most surfaces take (its box's thumbnail, /api/preview, retaken after an edit),
 // fitted to the pane at the canvas's shape, shaded from the host's Overlap picture (gaps dimmed,
 // Overlaps striped: canvasShade, #464), with every Mapping's input regions outlined on top
 // (canvasScene) and the Mappings list beside it (mappingList). With two or more input pictures wired

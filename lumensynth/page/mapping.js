@@ -112,7 +112,8 @@ const mappingPane = (() => {
   let sel = new Set();                      // the selected points ("surface id/n") of this view
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
-  let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
+  let shown = {src: null, frame: -1}, listSig = "", dragged = null;     // shown: the Camera view's picture in img
+  let live, liveOn = null;                  // the live picture's canvas (#952), and the key of what is on it
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   const hiddenHandles = new Set();          // "mapping/surface" left out of this pane: the handles switch
   let lockNote, listKeys, maskKeysRow;      // the locked Mapping's note; the lists' buttons
@@ -280,7 +281,9 @@ const mappingPane = (() => {
     clip = el("div", {className: "clip"});
     img = el("img", {alt: ""});
     none = el("div", {className: "none"});
-    clip.append(img, none);
+    live = el("canvas", {hidden: true});
+    clip.append(img, live, none);
+    viewerPanes.own({canvas: live, key: liveKey, drew: k => { liveOn = k; live.style.visibility = k ? "" : "hidden"; }});
     svg = svgEl("svg", {});
     frame.append(clip, svg);
     bars = {h: makeBar("x"), v: makeBar("y"), x: null, y: null};
@@ -1145,6 +1148,7 @@ const mappingPane = (() => {
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
     camWrap.style.display = view === "camera" ? "" : "none";
     if (view === "camera") {
+      live.hidden = true;
       askScan();
       drawList(); drawFields(); drawPoint(); drawMaskList(); drawMaskFields();
       box.hint.textContent = "Camera mapping: pick the Camera In that sees the projector (format: uncompressed) and its PTZ, then Scan. "
@@ -1340,6 +1344,13 @@ const mappingPane = (() => {
     }, {passive: false});
     return bar;
   }
+  // the pane's live picture (#952), asked of the Viewer feed by this key (viewer_feed.py): the
+  // Mapping's output, or what is wired into the current surface's input
+  function liveKey() {
+    const cur = surface(current);
+    if (!mid || view === "camera" || (view === "from" && !cur)) return null;
+    return view === "to" ? `mapping:${mid}` : `mapping:${mid}/${cur.input}`;
+  }
   function drawPicture() {
     const canvas = state.canvas;
     let src = null, text = "";
@@ -1351,22 +1362,16 @@ const mappingPane = (() => {
       text = cur ? `Nothing is wired into picture ${cur.input}` : "";
     }
     none.textContent = src ? "" : text;
-    img.hidden = !src;
-    if (!src) { shown = {src: null, frame: -1}; return; }
+    img.hidden = true;                      // the Camera view's
+    live.hidden = !src;
+    if (!src) { liveOn = null; return; }
+    live.style.visibility = liveOn === liveKey() ? "" : "hidden";     // never another picture under these points
     if (view === "to") {                    // the wire shows the output fitted into the canvas: cut it out
       const [ow, oh] = info.size, k = Math.min(canvas[0] / ow, canvas[1] / oh);
       const sx = fw / (ow * k), sy = fh / (oh * k);
-      Object.assign(img.style, {width: canvas[0] * sx + "px", height: canvas[1] * sy + "px",
-                                left: -(canvas[0] - ow * k) / 2 * sx + "px", top: -(canvas[1] - oh * k) / 2 * sy + "px"});
-    } else Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
-    const inst = state.instances.find(i => i.id === src);
-    const f = inst ? inst.thumb_frame : -1;
-    if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
-    loading = true;
-    const next = new Image();
-    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
-    next.onerror = () => { loading = false; };
-    next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
+      Object.assign(live.style, {width: canvas[0] * sx + "px", height: canvas[1] * sy + "px",
+                                 left: -(canvas[0] - ow * k) / 2 * sx + "px", top: -(canvas[1] - oh * k) / 2 * sy + "px"});
+    } else Object.assign(live.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
   }
   function drawOverlay() {
     prune();                                // a box drag may have taken in a locked surface's points
@@ -2008,6 +2013,7 @@ const mappingPane = (() => {
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
   window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn, hidden: hiddenIn(mid),
+                                 live: liveOn,
                                  point: pointFields ? {what: pointFields.what.textContent, x: pointFields.x.value, y: pointFields.y.value} : null,
                                  surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
                                  mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,
