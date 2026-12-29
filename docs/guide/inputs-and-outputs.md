@@ -136,7 +136,9 @@ away, and **Surfaces** and **Settings** unfold them.
 In the **Mapping** pane:
 
 1. Press <kbd>T</kbd> for a test card, then move and focus the projector.
-2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
+2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it. While
+   the mouse is over the pane's Output view, a round pointer on the wall shows where it is, so you can aim before you
+   press.
 3. Drag a surface's four corners until it fits. That is its **corner pin**. Arrow keys nudge.
 4. For a curved screen, use **Bend**, or move the points of its **mesh**.
 5. Add a **mask** to keep light off something.

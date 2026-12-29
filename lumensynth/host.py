@@ -894,6 +894,7 @@ class Host:
         self._overlaps = {}                 # input picture -> (what it was made from, its Overlap picture)
         self.overlap_draws = 0              # how many Overlap pictures have been made (tests)
         self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
+        self._map_pointer = mapping_module.Pointer()    # the pane's mouse on a wall (map_pointer, #962)
         self._scan_patterns = {}            # Mapping id -> the pattern a camera-mapping scan shows on it (#342)
         self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
         self._scan_cache = {}               # scan file -> (its mtime, scanner.Result, info): the pane reads them often
@@ -1114,6 +1115,7 @@ class Host:
         graph.audio_settings = lambda: self.audio_settings() if self.audio_settings else None
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
+        graph.map_pointer = self._map_pointer       # and draws the pane's mouse (#962)
         graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture
         graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
         graph.ptz_partner = self._ptz_partner       # NDI, a PTZ head's fallback (ptz.Handover)
@@ -1183,6 +1185,7 @@ class Host:
             self._map_history = {}
             self._map_selected.clear()
             self._map_marks.clear()
+            self._map_pointer.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
             self.saved_colours = settings["saved_colours"]
@@ -3393,6 +3396,18 @@ class Host:
                 return False, "not 0 or 1"
             return {"op": mapping_module.MAP_MASK, "id": inst.id, "mask": parts[3], "enabled": args[0] >= 0.5}
         return None
+
+    def map_pointer(self, instance_id, at):
+        """The Mapping pane's mouse on `instance_id`'s Output view, at [x, y] as shares of the
+        output (None: gone), which edit mode draws as a pointer on the wall (#962). Not an edit of
+        the patch: not saved, no step of Undo, nothing rebuilt, so it works while editing is
+        locked. Raises ValueError for an instance that isn't a Mapping or a place that isn't one."""
+        with self.lock:
+            if at is None:
+                inst = self._instance(instance_id)          # gone with its Mapping or not: never refused
+                self._map_pointer.put(inst.id if inst is not None else instance_id, None)
+            else:
+                self._map_pointer.put(self._mapping(instance_id).id, mapping_module.pointer_place(at))
 
     def _mapping(self, instance_id):
         inst = self._known_instance(instance_id)

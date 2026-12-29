@@ -433,7 +433,7 @@ One rectangle of a **Combine**'s output: what one output of the splitter shows, 
 _Avoid_: region (a Mapping's input region), quadrant
 
 **Edit mode**:
-A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, so you align by watching the wall (#68).
+A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, and a round pointer where the mouse is over that pane's Output view (#962), so you align by watching the wall (#68).
 _Avoid_: overlay mode, calibration mode
 
 **Test card**:

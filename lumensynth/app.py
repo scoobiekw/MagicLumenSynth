@@ -154,6 +154,10 @@ HTTP API (JSON in and out):
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/map_pointer       {"id", "at": [x, y] or null}: the Mapping pane's mouse over that
+                              Mapping's Output view, as shares of its output, for edit mode to
+                              draw on the wall (Host.map_pointer, #962); null: gone. Taken at
+                              the start of the next frame: {"ok"}
   POST /api/edit_lock         {"locked"}: lock editing on air, or unlock it until the Outputs have
                               gone off air (edit_lock.py): {"ok", "edit_lock"}. While it is locked,
                               whatever would rebuild the running patch is refused: such an edit,
@@ -782,7 +786,8 @@ class _Server(ThreadingHTTPServer):
 
 # Posts that change nothing a poll's slow parts are built from (page_state.py): a control message tells
 # the host's listeners itself (Host.revision), and the rest only ask (some every half second).
-ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy"})
+ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy",
+                          "/api/map_pointer"})
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
 
 
@@ -1270,6 +1275,7 @@ class App:
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
+                            "pointer_hold": mapping_module.POINTER_HOLD,  # how long its mouse stays on the wall,
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
                             "snap_lines": list(mapping_module.SNAP_LINES),   # where its drags snap (#960),
                             "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
@@ -2723,6 +2729,16 @@ class App:
         return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
 
     @needs_host
+    def map_pointer(self, host, instance_id, at):
+        """POST /api/map_pointer (#962). Taken between frames, so it never fights a frame for the
+        host's lock, and a page that sends one at a time sends no more than one a frame."""
+        try:
+            host.at_next_frame(lambda: host.map_pointer(str(instance_id), at))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    @needs_host
     def lock_edits(self, host, locked):
         """Lock editing on air, or unlock it by hand (POST /api/edit_lock; Host.lock_edits): {"ok",
         "edit_lock"}."""
@@ -3143,6 +3159,8 @@ def _handler(app):
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/map_pointer":
+                return self._json(app.map_pointer(body.get("id", ""), body.get("at")))
             if path == "/api/edit_lock":
                 return self._json(app.lock_edits(body.get("locked") is not False))
             if path == "/api/shader":
