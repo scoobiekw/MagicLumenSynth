@@ -36,7 +36,7 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         "short_label"; "" or null: none, so it is its name shortened. Compiles nothing; a step of
         the node graph's Undo, as a rename is. /lumensynth/<instance>/short_label <text> too
     {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
-    map_order, map_surface, map_cycle, map_mask: a Mapping's surfaces and masks (mapping.py has their forms), kept
+    map_order, map_surface, map_cycle, map_mask, map_fit: a Mapping's surfaces and masks (mapping.py has their forms), kept
     in its "mapping" field. Compile nothing.
     {"op": "color", "id": "mapping1", "color": "#5aaaff"}: a Mapping's colour (mapping.py,
         #461), kept in its "colour" field. Compiles nothing; a step of the node graph's Undo, as a
