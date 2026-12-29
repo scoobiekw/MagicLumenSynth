@@ -1351,6 +1351,22 @@ def test_a_small_step_of_the_focus_is_one_short_run_whatever_readback_says(runni
     assert r.value("focus") == pytest.approx(_focused(r), abs=0.006) and not commands_of(r.cam, 0x48)
 
 
+def test_a_focus_step_as_the_rocker_is_let_go_runs_no_longer_than_any_other(running):
+    """Both in one frame, the other way (a scene recalled, two fingers): the step's clock had stood
+    still since the last step, so the lens was sent back for all of that time, to its end."""
+    r = running(ReadsLate())
+    assert r.run(WAIT, until=lambda: r.value("gain") != 0)
+    r.send("focus_mode", "manual")
+    r.run(0.5)
+    r.send("focus_speed", -1.0)
+    r.run(1.5)
+    r.send("focus_speed", 0.0)
+    r.send("focus", r.value("focus") + 0.005)
+    at = r.cam.focus_axis.pos
+    r.run(1.5)
+    assert not r.cam.focus_axis.moving and abs(r.cam.focus_axis.pos - at) < 47 * 0.6
+
+
 def test_a_small_step_of_the_zoom_is_one_short_run_and_quick_ones_join_up(running):
     """A tap of the controller's zoom + or \u2212, 2%: the lens drives that way for a moment, no jump to
     a position (one sent during another's move pauses the lens: measured on the Tongveo), and taps

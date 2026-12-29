@@ -856,7 +856,6 @@ class Settings:
         if self.focusing is not None:       # it has run since the last frame
             ran = self._way() * (now - self.stepped)
             self.steps = 0.0 if abs(ran) >= abs(self.steps) and ran * self.steps > 0 else self.steps - ran
-        self.stepped = now
         way = (self.steps > 0) - (self.steps < 0)
         if way and self.focusing is not None and way != self._way():
             return 0                        # turned round: stopped first
@@ -930,6 +929,7 @@ class Settings:
                     self.driven = now
                     self.stopping = None if s else (self._way(), None, now, False)
                 self.focusing = drive if s else None
+            self.stepped = now                      # every frame: a step may begin while another drive runs
             self._rest(at if fresh else None, manual, now, client)
             self._keep_manual(params, rb.get("zoom"), now, client)
         if direct and manual:
