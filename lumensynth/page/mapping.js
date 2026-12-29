@@ -440,7 +440,8 @@ const mappingPane = (() => {
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
     const lines = el("div", {className: "map-where"});
     lines.append(where.wall, where.view, where.moving);
-    box.append(head, lines, buildCamera(), body);
+    box.append(head, lines, mapWizard.element({screenOf, boxName, view: () => view, output: () => setView("to")}),     // #963
+               buildCamera(), body);
     box.hint = hint;
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -804,6 +805,7 @@ const mappingPane = (() => {
     state = s;
     const inst = follow(s);
     drawPicker();
+    mapWizard.update(s, inst);              // the steps under the lines (mapwizard.js)
     if (!inst) {
       setText(where.wall, "No Mapping in this patch");
       setText(where.view, ""); setText(where.moving, "");

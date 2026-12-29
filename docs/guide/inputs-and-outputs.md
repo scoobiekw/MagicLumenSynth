@@ -82,8 +82,9 @@ what feeds it, measures this computer, and suggests a size. [The Canvas wizard](
 
 ## Map to projectors
 
-Add one **Mapping** for each projector, and wire the picture into it. **View > Projector window** puts it on a
-screen. **Identify screens** there shows each screen's number.
+Add one **Mapping** for each projector. The **Mapping** pane's guide takes you through it. By hand: wire the
+picture into the Mapping, then **View > Projector window** puts it on a screen, and **Identify screens** there
+shows each screen's number.
 
 The top of the **Mapping** pane says where you are:
 
@@ -94,13 +95,35 @@ The top of the **Mapping** pane says where you are:
 - **What you are looking at** (Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
+### The guide
+
+Under those lines, five steps set up a projector, the test card first. The guide shows by itself while the Mapping
+has no picture or no screen; after that, its **Guide** button brings it back. Nothing changes until you press a
+button, and each button says under its name whether it changes the wall.
+
+1. **Picture**: what the projector shows. Video Out's picture is picked for you. Where there is no Mapping yet, this
+   adds one.
+2. **Screen**: which screen is the projector. **Identify screens** puts each screen's number on it; **Open on
+   screen N** fills that screen with the Mapping. On a Mac there are no projector windows: send the picture to the
+   projector with other software, over Syphon, and go on.
+3. **Aim**: **Show test card**, then move and focus the projector.
+4. **Fit**: drag the four corners until the edges on the wall sit where you want them.
+5. **Done**: **Finish** turns the test card and outlines off. **Another projector** sets up the next one. With two or
+   more, **Show the blend helper** takes you to where overlapping projectors are blended.
+
+The guide makes ordinary edits, so while an Output is on air it asks you to unlock editing before it adds or wires
+anything. Close it at any time (**✕**): the patch keeps what you have done, and the guide opens again at the step
+the patch has reached.
+
+### Fit by hand
+
 In the **Mapping** pane:
 
-1. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
-2. Drag a surface's four corners until it fits. That is its **corner pin**. Arrow keys nudge.
-3. For a curved screen, use **Bend**, or move the points of its **mesh**.
-4. Add a **mask** to keep light off something.
-5. Press <kbd>T</kbd> for a test card.
+1. Press <kbd>T</kbd> for a test card, then move and focus the projector.
+2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
+3. Drag a surface's four corners until it fits. That is its **corner pin**. Arrow keys nudge.
+4. For a curved screen, use **Bend**, or move the points of its **mesh**.
+5. Add a **mask** to keep light off something.
 
 **Keystone** moves every surface of a projector together.
 
