@@ -563,7 +563,7 @@ def test_each_side_is_a_parameter_in_the_crop_group_with_a_tip(side):
     assert p.tip
 
 
-def test_a_patch_saved_before_crop_draws_the_same(card):
+def test_a_patch_saved_before_crop_opens_at_its_version_with_no_crop(card):
     """The version stays: a patch that pins it gets the new Geometry, with no crop."""
     card.load_patch({"format": 3,
                      "instances": [{"id": "src", "module": "testcard"},
