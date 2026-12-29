@@ -1922,7 +1922,7 @@ def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one
     a = App(tmp_path, None, "--patch", str(patch))
     try:
         config = a.json("/api/config")
-        assert "mapping" in config["layout"]["optional"] and config["layout"]["names"]["mapping"] == "Mapping"
+        assert "mapping" in config["layout"]["optional"] and config["layout"]["names"]["mapping"] == "Outputs"
         assert config["mapping"]["nudge"] == {"step": 1, "shift": 10, "alt": 0.1}
         assert a.post("/api/layout", {"op": "tab", "pane": "mapping", "to": "parameters"})["ok"]
         assert a.post("/api/layout", {"op": "activate", "pane": "parameters"})["ok"]

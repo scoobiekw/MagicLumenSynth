@@ -448,12 +448,12 @@ def test_mapping_is_in_add_module_under_outputs_and_new_ones_are_named_mapping_n
     with make_host(ctx) as host:
         host.load_patch({"format": 1, "instances": [], "wires": []})
         offered = node_graph.describe(host)
-        assert any(m["id"] == "mapping" and m["name"] == "Mapping" for m in offered["modules"])
+        assert any(m["id"] == "mapping" and m["name"] == "Viewport Out" for m in offered["modules"])
         assert node_graph.category(host.registry.get("mapping")) == "Outputs"
         first, second = host.add_instance({"module": "mapping"}), host.add_instance({"module": "mapping"})
         names = {i["id"]: i["name"] for i in host.patch()["instances"]}
     assert (first, second) == ("mapping1", "mapping2")
-    assert names == {"mapping1": "Mapping 1", "mapping2": "Mapping 2"}
+    assert names == {"mapping1": "Viewport Out 1", "mapping2": "Viewport Out 2"}
 
 
 # --- The editor pane's edits (#66): moving, turning and scaling a selection of points

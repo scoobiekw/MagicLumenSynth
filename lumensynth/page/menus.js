@@ -333,7 +333,7 @@ const menubar = (() => {
         wizardField("Each", "projector", "1920x1080", "7em"), wizardField("Overlap px", "overlap", "0", "4em"));
       controller.append(wizardField("Its input", "input", "3840x2160", "7em"));
       const show = () => { projectors.hidden = wizardAnswers.feed !== "projectors"; controller.hidden = wizardAnswers.feed !== "controller"; };
-      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Mapping)"), projectors,
+      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Viewport Out)"), projectors,
         choice("controller", "One wall controller or processor input (Video Out, NDI Out, Full Screen or a Combine feeds it)"), controller,
         choice("", "Neither: only what this computer can draw"));
       show();
@@ -404,7 +404,7 @@ const menubar = (() => {
       t.innerHTML = `<tr><th>Output</th><th>Sends</th><th>From the canvas now</th>${rec.size ? `<th>At ${size(rec.size)}</th>` : ""}</tr>`;
       for (const o of r.outputs) {
         const tr = t.insertRow();
-        const other = o.kind === "combine" ? "its Mappings' own" : "the canvas as it is";
+        const other = o.kind === "combine" ? "its Viewport Outs' own" : "the canvas as it is";
         tr.insertCell().textContent = o.name || o.id;
         tr.insertCell().textContent = size(o.size);
         tr.insertCell().textContent = o.kind === "mapping" ? scalePair(o.scale) : other;
@@ -414,7 +414,7 @@ const menubar = (() => {
     } else {
       wizardPara(box, "No Outputs in this patch yet.", "dim");
     }
-    wizardPara(box, "Mappings scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
+    wizardPara(box, "Viewport Outs scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
     const target = rec.size || fallback;
     const set = async () => {
       const done = await api("/api/canvas", {width: target[0], height: target[1]});
@@ -1262,7 +1262,7 @@ const menubar = (() => {
         reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
         tr.insertCell().append(reset);
       }
-      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Mapping stage's too."}));
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers work on the Outputs pane's stage too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});

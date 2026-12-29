@@ -101,7 +101,7 @@ const mapWizard = (() => {
       const now = target && pictureWire();
       const wired = now && list.find(o => o.from[0] === now.from[0] && o.from[1] === now.from[1]);
       const locked = !!(state.edit_lock && state.edit_lock.locked);
-      const does = target ? `wire it into ${target.name}` : "add a Mapping (the box that feeds one projector) and wire the picture into it";
+      const does = target ? `wire it into ${target.name}` : "add a Viewport Out (the box that feeds one projector) and wire the picture into it";
       if (locked) {
         v.warn.push(`Editing is locked while ${state.edit_lock.on_air.join(", ")} is on air, so nothing can be added or wired. `
                     + "Press Unlock editing first.");
@@ -205,7 +205,7 @@ const mapWizard = (() => {
       const left = isOn("test_card") ? "The test card is still on: the Test card button above turns it off." : "";
       return {closed: true, warn: left ? [left] : []};
     }
-    if (waiting) return {step: 1, say: ["Adding the Mapping…"], warn: [], select: null, buttons: []};
+    if (waiting) return {step: 1, say: ["Adding the Viewport Out…"], warn: [], select: null, buttons: []};
     const n = step(), mine = inst && !adding ? inst : null;
     const wall = mine && (hasScreen(mine) || elsewhere.has(mine.id)) ? NOW : NOT_YET;    // opening counts as on it
     const v = {step: n, say: [], warn: [], select: null, buttons: []};
@@ -384,7 +384,7 @@ const mapWizard = (() => {
     const warnings = v.warn.map(w => el("div", "wiz-warn", w));
     if (v.closed)
       return [row(button({act: "guide", text: "Guide", tag: SAME}),
-                  el("span", "wiz-about", "Puts this Mapping on a projector, step by step.")), ...warnings];
+                  el("span", "wiz-about", "Puts this Viewport Out on a projector, step by step.")), ...warnings];
     const steps = el("div", "wiz-steps");
     steps.append(...STEPS.map((name, i) => el("span", "wiz-step" + (i + 1 === v.step ? " now" : ""), `${i + 1} ${name}`)));
     const x = el("button", "wiz-close", "✕");

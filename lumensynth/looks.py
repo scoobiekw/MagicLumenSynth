@@ -24,6 +24,7 @@ from . import groups as groups_module
 from . import short_labels
 from .edits import ADD
 from .edits import ADD_WIRE_OP
+from .edits import default_name
 from .edits import readable
 from .edits import renumber
 from .manifest import ManifestError
@@ -119,9 +120,9 @@ def _point(p):
 def _fresh_name(inst, new_id, taken):
     """A pasted instance's display name: a default one ("Key 1") follows its new id ("Key 2");
     the performer's own gets a number while another instance has it ("Grade 2")."""
-    old = inst.get("name")
-    if not isinstance(old, str) or not old.strip() or old == readable(str(inst.get("id"))) or old == inst.get("id"):
-        old = readable(new_id)
+    old, iid, module = inst.get("name"), str(inst.get("id")), inst.get("module")
+    if not isinstance(old, str) or not old.strip() or old in (readable(iid), default_name(iid, module), inst.get("id")):
+        old = default_name(new_id, module)
     name, n = old, 2
     while name.lower() in taken:
         name, n = f"{old} {n}", n + 1

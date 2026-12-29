@@ -157,7 +157,7 @@ def test_a_scan_can_be_cancelled_through_the_host(host, monkeypatch):
 
 def test_a_scan_needs_a_mapping_a_camera_in_and_a_ptz(host):
     host.load_patch(patch())
-    with pytest.raises(ValueError, match="isn't a Mapping"):
+    with pytest.raises(ValueError, match="isn't a Viewport Out"):
         host.start_scan("cam1", "cam1")
     with pytest.raises(ValueError, match="isn't a Camera In"):
         host.start_scan("map1", "src1")

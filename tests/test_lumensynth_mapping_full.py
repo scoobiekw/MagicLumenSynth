@@ -77,7 +77,7 @@ class Page:
         self.until("document.querySelector('#menubar button.top').getBoundingClientRect().top >= 0")
         self.press("[...document.querySelectorAll('#menubar button.top')].find(b => b.textContent === 'View')")
         item = ("[...document.querySelectorAll('ul.menu li')]"
-                ".find(li => li.querySelector('.label')?.textContent === 'Mapping')")
+                ".find(li => li.querySelector('.label')?.textContent === 'Outputs')")
         self.until(f"!!({item})")
         checked = self.js(f"({item}).getAttribute('aria-checked')")
         self.press(item)

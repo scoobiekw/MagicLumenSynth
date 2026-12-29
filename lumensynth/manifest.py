@@ -5,6 +5,8 @@ the host reads the manifest and runs the passes. A manifest says:
 
   id, version       "pattern", "0.1.0" (a patch pins the version it was made with)
   name              shown to the performer
+  tip               a sentence or two on when to use the module, above its name and id in the
+                    add menu's tooltip (the Outputs': all of the canvas, or part of it)
   inputs, outputs   ports: [{"id", "kind", "name"}]; the first output is the main output.
                     A phase output may carry a pair (phases in R and G, as crossed gratings):
                     "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
@@ -425,6 +427,7 @@ class Manifest:
     plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
     folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
     file: str = field(default=None, compare=False)          # the file a shader's or plugin's module was read from
+    tip: str = ""               # when to use it: the add menu's tooltip
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
     vertex: str = ""            # its own pass's vertex stage, includes resolved (none: the host's)
@@ -578,11 +581,12 @@ class Manifest:
                 params.append(p)
                 continue
             n = sum(1 for o in inputs + outputs if o.row == p.per_port)
-            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port)) for i in range(1, n + 1)]
+            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port),
+                               name=f"{p.name} {i}" if p.name else "") for i in range(1, n + 1)]
         taken = {p.id for p in params}
         for lst in dict.fromkeys(p.per_item for p in per_item):
             for item in (items or {}).get(lst, ()):
-                params += [replace(p, id=f"{item}_{p.id}", per_item=None, item=(p.id, item)) for p in per_item
+                params += [replace(p, id=f"{item}_{p.id}", per_item=None, item=(p.id, item), name="") for p in per_item
                            if p.per_item == lst and f"{item}_{p.id}" not in taken]
         return replace(self, inputs=inputs, outputs=outputs, parameters=tuple(params))
 
@@ -804,7 +808,8 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), down=down, around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     absorbs=absorbs, weighs=tuple(weighs), down=down, around=around, bend=bend, tip=str(raw.get("tip", "")), name=str(raw.get("name", "")),
+                     shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())),
                      retired_choices=tuple(retired_choices), perform=perform, multiline=multiline)
 
@@ -1253,7 +1258,7 @@ def load_manifest(folder):
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
+                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex, tip=str(raw.get("tip", "")),
                     rests=_rests(raw, mix, params, where),
                     neutral=_neutral(raw, mix, params, histories, prepasses, where),
                     cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where), search=_search(raw, where))

@@ -189,7 +189,7 @@ def test_edit_renames_the_selected_box_and_view_fits_the_graph():
 def test_view_opens_the_mapping_pane_over_the_whole_window_in_every_window_with_or_without_a_mapping():
     for window in ("main", "window2"):
         for ctx in (CTX, {**CTX, "mappings": [("map1", "Mapping 1")]}):
-            full = item(menu_of(menu.build(window, ctx), "View"), "Mapping")
+            full = item(menu_of(menu.build(window, ctx), "View"), "Outputs")
             assert full["action"] == "mapping_full" and full.get("enabled", True)
             assert "checked" in full                               # the page's own, as MIDI Learn buttons
     assert "mapping_full" in menu.ACTIONS

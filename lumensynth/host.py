@@ -3447,7 +3447,7 @@ class Host:
         """The Mapping pane's mouse on `instance_id`'s Output view, at [x, y] as shares of the
         output (None: gone), which edit mode draws as a pointer on the wall (#962). Not an edit of
         the patch: not saved, no step of Undo, nothing rebuilt, so it works while editing is
-        locked. Raises ValueError for an instance that isn't a Mapping or a place that isn't one."""
+        locked. Raises ValueError for an instance that isn't a Viewport Out or a place that isn't one."""
         with self.lock:
             if at is None:
                 inst = self._instance(instance_id)          # gone with its Mapping or not: never refused
@@ -3458,7 +3458,7 @@ class Host:
     def _mapping(self, instance_id):
         inst = self._known_instance(instance_id)
         if not mapping_module.is_mapping(inst):
-            raise ValueError(f"{instance_id!r} isn't a Mapping")
+            raise ValueError(f"{instance_id!r} isn't a Viewport Out")
         return inst
 
     def mapping(self, instance_id):
@@ -3469,7 +3469,7 @@ class Host:
         it), "no_one_to_one": {surface id: why it can't be 1:1 (mapping.not_straight, #972)}, for
         those that can't, "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
-        instance that isn't a Mapping."""
+        instance that isn't a Viewport Out."""
         with self.lock:
             inst = self._mapping(instance_id)
             self._place_viewports()
@@ -4601,7 +4601,7 @@ class Host:
                 continue
             raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
-                raise ManifestError(f"{raw['id']} isn't a Mapping")
+                raise ManifestError(f"{raw['id']} isn't a Viewport Out")
             if op == mapping_module.MAP_SELECT:        # the editor's selection: nothing to apply
                 sid = e.get("surface")
                 try:
@@ -4685,13 +4685,13 @@ class Host:
     def _blend_mappings(before, ids):
         """The blend helper's Mappings' patch entries, in its order. Raises ManifestError."""
         if not isinstance(ids, list) or not ids:
-            raise ManifestError(f"the blend helper's ids are a list of Mappings, not {ids!r}")
+            raise ManifestError(f"the blend helper's ids are a list of Viewport Outs, not {ids!r}")
         raws = [edits_module.instance(before, iid) for iid in ids]
         for raw in raws:
             if raw.get("module") != mapping_module.MODULE:
-                raise ManifestError(f"{raw['id']} isn't a Mapping")
+                raise ManifestError(f"{raw['id']} isn't a Viewport Out")
         if len({raw["id"] for raw in raws}) != len(raws):
-            raise ManifestError("the blend helper names each Mapping once")
+            raise ManifestError("the blend helper names each Viewport Out once")
         return raws
 
     def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None, footprints=None, align=None):

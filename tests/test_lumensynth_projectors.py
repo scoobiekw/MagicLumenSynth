@@ -626,7 +626,7 @@ def test_the_menu_ticks_no_other_projectors_screen_for_a_missing_one():
 def test_without_mappings_the_projector_menu_says_why():
     view = menu.build("main", {})["menus"][2]["items"]
     pw = next(i for i in view if i.get("label") == "Projector window")
-    assert not pw["enabled"] and "Mapping" in pw["title"]
+    assert not pw["enabled"] and "Viewport Out" in pw["title"]
     headless = {"projector_outputs": [{"id": "map1", "name": "Map", "screen": None}], "projector_error": "Windows only"}
     pw = next(i for i in menu.build("main", headless)["menus"][2]["items"] if i.get("label") == "Projector window")
     assert not pw["enabled"] and pw["title"] == "Windows only"

@@ -29,7 +29,7 @@ pane **>** **Main window**, **Window 2** and so on or **New window**, or **Windo
 | **Perform** | The few settings you picked for the show |
 | **Master clock** | Tempo, beat and bar |
 | **Group library** | Saved Groups, ready to place or Swap in |
-| **Mapping**, **Canvas** | Placing the picture on projectors |
+| **Outputs**, **Canvas** | Placing the picture on projectors and walls |
 | **Matrix** | A Matrix router's grid of inputs and outputs |
 | **DMX**, **Audio** | What those inputs receive |
 | **Shader manager** | Your shaders, plugins and presets |

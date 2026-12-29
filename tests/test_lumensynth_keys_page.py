@@ -209,7 +209,7 @@ def rows():
 def test_the_page_groups_every_action_by_scope_with_its_keys_as_this_platform_names_them():
     model = keys.page(mac=False)
     assert model["profile"] == "LumenSynth"
-    assert [g["name"] for g in model["groups"]] == ["Global", "Performing", "Node graph", "Mapping", "Canvas"]
+    assert [g["name"] for g in model["groups"]] == ["Global", "Performing", "Node graph", "Outputs", "Canvas"]
     assert sum(len(g["actions"]) for g in model["groups"]) == len(keys.ACTIONS)
     r = rows()
     assert [k["shown"] for k in r["save_as"]["keys"]] == ["Ctrl+Shift+S"]
@@ -221,7 +221,7 @@ def test_the_page_groups_every_action_by_scope_with_its_keys_as_this_platform_na
 
 def test_a_pane_key_over_a_global_or_performing_key_is_a_grey_note_not_a_conflict():
     r = rows()
-    assert "In Mapping, T is" in " ".join(r["tap_tempo"]["notes"])
+    assert "In Outputs, T is" in " ".join(r["tap_tempo"]["notes"])
     assert "over Performing's Tap tempo" in " ".join(r["map_test_card"]["notes"])
     assert not any(row["conflicts"] or row["lost"] for row in r.values())    # the Profile has none
 

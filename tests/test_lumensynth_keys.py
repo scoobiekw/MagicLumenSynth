@@ -323,7 +323,7 @@ def test_paste_keeps_the_browsers_paste_which_reads_the_clipboard():
 def test_help_lists_every_action_under_its_scope():
     rows = menu.build("main", {})["shortcuts"]
     headings = [r[0] for r in rows if len(r) == 1]
-    assert headings[:4] == ["Global", "Performing", "Node graph", "Mapping"]
+    assert headings[:4] == ["Global", "Performing", "Node graph", "Outputs"]
     for a in keys.ACTIONS:
         if not a.keys:
             continue
