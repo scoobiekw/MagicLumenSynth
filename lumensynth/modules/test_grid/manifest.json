@@ -1,0 +1,24 @@
+{
+  "id": "test_grid",
+  "version": "0.1.0",
+  "name": "Test grid",
+  "inputs": [],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "parameters": [
+    {"id": "color", "perform": true, "type": "color", "default": "#808080", "group": "Color",
+     "tip": "The flat ground color under the lines: nothing else varies it, so an uneven blend shows as a lighter or darker band"},
+    {"id": "line_color", "type": "color", "default": "#ffffff", "group": "Color",
+     "tip": "The color of the lines and circles"},
+    {"id": "squares", "type": "float", "whole": true, "range": [2, 32], "default": 8, "group": "Grid",
+     "tip": "How many grid squares down the canvas's height"},
+    {"id": "line_width", "type": "float", "unit": "px", "range": [1, 12], "default": 2, "group": "Grid",
+     "tip": "How wide the lines are on a 1080-line canvas; a taller one draws them wider to match, never under a pixel. The two center lines are twice as wide"},
+    {"id": "lines", "perform": true, "type": "float", "range": [0, 1], "default": 1, "group": "Grid",
+     "tip": "How strongly the lines and circles show; 0 leaves only the flat ground, to judge a blend by itself"}
+  ],
+  "passes": [
+    {"fragment": "test_grid.frag"}
+  ]
+}
