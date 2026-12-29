@@ -42,7 +42,7 @@ Wedge (Polarizer)      ──► input 3 ┘            output 2 ──► To ot
 
 ## Try this
 
-- Choose a display in **Projector**'s Display, then press Ctrl+Shift+D: every Full Screen goes
+- Choose a display in **Projector**'s Display, then press Ctrl+Shift+D: every projector goes
   off and on again (the "disable outputs" key).
 - Send `/lumensynth/matrix/output1 3` over OSC: on the next beat the projector shows the Wedge
   while the other apps keep the Spiral.

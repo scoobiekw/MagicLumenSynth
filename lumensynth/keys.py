@@ -85,7 +85,7 @@ ACTIONS = (
     Action("fullscreen", "Fullscreen", GLOBAL, ("F11",)),
     # Ctrl, not Mod, on a Mac too: the way back from a Full Screen over the app's own display, as
     # every message about it says (screens.py, the page's coverOk)
-    Action("outputs_toggle", "Full Screen outputs off, and on again (also on a Full Screen window)", GLOBAL,
+    Action("outputs_toggle", "Every projector off, and on again (also on a projector or Full Screen window)", GLOBAL,
            ("Ctrl+Shift+D",)),
     Action("blackout", "Blackout: every Output fades to black over File > Settings' beats, and back "
                        "(whatever has the focus; also on a Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),

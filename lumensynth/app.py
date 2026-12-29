@@ -105,7 +105,9 @@ HTTP API (JSON in and out):
                               and for the Mapping pane's wizard (#963) "projector_screens":
                               [{"n", "name", "x", "y", "width", "height", "app": the app's own
                               window is on it}] as Identify numbers them, "projector_error":
-                              why there are no projector windows here, or null, and
+                              why there are no projector windows here, or null,
+                              "projectors": the pane's list of the patch's projectors
+                              (Host.projector_list, #967), and
                               "patches_opened": how many patches have been opened (Host)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
@@ -1672,6 +1674,7 @@ class App:
                 "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
                 "projector_screens": [dict(s, app=s["name"] in host.sends.projectors.app_screens)
                                       for s in host.sends.projectors.screen_list()],
+                "projectors": host.projector_list(),
                 "projector_error": host.sends.projectors.why_not(), "patches_opened": host.patches_opened,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),

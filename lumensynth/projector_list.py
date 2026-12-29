@@ -1,0 +1,129 @@
+"""The patch's projectors, as the list at the top of the Mapping pane shows them (#967): one line
+for each Mapping and Combine, the Outputs that can open a projector window (projectors.py), whether
+that window is open, closed with its screen kept, or has no screen yet (a line of kind "none").
+
+The screens are numbered as Identify numbers them (projectors.Projectors.screen_list). A line whose
+picture is on a screen through a Full Screen wired to it says so in words.
+
+What the page changes a line with compiles nothing, so the on-air edit lock lets it through: a
+window's screen and its opening and closing are map_screen edits (a new screen for a closed one:
+the edit twice, the screen and then null), and blackout is the Output's `blackout` parameter."""
+from . import combine as combine_module
+from . import mapping as mapping_module
+from .projectors import described
+from .projectors import place
+from .projectors import wanted
+
+WHERE = ("name", "x", "y", "width", "height")   # a stored screen's fields (map_screen's)
+
+
+def _line(inst, kind, on, note="", **fields):
+    return {"id": inst.id, "name": inst.name, "kind": kind, "on": on, "screen": None, "in_window": False,
+            "missing": None, "stored": None, "blackout": bool(inst.values.targets["blackout"]), "note": note,
+            **fields}
+
+
+def _gone(screen):
+    """What a stored screen that isn't connected is called, with its size."""
+    name, width, height = (screen.get(k) for k in ("name", "width", "height"))
+    size = f" {width} × {height}" if name and width and height else ""
+    return f"{described(screen)}{size}: not connected"
+
+
+def stored_screens(instances):
+    """{id: the screen kept} of each Mapping and Combine among `instances` that has a projector
+    window, open or closed."""
+    found = {i.id: i.send.projector_screen(i) for i in instances if _is_source(i)}
+    return {iid: s for iid, s in found.items() if isinstance(s, dict)}
+
+
+def switched_on(instances, screens):
+    """The ids of the projectors among `instances` that are on: the Full Screens, and the windows
+    `screens` (stored_screens) asks for."""
+    return [i.id for i in instances
+            if ("fullscreen" in i.manifest.services and i.values.targets["on"]) or wanted(screens.get(i.id))]
+
+
+def as_edit(screen):
+    """A kept screen as map_screen takes it, which opens its window."""
+    return {k: screen[k] for k in WHERE if k in screen}
+
+
+def _placed(projectors, stored):
+    """Where each stored screen of `stored` ({id: screen}) finds its monitor: the open windows'
+    as they are placed (projectors.place), then each closed one's, as it would be opened."""
+    placed = place(projectors.monitors, {i: s for i, s in stored.items() if wanted(s)}, projectors.app_screens)
+    held = projectors.app_screens | {m.name for m, _ in placed.values() if m is not None}
+    for iid, screen in stored.items():
+        if not wanted(screen):
+            placed.update(place(projectors.monitors, {iid: screen}, held))
+    return placed
+
+
+def _window(inst, screen, found, projectors, statuses):
+    """The line of a Mapping's or Combine's projector window: `screen` its stored one, `found`
+    (monitor, how) where that finds a monitor."""
+    on = wanted(screen)
+    stored = as_edit(screen)
+    if not stored:
+        line = _line(inst, "window", on, stored=stored, in_window=True)
+    else:
+        monitor, how = found
+        # one of its size standing in isn't the screen that was chosen (#350)
+        stands_in = how == "size" and any(k in stored for k in ("name", "x", "y"))
+        number = projectors.monitors.index(monitor) + 1 if monitor is not None else None
+        if number is not None and not stands_in:
+            line = _line(inst, "window", on, stored=stored, screen=number)
+        else:
+            there = statuses.get(inst.id, {})
+            if on and there.get("showing"):         # where the open window is, as it was placed
+                number = there["number"]
+            instead = f"Showing on screen {number} instead" if number else "Showing in a window"
+            line = _line(inst, "window", on, stored=stored, missing=_gone(stored), note=instead if on else "")
+    why = projectors.why_not()
+    if why is not None:                 # nothing is listed here, so nothing is known to be missing
+        line.update(screen=None, missing=line["missing"] and described(stored), note=why if on else "")
+    elif on and (error := statuses.get(inst.id, {}).get("error")):
+        line["note"] = error
+    return line
+
+
+def _is_source(inst):
+    return mapping_module.is_mapping(inst) or combine_module.is_combine(inst)
+
+
+def _reached(inst, instances):
+    """The instances `inst`'s picture reaches by wires, the nearest first."""
+    out = [inst]
+    for source in out:                  # grows as it is walked
+        out += [i for i in instances if i not in out and any(at == source.id for at, _ in i.wires.values())]
+    return out[1:]
+
+
+def lines(instances, projectors, screens):
+    """The list, in the patch's order. `instances`: the running graph's (the host locked);
+    `projectors`: projectors.Projectors; `screens`: screens.Screens.
+
+    A line: {"id", "name", "kind": "window" | "none", "on",
+    "screen": the number of the chosen screen, or None, "in_window": whether "In a window" is
+    chosen, "missing": what the chosen screen is called while it isn't among the screens, or None,
+    "stored": the screen as map_screen takes it ({} for one on no screen of its own),
+    "blackout", "note": what else to say of it, or ""}."""
+    sources = [i for i in instances if _is_source(i)]
+    stored = stored_screens(instances)
+    placed = _placed(projectors, stored)
+    statuses, full = projectors.statuses(), screens.statuses()       # full: the Full Screens'
+    out = []
+    for inst in sources:
+        line = (_window(inst, stored[inst.id], placed.get(inst.id), projectors, statuses) if inst.id in stored
+                else _line(inst, "none", False))
+        reached = _reached(inst, instances)
+        through = next((i.name for i in reached if full.get(i.id, {}).get("showing")), None)
+        into = next((i.name for i in reached if _is_source(i)), None)
+        if through is not None:
+            words = f"On a screen through {through}"
+        else:
+            words = f"Goes into {into}" if line["kind"] == "none" and into is not None else ""
+        line["note"] = "; ".join(x for x in (line["note"], words) if x)
+        out.append(line)
+    return out

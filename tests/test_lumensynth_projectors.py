@@ -117,8 +117,9 @@ class Backend:
     def poll(self):
         self.polls += 1
 
-    def window(self, monitor, size, title, on_close):
+    def window(self, monitor, size, title, on_close, on_toggle=None):
         w = Window(self, monitor, size, title, on_close)
+        w.on_toggle = on_toggle             # what Ctrl+Shift+D on the window calls
         self.windows.append(w)
         self.log.append(("open", title, monitor.name if monitor else None))
         return w

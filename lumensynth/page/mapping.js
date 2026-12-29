@@ -4,7 +4,8 @@
 // Canvas view, else the one it showed, else the patch's first. Under the header it says where you
 // are (MagicLumenSynth#956): which screen, whether a drag shows there now, what the view means,
 // which picture, and what a drag or the arrows move (the other surfaces dimmed).
-// The layout (#964; docs/research/mapping-ui-fullscreen.svg): a top bar, the surfaces and masks at
+// The layout (#964; docs/research/mapping-ui-fullscreen.svg): at the very top the patch's
+// projectors (projectors.js, #967), then a top bar, the surfaces and masks at
 // the left, the stage, and at the right the settings of the surface or mask picked in sections that
 // fold, or with none picked (a press on the empty stage, "Projector") the projector's keystone,
 // blend helper and mapping file; hints at the bottom. View > Mapping or "Fill window" lends the pane
@@ -564,7 +565,7 @@ const mappingPane = (() => {
     const wizard = mapWizard.element({screenOf, boxName, output: () => setView("to"), blend: showBlend,     // #963
                                       // in Both the output's corners are in sight whichever stage is worked on
                                       view: () => (other && other.stage.clientWidth ? "to" : view)});
-    box.append(head, lines, wizard, buildCamera(), body, foot);
+    box.append(projectorList.element(), head, lines, wizard, buildCamera(), body, foot);
     box.hint = hint;
     // Filling the window there is no Take button in sight: a tick box or a menu changed with the mouse
     // gives the keys back to the stage, so that Space still Takes
