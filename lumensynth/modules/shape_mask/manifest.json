@@ -1,0 +1,28 @@
+{
+  "id": "shape_mask",
+  "version": "0.1.0",
+  "name": "Shape mask",
+  "inputs": [
+    {"id": "picture", "kind": "picture", "name": "Shape"},
+    {"id": "fill", "kind": "picture", "name": "Fill"}
+  ],
+  "outputs": [
+    {"id": "picture", "kind": "picture", "name": "Picture"}
+  ],
+  "mix": true,
+  "parameters": [
+    {"id": "fills", "type": "choice", "choices": ["light_parts", "whole_shape", "dark_parts"], "default": "light_parts", "group": "Fill",
+     "tip": "Where the picture wired into Fill shows, never outside the shape. Light parts: its white and gray (Threshold says how light). Whole shape: all of it, whatever its colors, as for a solid black shape. Dark parts: the rest of it"},
+    {"id": "shading", "perform": true, "type": "float", "range": [0, 1], "default": 1, "group": "Fill",
+     "tip": "How much of the light parts' own shading the fill keeps: at 1 gray is darker than white, at 0 they fill alike. Whole shape and Dark parts always fill flat"},
+    {"id": "threshold", "perform": true, "type": "float", "range": [0, 1], "default": 0.2, "group": "Fill",
+     "tip": "How bright a part of the shape is before it counts as light: under this it is dark"},
+    {"id": "softness", "type": "float", "range": [0, 0.5], "default": 0.1, "group": "Fill",
+     "tip": "How much brighter than Threshold a part is before it is wholly light: between, it is partly filled"},
+    {"id": "rest", "type": "choice", "choices": ["keep", "clear"], "default": "keep", "group": "Fill",
+     "tip": "The parts of the shape that aren't filled: kept as they are, or clear (see-through)"}
+  ],
+  "passes": [
+    {"fragment": "shape_mask.frag", "include": ["LumenKey.glsl"]}
+  ]
+}

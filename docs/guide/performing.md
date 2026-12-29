@@ -28,6 +28,20 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 - The **Compositor** stacks many pictures as **layers**. Each has its own opacity and blend mode, and you can
   change their order.
 - **Key** and **Luma key** make part of a picture transparent, so another shows through.
+- The **Shape mask** fills a logo or a still with another picture.
+
+### Fill a logo with a picture
+
+1. Load the logo in a **Media** module. It needs a transparent background, so use a PNG that has one.
+2. Add a **Shape mask**. Wire the logo into **Shape** and the picture to fill it with into **Fill**.
+3. Set **fills** to suit the logo:
+    - **light parts** fills its white and gray and leaves the dark parts alone. If some of the dark fills too,
+      raise **threshold**.
+    - **whole shape** fills all of it. Use this for a logo in one color, or a solid black shape.
+    - **dark parts** fills only the dark.
+
+**shading** is how much of the logo's own gray and white still shows in the light parts: at 0 they fill alike.
+Set **rest** to **clear** to see through the parts that aren't filled.
 
 ## Strobe
 
