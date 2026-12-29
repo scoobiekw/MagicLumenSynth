@@ -488,6 +488,7 @@ class SendService(Service):
     nothing while nobody receives it, and a receiver that connects later must be sent a frame
     (PackedSender)."""
     system = None
+    canvas_sized = True         # the frame it encodes is of the canvas's size (Graph.canvas_bytes)
 
     def __init__(self, graph):
         self.graph = graph
@@ -878,6 +879,7 @@ class MappingService(SendService):
     multiplied by its masks' coverage (drawn only when they change), so a mask stays black; the
     edit overlay goes over it all. Its pass fits that into the canvas; after it, encodes that
     as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
+    canvas_sized = False        # its own size (width, height)
 
     def __init__(self, graph):
         super().__init__(graph)
@@ -1311,6 +1313,7 @@ class CombineService(SendService):
     Video Out's frames are, sent under `sender` (empty: nothing) and shown in its projector
     window. status: {"tiles": [{"n", "rect", "input", "from", "name", "size", "placed"}],
     "warning"}, as of the last frame (Host.combine)."""
+    canvas_sized = False        # its own size (width, height)
 
     def __init__(self, graph):
         super().__init__(graph)

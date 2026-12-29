@@ -40,7 +40,7 @@ import math
 STEP = 8                        # px: every size this offers is a multiple of it a side
 SMALLEST = 64                   # px: the shortest side it looks at
 LADDER_HEIGHTS = (540, 640, 720, 800, 960, 1080, 1280, 1440, 1600, 1920, 2160, 2560)    # the rows it lists
-MAX_SIDE = 8192                 # px: the longest side it offers (the App passes host.MAX_CANVAS)
+MAX_SIDE = 8192                 # px: the longest side it offers, where none is given (the App: Host.max_canvas)
 SAME = 0.02                     # a scale within 2 % of 1 is "1:1"
 
 

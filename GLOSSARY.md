@@ -321,7 +321,7 @@ An Audio In's last few seconds of samples, left and right, at its device's rate,
 _Avoid_: audio buffer, recording
 
 **Output**:
-One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out and OMT Out send it as an NDI or Open Media Transport source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Mapping or a Combine: then that module's own size. An Output's sender name is what receivers list it as (NDI and OMT show it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
+One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out and OMT Out send it as an NDI or Open Media Transport source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Mapping or a Combine: then that module's own size. A frame larger than what carries it takes (16384 px a side over Spout, 7680 × 4320 over OMT) isn't sent, and the Output says why. An Output's sender name is what receivers list it as (NDI and OMT show it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
 _Avoid_: sender, sink, destination
 
 **Blackout**:
@@ -547,6 +547,10 @@ _Avoid_: freeze, protect, show mode (the PC's), a Mapping's lock (its surfaces')
 **Quality**:
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
+
+**Canvas**:
+The size a patch is drawn at, width by height, kept in the patch (Edit > Canvas size): every picture wire is that size. It is at most what the graphics card can draw a side (its `GL_MAX_TEXTURE_SIZE`: `Host.max_canvas`), so a patch made for a card that draws a larger one doesn't open here.
+_Avoid_: resolution, render size, frame size (an Output's frame may be its Mapping's own)
 
 **Canvas wizard**:
 File > Canvas wizard… and Edit > Canvas size > Canvas wizard… (scoobiekw/MagicLumenSynth#591, `canvas_wizard.py`): three steps for setting up a projection surface. It asks the surface's shape (any ratio) and what feeds it (blended projectors: how many across and down, each one's px and the overlap; or one wall controller or processor input), measures what a frame costs this computer now (the GPU's time in the modules' passes and the frame thread's CPU time), and gives the canvas to set: the surface's own px in the feed when the frame rate and headroom in File > Settings allow it, else the largest canvas of its shape that they do, which the outputs scale up. The canvas sets only the GPU's share: when the CPU's alone is over, no canvas keeps the rate, and it says which rate the patch keeps. `docs/canvas-wizard.md` has the measurements.

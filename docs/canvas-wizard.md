@@ -24,7 +24,9 @@ the surface at its full resolution, it draws a smaller canvas and the Outputs sc
         overlaps light 5280 × 1080, of which a 3:1 surface is 3240 × 1080;
       - the canvas to set. If the computer can draw the surface's own px at the frame rate, that is
         the canvas. If not, it is the largest canvas of the same shape that the computer can draw in
-        time, and the Outputs scale it up;
+        time, and the Outputs scale it up. It is never larger than the graphics card can draw, but the
+        wizard goes by the time a frame takes, not by graphics memory (**Edit > Canvas size > Custom…**
+        says what a size takes);
       - each canvas of that shape, with the GPU time predicted for it;
       - each Output, and how much it scales the canvas now and at the canvas to set.
 4. **Set** the canvas. Run the wizard again: it has now measured at two canvases, so its

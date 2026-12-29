@@ -21,6 +21,7 @@ Adapted from Magic Moire Studio's live_output.py and the host prototype's Spout 
 imported).
 """
 import ctypes
+import math
 import sys
 import threading
 import time
@@ -36,6 +37,14 @@ from .screens import Screens
 
 GL_TEXTURE_2D = 0x0DE1
 GL_COPY_READ_BUFFER, GL_MAP_READ_BIT = 0x8F36, 0x0001
+# The widest and tallest frame a system carries, px, and why (scoobiekw/MagicLumenSynth#970). NDI's
+# documentation gives no limit, and Syphon shares an OpenGL texture, so neither is listed. OMT's is
+# its codec's (libvmx: VMX_MAX_WIDTH, VMX_MAX_HEIGHT), which makes no encoder for a larger frame.
+FRAME_LIMITS = {
+    "spout": ((16384, 16384), "a Direct3D 11 texture, which it shares, is at most 16384 px a side"),
+    "omt": ((7680, 4320), "its codec takes at most 7680 × 4320 px"),
+}
+
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "omt": "OMT"}
 
 
@@ -611,8 +620,16 @@ class Sends:
             self.status[owner]["waiting"] = waiting
 
     def send(self, system, name, texture, owner):
-        """Send `texture` (RGBA8, sRGB, straight alpha, bottom-up) as `owner`'s frame."""
-        sender = self._sender(system, name, owner)
+        """Send `texture` (RGBA8, sRGB, straight alpha, bottom-up) as `owner`'s frame. One too big
+        for `system` (FRAME_LIMITS) isn't sent, and the status says why."""
+        (most_w, most_h), why = FRAME_LIMITS.get(system, ((math.inf, math.inf), ""))
+        w, h = texture.size
+        fits = w <= most_w and h <= most_h
+        sender = self._sender(system, name, owner, make=fits)
+        if not fits:
+            status = self.status[owner]
+            status["error"] = status["error"] or f"{SYSTEMS[system]} can't send {w} × {h}: {why}"
+            return
         if sender is None:
             return
         if hasattr(sender, "frame_rate"):      # an NDI stream says the host's rate

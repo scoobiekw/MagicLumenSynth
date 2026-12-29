@@ -126,6 +126,9 @@ HTTP API (JSON in and out):
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  GET  /api/canvas/cost       ?width=5760&height=1080: what a canvas of that size takes in graphics
+                              memory (Host.canvas_cost), for the canvas dialog; {"ok", "says",
+                              "warning"}
   GET  /api/canvas/wizard     ?aspect=3:1&feed=projectors&across=3&down=1&projector=1920x1080&overlap=240
                               (or feed=controller&input=3840x2160): the Canvas wizard
                               (App.canvas_wizard): the canvas to draw for that surface and feed
@@ -633,7 +636,7 @@ PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a pas
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
-                                # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
+                                # other, up to what the card draws a side, under Custom… (App.max_canvas)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "quantize": QUANTIZE_ADDRESS, "clock_priority": CLOCK_PRIORITY,
     "restart_on_bar": RESTART_ON_BAR,                                 # <1|0> (#529)
@@ -1257,7 +1260,7 @@ class App:
     # ------------------------------------------------------------ what the page asks
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
-                "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "max_canvas": self.max_canvas, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "quantizes": QUANTIZE_SHORT,                          # the global Quantize's, {value: name}
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
@@ -2132,9 +2135,24 @@ class App:
         ok = host.apply_control_message(str(address), list(args), hand=hand)
         return {"ok": ok, "frame": self.frame}  # read after: the change is in every frame after this one
 
+    @property
+    def max_canvas(self):
+        """The most px a side a canvas may be: what the host's card draws (MAX_CANVAS: no host)."""
+        return MAX_CANVAS if self.host is None else self.host.max_canvas
+
+    @needs_host
+    def canvas_cost(self, host, width, height):
+        """GET /api/canvas/cost, for the canvas dialog as a size is typed: {"ok", "says",
+        "warning"} (Host.canvas_cost), or {"ok": false, "error"} for what isn't a canvas."""
+        try:
+            size = canvas_size(width, height, host.max_canvas)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, **host.canvas_cost(size)}
+
     def set_canvas(self, width, height):
         try:
-            w, h = canvas_size(width, height)
+            w, h = canvas_size(width, height, self.max_canvas)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
 
@@ -2175,7 +2193,7 @@ class App:
             parts = str(text or "").lower().replace("×", "x").split("x")
             if len(parts) != 2:
                 raise ValueError(f"{what} is W x H in px, such as 1920x1080, not {text!r}")
-            return canvas_size(*parts)
+            return canvas_size(*parts, most=max(MAX_CANVAS, host.max_canvas))     # (an input isn't a canvas)
         if host.graph is None:
             return {"ok": False, "error": "no patch is open"}
         try:
@@ -2210,12 +2228,12 @@ class App:
         now = time.monotonic()
         earlier = [(size, ms) for size, (ms, at_ids, when) in self.cost_at.items()
                    if at_ids == ids and size != canvas and now - when < COST_KEPT]
-        plan = wiz.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES, shape, MAX_CANVAS,
+        plan = wiz.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES, shape, host.max_canvas,
                         earlier)
         plan.update(canvas=list(canvas), gpu_error=cost["gpu_error"])
         surface = None
         if feed is not None:
-            surface = wiz.native(plan["aspect"], feed, MAX_CANVAS)
+            surface = wiz.native(plan["aspect"], feed, host.max_canvas)
             feed = {"kind": kind, "size": list(feed), "native": surface,
                     "bars": wiz.input_fit(surface, feed)["bars"] if kind == "controller" else None}
         rec = wiz.recommend(plan, surface)
@@ -3082,6 +3100,9 @@ def _handler(app):
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
                                               q.get("last", [""])[0] == "1", q.get("broken", [""])[0] == "1"))
+            if path == "/api/canvas/cost":
+                q = urllib.parse.parse_qs(query)
+                return self._json(app.canvas_cost(q.get("width", [""])[0], q.get("height", [""])[0]))
             if path == "/api/canvas/wizard":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.canvas_wizard({k: v[0] for k, v in q.items()}))
