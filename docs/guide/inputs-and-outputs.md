@@ -271,14 +271,30 @@ part may go past the edge of the view, and scrollbars show there is more. **Fit*
 and every part back. Zoomed in, the picture gets soft, as it is a small copy of the one playing; the outlines stay
 sharp.
 
-To see how the whole blend is shaping up, project a **Test grid** (**Sources** in the add menu). It draws a grid and
-circles over the whole canvas, so blended projectors should show one continuous picture, which the Mapping's own
-**Test card** can't show you.
+To see how the whole blend is shaping up, project a **Test grid** (**Sources** in the add menu). It draws over the
+whole canvas, so blended projectors should show one continuous picture, which the Mapping's own **Test card** can't
+show you.
 
 1. Add a **Test grid**, wire it into every Mapping, and turn each Mapping's **Test card** off.
 2. Drag each Mapping's corners until the lines meet where projectors overlap.
-3. Fade **lines** to 0, leaving the flat ground (the **color** parameter), and judge the blend. A darker band in the
-   overlap: raise the **blend gamma** on those Mappings; a lighter one: lower it.
+3. Fade **lines** to 0, leaving the flat **background** color, and judge the blend. A darker band in the overlap:
+   raise the **blend gamma** on those Mappings; a lighter one: lower it.
+
+**squares** sets how many grid or checkerboard squares go down the canvas, and **circles** turns the circles off.
+**pattern** switches the whole canvas to something else:
+
+| pattern | what it shows | use it to check |
+|---|---|---|
+| grid | squares, circles and a border on the background color | geometry, alignment, the blend |
+| color bars | white, yellow, cyan, green, magenta, red, blue and black | that the projectors' colors match |
+| gray ramp | 0 to 100 % in eleven steps, rising across the top and falling across the bottom | levels and color balance: a waveform monitor shows a stepped X |
+| red, green, blue | the whole canvas in one full color | color uniformity and dead pixels |
+| checkerboard | two colors (**checker 1** and **checker 2**), a line on every square's edge and its name | an LED wall's panels: their order, position and edge pixels |
+
+The checkerboard's squares are counted from the top left corner. **labels** names them **A1** (a letter for the column,
+a number for the row: A1, B1, C1 across the top, small in each square's bottom left), **1.1** (the column's number, then the row's) or not at all; squares
+too small to hold a name have none. To put one square on each LED panel, set **squares** to the
+number of panels down the wall, with the canvas at the wall's own size in pixels.
 
 These patches are ready to start from: [two projectors](../patches/mapping_two_projector_blend.md),
 [three projectors](../patches/mapping_three_projector_blend.md) and

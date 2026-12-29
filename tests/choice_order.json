@@ -133,7 +133,8 @@
     "rest": ["keep", "clear"]
   },
   "test_grid": {
-    "square_size": ["1/16", "1/32"]
+    "pattern": ["grid", "color_bars", "gray_ramp", "red", "green", "blue", "checkerboard"],
+    "labels": ["A1", "1.1", "off"]
   },
   "text_plus": {
     "align": ["left", "center", "right"]

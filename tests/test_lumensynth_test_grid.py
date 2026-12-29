@@ -1,12 +1,22 @@
-"""The Test grid source module: a flat ground color over the whole canvas with a grid of true squares,
-full-height circles and an outer border, for setting up projectors and judging a blend. It is
-wired into Mappings like any picture (the Mapping's own Test card is something else).
+"""The Test grid source module: test patterns at the canvas's size, for setting up projectors and
+judging a blend. It is wired into Mappings like any picture (the Mapping's own Test card is
+something else).
 
-The design these expect (GLOSSARY "Test grid"): squares a sixteenth of the canvas's height (or a
-thirty-second), with a grid line through the center both ways; lines `line_width` px wide on a
-1080-line canvas, the two center lines twice that and the border four times; circles a canvas
-height across, one in the middle and more side by side out to both edges, cut off where the canvas
-ends. Black ground and white lines make the picture the lines' coverage, so most tests read that."""
+The design these expect (GLOSSARY "Test grid"): a `pattern` choice of grid, color bars, gray ramp,
+red, green, blue or checkerboard. The grid is `squares` true squares down the canvas's height on a flat
+`background`, with a grid line through the center both ways; lines `line_width` px wide on a
+1080-line canvas, the two center lines twice that and the border four times; and, with `circles`
+on, circles a canvas height across, one in the middle and more side by side out to both edges, cut
+off where the canvas ends. Black background and white lines make the picture the lines' coverage,
+so most grid tests read that.
+
+The gray ramp is eleven steps of a tenth, rising across the top half and falling across the bottom,
+so a waveform monitor draws a stepped X. The checkerboard is for LED walls: `squares` squares down
+the height in `checker_1` and `checker_2`, counted from the top left corner as panels are, with a
+line on every square's edge in whole pixels. Every square names itself in a 5 x 7 pixel font, as
+`labels` says: "A1", a letter for its column and a number for its row, A1 at the top left, B1 beside
+it and A2 below it; "1.1", its column and row as numbers; or "off". A name sits in the square's bottom left,
+a tenth of the square in from both edges, a font pixel an eightieth of the square and at least 1."""
 import json
 import math
 import os
@@ -49,7 +59,7 @@ def drawn(ctx, size=(1920, 1080), **params):
 
 def coverage(ctx, size=(1920, 1080), **params):
     """How much of each pixel the lines and circles cover, 0..1: white lines on black."""
-    return drawn(ctx, size, color="#000000", line_color="#ffffff", **params)[..., 0]
+    return drawn(ctx, size, background="#000000", line_color="#ffffff", **params)[..., 0]
 
 
 def runs(profile):
@@ -99,25 +109,34 @@ def not_grid(profile, center, cell):
 
 # ------------------------------------------------------------------ the grid
 @pytest.mark.parametrize("size", [(1920, 1080), (3240, 540)], ids=["16:9", "6:1"])
-@pytest.mark.parametrize("square_size, count", [("1/16", 16), ("1/32", 32)])
-def test_the_grid_is_of_true_squares_a_sixteenth_or_a_thirty_second_of_the_height(ctx, size, square_size, count):
+@pytest.mark.parametrize("squares", [2, 9, 16, 32, 64])
+def test_the_grid_is_of_true_squares_as_many_down_the_height_as_asked(ctx, size, squares):
     w, h = size
-    cov = coverage(ctx, size, square_size=square_size)
-    cell = h / count
-    # down a column half a square from the center: the grid's lines, and the border at both ends
+    cov = coverage(ctx, size, squares=squares, circles=False)
+    cell = h / squares
+    # down a column half a square from the center: the grid's lines, out from a line through the
+    # middle, and the border at both ends. An odd number leaves half a square at the top and bottom
     down = [c for c, _ in runs(cov[:, int(w / 2 + cell / 2)])]
-    np.testing.assert_allclose(down[1:-1], [k * cell for k in range(1, count)], atol=0.01)
-    # across a row near the top: the same spacing, out from a line through the center to both edges
-    row = cov[int(2.5 * cell)]
-    others = not_grid(row, w / 2, cell)                     # where the circles cross it
-    across = [c for c, _ in runs(row)[1:-1] if c not in others]
+    odd = squares % 2
+    np.testing.assert_allclose(down[1:-1], [(k + odd / 2) * cell for k in range(1 - odd, squares)], atol=0.01)
+    # across a row half a square above the center: the same spacing, out to both edges
+    across = [c for c, _ in runs(cov[int(h / 2 - cell / 2)])[1:-1]]
     np.testing.assert_allclose(np.diff(across), cell, atol=0.01)
     assert np.abs(np.array(across) - w / 2).min() < 0.01
     assert across[0] <= cell + 0.01 and across[-1] >= w - cell - 0.01
 
 
-def test_squares_are_a_sixteenth_of_the_height_unless_asked(ctx):
-    np.testing.assert_array_equal(coverage(ctx), coverage(ctx, square_size="1/16"))
+def test_there_are_16_squares_down_the_height_and_circles_unless_asked(ctx):
+    np.testing.assert_array_equal(coverage(ctx), coverage(ctx, squares=16, circles=True, pattern="grid"))
+
+
+def test_circles_off_leaves_the_grid_and_border_alone(ctx):
+    size = (3240, 1080)
+    without, with_circles = coverage(ctx, size, circles=False), coverage(ctx, size)
+    assert not_grid(without[168], 1620, 67.5) == []
+    assert (without <= with_circles).all() and (without != with_circles).any()
+    np.testing.assert_array_equal(without[:8], 1.0)                             # the border stays
+    assert without[540, 100] == 1.0 and without[100, 1620] == 1.0             # and the center lines
 
 
 @pytest.mark.parametrize("height", [540, 1080, 2160])
@@ -194,11 +213,174 @@ def test_at_lines_0_only_the_flat_ground_is_left(ctx):
 
 
 def test_lines_fades_the_lines_and_circles_toward_the_ground_in_linear_light(ctx):
-    full = drawn(ctx, color="#000000", line_color="#ff0000")
-    half = drawn(ctx, color="#000000", line_color="#ff0000", lines=0.5)
+    full = drawn(ctx, background="#000000", line_color="#ff0000")
+    half = drawn(ctx, background="#000000", line_color="#ff0000", lines=0.5)
     np.testing.assert_allclose(half[..., :3], full[..., :3] * 0.5, atol=1e-6)
     np.testing.assert_allclose(full[0, 0], [1.0, 0.0, 0.0, 1.0], atol=1e-6)
     assert full[..., 1:3].max() == 0.0
+
+
+def test_the_background_color_fills_the_grid_pattern(ctx):
+    got = drawn(ctx, background="#ff00ff", lines=0)
+    assert np.unique(got.reshape(-1, 4), axis=0).tolist() == [[1.0, 0.0, 1.0, 1.0]]
+
+
+# ------------------------------------------------------------------ the other patterns
+BARS = [(1, 1, 1), (1, 1, 0), (0, 1, 1), (0, 1, 0), (1, 0, 1), (1, 0, 0), (0, 0, 1), (0, 0, 0)]
+
+
+def encoded(linear_light):
+    """Linear light as the signal value sent out (sRGB), 0..1."""
+    c = np.asarray(linear_light, dtype=float)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.maximum(c, 0.0) ** (1 / 2.4) - 0.055)
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (3000, 1080)], ids=["16:9", "blend"])
+def test_color_bars_are_eight_equal_full_bars_across_the_whole_canvas(ctx, size):
+    w, h = size
+    got = drawn(ctx, size, pattern="color_bars")
+    edges = [w * i // 8 for i in range(9)]
+    for color, left, right in zip(BARS, edges, edges[1:]):
+        np.testing.assert_allclose(got[:, left:right], np.broadcast_to([*color, 1], (h, right - left, 4)), atol=1e-6)
+
+
+def test_the_gray_ramp_steps_up_across_the_top_and_down_across_the_bottom(ctx):
+    """A waveform monitor shows the two as a stepped X, crossing at 50 %."""
+    w, h = 1920, 1080
+    got = drawn(ctx, (w, h), pattern="gray_ramp")
+    assert (got[..., 0] == got[..., 1]).all() and (got[..., 1] == got[..., 2]).all()
+    np.testing.assert_array_equal(got[..., 3], 1.0)
+    signal = encoded(got[..., 0])
+    top, bottom = signal[:h // 2], signal[h // 2:]
+    assert (top == top[0]).all() and (bottom == bottom[0]).all()
+    step = np.floor((np.arange(w) + 0.5) * 11 / w)
+    np.testing.assert_allclose(top[0], step / 10, atol=1e-3)                    # even in the signal
+    np.testing.assert_allclose(bottom[0], (10 - step) / 10, atol=1e-3)
+
+
+@pytest.mark.parametrize("pattern, color", [("red", (1, 0, 0)), ("green", (0, 1, 0)), ("blue", (0, 0, 1))])
+def test_the_red_green_and_blue_patterns_are_one_full_color_all_over(ctx, pattern, color):
+    got = drawn(ctx, pattern=pattern)
+    assert np.unique(got.reshape(-1, 4), axis=0).tolist() == [[*color, 1.0]]
+
+
+@pytest.mark.parametrize("pattern", ["color_bars", "gray_ramp"])
+def test_the_grids_settings_leave_the_other_patterns_alone(ctx, pattern):
+    plain = drawn(ctx, pattern=pattern)
+    changed = drawn(ctx, pattern=pattern, background="#ff0000", line_color="#00ff00", squares=5,
+                    line_width=12, circles=False, lines=0, checker_1="#123456", checker_2="#654321", labels="off")
+    np.testing.assert_array_equal(plain, changed)
+
+
+# ------------------------------------------------------------------ the checkerboard
+C1, C2, LINE = (1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 1.0, 1.0)
+
+
+def test_the_checkerboard_alternates_two_colors_in_squares_from_the_top_left(ctx):
+    got = drawn(ctx, (1000, 540), pattern="checkerboard", squares=4, lines=0, labels="off")     # 135 px squares
+    y, x = np.indices((540, 1000))
+    odd = ((x // 135 + y // 135) % 2 == 1)[..., None]
+    np.testing.assert_array_equal(got, np.where(odd, C2, C1))
+
+
+@pytest.mark.parametrize("line_width, on_boundary", [(2, (-1, 0)), (1, (0,)), (3, (-1, 0, 1))])
+def test_the_checkerboards_lines_are_whole_pixels_on_every_squares_edge(ctx, line_width, on_boundary):
+    """A square's first pixel starts it; the line sits on it, and the canvas's edges are outlined."""
+    w, h, cell = 2000, 1080, 270
+    got = drawn(ctx, (w, h), pattern="checkerboard", squares=4, line_width=line_width, labels="off")
+    white = (got == LINE).all(axis=-1)
+    for along, length in ((white[135], w), (white[:, 135], h)):     # the middle of the first squares
+        want = {b + d for b in range(0, length, cell) for d in on_boundary}
+        far = {length - 1 - k for k in range((line_width + 1) // 2)}    # as wide as the line at px 0
+        assert set(np.flatnonzero(along)) == {c for c in want if 0 <= c < length} | far
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (1280, 720)], ids=["1080", "720"])
+def test_the_checkerboard_has_no_in_between_pixels_when_squares_are_not_whole_px(ctx, size):
+    got = drawn(ctx, size, pattern="checkerboard", squares=7)
+    assert sorted(np.unique(got.reshape(-1, 4), axis=0).tolist()) == sorted([list(C1), list(C2), list(LINE)])
+
+
+def test_the_checkerboard_has_its_own_two_colors_and_the_line_color(ctx):
+    got = drawn(ctx, pattern="checkerboard", squares=4, checker_1="#00ff00", checker_2="#000000",
+                line_color="#ff00ff", background="#ffff00")
+    colors = np.unique(got.reshape(-1, 4), axis=0).tolist()
+    assert sorted(colors) == [[0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 1.0, 1.0]]
+
+
+FONT = {                                                    # 5 x 7, as the labels are drawn
+    "A": ["..#..", ".#.#.", "#...#", "#...#", "#####", "#...#", "#...#"],
+    "B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+    "1": ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+    "2": [".###.", "#...#", "....#", ".###.", "#....", "#....", "#####"],
+    "0": [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+    ".": [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
+}
+
+
+def written(text):
+    """`text` in FONT with a column between letters, its empty sides cut off."""
+    art = np.array([[c == "#" for c in ".".join(FONT[ch][row] for ch in text)] for row in range(7)])
+    used = np.flatnonzero(art.any(axis=0))
+    return art[:, used[0]:used[-1] + 1]
+
+
+def label_in(got, column, row, cell):
+    """The label on a square of a checkerboard drawn without lines, as font pixels, and where it is:
+    its left and bottom edges from the square's top left, and its height, px."""
+    top, left = int(row * cell + 0.5), int(column * cell + 0.5)
+    square = (got[top:top + int(cell), left:left + int(cell)] == LINE).all(axis=-1)
+    ys, xs = np.nonzero(square)
+    assert len(ys), f"no label on column {column}, row {row}"
+    box = square[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    px = box.shape[0] // 7                                  # canvas px to a font px
+    assert box.shape[0] == 7 * px and box.shape[1] % px == 0
+    small = box[::px, ::px]
+    np.testing.assert_array_equal(np.kron(small, np.ones((px, px), bool)), box)     # crisp
+    return small, (xs.min(), ys.max() + 1, box.shape[0])
+
+
+@pytest.mark.parametrize("column, row, name", [(0, 0, "A1"), (1, 0, "B1"), (0, 1, "A2"), (1, 1, "B2")])
+def test_each_square_names_its_column_by_a_letter_and_its_row_by_a_number(ctx, column, row, name):
+    got = drawn(ctx, pattern="checkerboard", squares=4, lines=0)
+    np.testing.assert_array_equal(label_in(got, column, row, 270)[0], written(name))
+
+
+@pytest.mark.parametrize("squares, cell, height, pad", [(4, 270, 21, 27), (8, 135, 14, 14), (16, 67.5, 7, 7)])
+def test_names_are_small_in_the_squares_bottom_left(ctx, squares, cell, height, pad):
+    got = drawn(ctx, pattern="checkerboard", squares=squares, lines=0)
+    for column, row in ((0, 0), (1, 1)):
+        left, bottom, tall = label_in(got, column, row, cell)[1]
+        assert (left, tall) == (pad, height)
+        assert bottom == int(cell - pad)
+
+
+@pytest.mark.parametrize("column, row, name", [(0, 0, "1.1"), (1, 0, "2.1"), (0, 1, "1.2"), (9, 1, "10.2")])
+def test_number_labels_give_the_column_then_the_row(ctx, column, row, name):
+    got = drawn(ctx, pattern="checkerboard", squares=8, lines=0, labels="1.1")          # 135 px squares
+    np.testing.assert_array_equal(label_in(got, column, row, 135)[0], written(name))
+
+
+def test_every_square_has_a_label_and_columns_past_z_have_two_letters(ctx):
+    got = drawn(ctx, pattern="checkerboard", squares=32, lines=0)           # 33.75 px squares
+    for row in range(32):
+        for column in range(56):                                             # the whole ones
+            label_in(got, column, row, 33.75)
+    np.testing.assert_array_equal(label_in(got, 26, 0, 33.75)[0], written("AA1"))
+    np.testing.assert_array_equal(label_in(got, 27, 1, 33.75)[0], written("AB2"))
+
+
+def test_a_square_the_right_edge_cuts_through_its_name_has_none(ctx):
+    """Half a name would read as another one. 1920 px holds 14 squares of 135 px and 30 px of a 15th."""
+    got = drawn(ctx, pattern="checkerboard", squares=8, lines=0, labels="1.1")
+    assert not (got[:, 14 * 135:] == LINE).all(axis=-1).any()
+    label_in(got, 13, 0, 135)                                   # the last whole one still has its
+
+
+def test_labels_off_or_squares_too_small_for_them_leave_the_two_colors(ctx):
+    for size, params in (((1920, 1080), {"labels": "off"}), ((960, 540), {"squares": 64})):
+        got = drawn(ctx, size, pattern="checkerboard", lines=0, **params)
+        assert sorted(np.unique(got.reshape(-1, 4), axis=0).tolist()) == sorted([list(C1), list(C2)])
 
 
 # ------------------------------------------------------------------ in the app
@@ -236,6 +418,22 @@ def test_through_the_two_projector_blend_the_two_outputs_add_up_to_the_grid_agai
         np.testing.assert_allclose(wall, GRAY_LINEAR, atol=0.004)
         # and both projectors do fade: each gives half the light in the middle of the overlap
         np.testing.assert_allclose([left[300, 1500, 0], right[300, 1500 - 1080, 0]], GRAY_LINEAR / 2, atol=0.003)
+
+
+def test_the_gray_steps_are_sent_at_their_levels(ctx):
+    """What a waveform monitor on a Mapping's output reads, clear of its soft edge."""
+    with open(BLEND, encoding="utf-8") as f:
+        patch = json.load(f)
+    patch["instances"].append({"id": "grid", "module": "test_grid", "params": {"pattern": "gray_ramp"}})
+    patch["wires"] = [w for w in patch["wires"] if w["to"][0] != "left"]
+    patch["wires"].append({"from": ["grid", "picture"], "to": ["left", "picture1"]})
+    with Host((3000, 1080), ctx=ctx, senders=Senders()) as host:
+        host.load_patch(patch)
+        host.run_frame()
+        left = host.sent_frame("left")[..., 0].astype(int)
+    middles = [136, 409, 682, 954]                              # of the first four steps, 3000/11 px each
+    np.testing.assert_allclose(left[200, middles], [0, 25.5, 51, 76.5], atol=1)
+    np.testing.assert_allclose(left[900, middles], [255, 229.5, 204, 178.5], atol=1)
 
 
 def linear(sent):
