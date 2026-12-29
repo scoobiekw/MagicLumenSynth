@@ -181,6 +181,7 @@ const mappingPane = (() => {
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept,
                                             //  guides (mapSnap's), and dragStart()'s keys}
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
+  let steps = [];                           // undos and redos waiting for the drag just let go to land (undoRedo)
   let shown = {src: null, frame: -1}, listSig = "", dragged = null;     // shown: the Camera view's picture in img
   let live;                                 // the stage's live picture (#952); live.drawn: the key of what is on it
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
@@ -380,8 +381,8 @@ const mappingPane = (() => {
     const sep = () => el("span", {className: "sep"});
     head.append(swatchEl, picker, sep(), viewBtns.from, viewBtns.to, bothBtn, viewBtns.camera, sep(),
                 toggles.edit, toggles.test_card, checkSel, snapBtn, sep(), fitBtn,
-                button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
-                button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])),
+                button("Undo", "Undo (Ctrl+Z)", () => undoRedo("map_undo")),
+                button("Redo", "Redo (Ctrl+Y)", () => undoRedo("map_redo")),
                 sizeEl, el("span", {className: "gap"}), ...folds, fullBtn);
     const body = el("div", {className: "map-body"});
     ({stage, frame, clip, img, live, none, svg, bars} = buildStage());
@@ -2480,6 +2481,7 @@ const mappingPane = (() => {
     if (adds) addLine(presses[1]);
   }
   async function pump() {
+    if (drag && gesture) steps = [];        // another drag before the last had landed: one step of Undo with it
     if (inflight || !pending) return;
     const edits = pending, id = mid;
     pending = null; inflight = true;
@@ -2490,10 +2492,22 @@ const mappingPane = (() => {
     if (pending) pump();
     else if (!drag && gesture) endGesture();
   }
-  function endGesture() {
+  async function endGesture() {
     const id = gesture;
-    gesture = null;
-    edit([{op: "map_gesture", id, gesture: "end"}]);
+    gesture = null; inflight = true;        // the next drag's first send waits for all of this
+    try {
+      await edit([{op: "map_gesture", id, gesture: "end"}]);
+      while (steps.length) await edit([{op: steps.shift(), id}]);
+    } catch (err) { /* the app is stopping */ }
+    inflight = false;
+    if (pending) pump();
+  }
+  // Undo and Redo: nothing mid-drag (the drag's next move would undo it); pressed as a drag is let go,
+  // before all of it has reached the host, they wait for it, or they would undo what came before it
+  function undoRedo(op) {
+    if (!mid || drag) return;
+    if (gesture || inflight || pending) steps.push(op);
+    else edit([{op, id: mid}]);
   }
 
   // ---- keys, while the view has the focus
@@ -2577,8 +2591,8 @@ const mappingPane = (() => {
   }
   // the pane: Duplicate and Undo anywhere in it, the rest on its stage, whichever one holds the focus
   keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest("#mapping"))});
-  keyBindings.on("map_undo", paneKey(() => edit([{op: "map_undo", id: mid}])));
-  keyBindings.on("map_redo", paneKey(() => edit([{op: "map_redo", id: mid}])));
+  keyBindings.on("map_undo", paneKey(() => undoRedo("map_undo")));
+  keyBindings.on("map_redo", paneKey(() => undoRedo("map_redo")));
   keyBindings.on("map_duplicate", duplicate, {inFields: true});    // always taken: never the bookmark
   for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {

@@ -365,3 +365,24 @@ def test_r_pans_to_its_row_and_survives_a_mesh_made_smaller(app):
         s.key("r", "KeyR", 82)
         time.sleep(0.3)
         assert browser.evaluate("window.thrown") == []
+
+
+@in_a_browser
+@pytest.mark.parametrize("late", [0, 400], ids=["at once", "a busy app"])
+@pytest.mark.parametrize("by", ["key", "button"])
+def test_an_undo_pressed_as_a_drag_is_let_go_waits_for_the_drag_to_land(app, by, late):
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        was, start = s.mapping()["surfaces"][0]["to"], s.handle("surface1/1")
+        s.page.evaluate("(f => { window.fetch = (path, o) => path === '/api/edit'"
+                        " ? new Promise(r => setTimeout(r, %d)).then(() => f(path, o)) : f(path, o); })(window.fetch)" % late)
+        s.drag(start, (start[0] + 60, start[1] + 40))
+        if by == "key":
+            s.key("z", "KeyZ", 90, CTRL)
+        else:
+            s.page.evaluate("[...document.querySelectorAll('#mapping button')].find(b => b.textContent === 'Undo').click()")
+        time.sleep(0.8 + late * 5 / 1000)
+        assert s.mapping()["surfaces"][0]["to"] == was
+        s.key("y", "KeyY", 89, CTRL)                             # there to redo: it landed, then was undone
+        time.sleep(0.5 + late / 1000)
+        assert s.mapping()["surfaces"][0]["to"][0][0] > was[0][0] + 0.01
