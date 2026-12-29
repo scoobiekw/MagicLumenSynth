@@ -1385,12 +1385,14 @@ const mappingPane = (() => {
     draw();
     if (on) stage.focus({preventScroll: true});
   }
-  // Esc leaves it once nothing else wants it: not a mask being drawn (onKey), a menu, a dialog or a
-  // text field; and then the app's own Fullscreen stays (keys.js)
+  // Esc leaves it once nothing else wants it: not a menu, a dialog or a text field, and a mask half
+  // drawn is dropped first, wherever the focus is (onKey's, in the stage); the app's own Fullscreen
+  // stays (keys.js)
   document.addEventListener("keydown", e => {
     if (!full || e.key !== "Escape" || e.repeat || e.defaultPrevented || escBusy) return;
     e.preventDefault();
-    setFull(false);
+    if (drawing) { drawing = null; draw(); }
+    else setFull(false);
   });
   // ---- the stage's view (#955)
   const pictureKey = () => (view === "from" ? `from ${surface(current) ? surface(current).input : ""}` : view);
