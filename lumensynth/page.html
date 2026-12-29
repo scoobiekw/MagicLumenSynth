@@ -660,7 +660,7 @@
     #mapping.map-both .map-view:not(.active) { display: none; }      /* Both: no room for two, the one worked on */
     #mapping.show-left .map-left, #mapping.show-right .map-side { display: flex; position: absolute; z-index: 2; top: 0; bottom: 0;
                                                                   box-shadow: 0 0 16px #000c; }
-    #mapping:is(.show-left, .show-right) :is(.map-where, .map-wizard) { display: none; }  /* more height for the column */
+    #mapping:is(.show-left, .show-right) :is(.map-where, .map-wizard, .proj-list) { display: none; }  /* more height for the column */
     #mapping.show-left .map-left { left: 0; width: 220px; }
     #mapping.show-right .map-side { right: 0; width: 224px; }
   }
@@ -678,6 +678,7 @@
 </style>
 <link rel="stylesheet" href="page/now_playing.css">
 <link rel="stylesheet" href="page/mapwizard.css">
+<link rel="stylesheet" href="page/projectors.css">
 </head>
 <body>
 <header>
@@ -739,6 +740,7 @@
 <script src="page/viewers.js"></script>
 <script src="page/canvas.js"></script>
 <script src="page/mapwizard.js"></script>
+<script src="page/projectors.js"></script>
 <script src="page/mapping.js"></script>
 <script src="page/mappointer.js"></script>
 <script src="page/tiles.js"></script>

@@ -96,6 +96,23 @@ The top of the **Mapping** pane says where you are:
 - **What you are looking at** (Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
+### Turn projectors on and off
+
+At the very top of the **Mapping** pane is a list of the patch's projectors: one line for each **Mapping** and
+**Combine**, whether or not it has a screen yet. With more than three, the list scrolls.
+
+- **The screen menu** lists the screens by the numbers **Identify screens** shows. **In a window** shows a projector
+  window as an ordinary window. A chosen screen that isn't connected stays listed and says so. Choosing a screen for a
+  projector that is off doesn't turn it on; on one with no screen yet, it opens there.
+- **On**: off closes the projector window and keeps its screen for next time.
+- **Blackout**: the Mapping's or the Combine's own.
+
+A line also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
+the list: set it in **Parameters**.
+
+All three work while an Output is on air and editing is locked. In a narrow pane, the list is hidden while
+**Surfaces** or **Settings** is unfolded.
+
 ### The guide
 
 Under those lines, five steps set up a projector, the test card first. The guide shows by itself while the Mapping
@@ -120,8 +137,9 @@ the patch has reached.
 
 **View > Mapping**, or **Fill window** on the pane, gives the whole window to it:
 
-- **Top**: the Mapping, the view (Input, Output, Both, Camera), Edit, Test card, Blend check, Snap, Fit, Undo and
-  Redo. **Both** puts the input above the output, each with its own zoom: press or scroll one to work on it.
+- **Top**: the projector list, then the Mapping, the view (Input, Output, Both, Camera), Edit, Test card, Blend check,
+  Snap, Fit, Undo and Redo. **Both** puts the input above the output, each with its own zoom: press or scroll one to work
+  on it.
 - **Left**: the screen it is on, the surfaces and the masks.
 - **Middle**: the picture, as large as it can be.
 - **Right**: the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or

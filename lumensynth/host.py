@@ -349,6 +349,7 @@ from . import old_names
 from . import patch as patch_file
 from . import perform as perform_module
 from . import performance_marks
+from . import projector_list as projector_list_module
 from . import quality as quality_module
 from . import rig
 from . import routers
@@ -4058,6 +4059,13 @@ class Host:
         """Esc closed a Mapping's projector window (frame thread): its screen says so from the
         next frame, as the View menu's Close does."""
         self._pending_edits.append(([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}], None, None))
+
+    def projector_list(self):
+        """The patch's projectors, as the Mapping pane lists them (projector_list.lines, #967)."""
+        with self.lock:
+            if self.graph is None:
+                return []
+            return projector_list_module.lines(list(self.graph.instances.values()), self.sends.projectors, self.sends.screens)
 
     def identify_screens(self):
         """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
