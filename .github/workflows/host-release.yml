@@ -10,6 +10,8 @@
 # builds -> Run workflow, and give the tag. To try a change to the builds or the self-test without
 # touching the release, give a ref (a branch or commit) too: it builds that and attaches nothing.
 #   gh workflow run host-release.yml --ref <branch> -f tag=magiclumensynth-v0.2.0 -f ref=<branch>
+# A trial run keeps the builds as the run's artifacts. To hand a build out, run test-build.yml, which
+# calls this one and puts them on the website.
 # A pull request that changes the Mac build (the files under pull_request: paths) gets the same trial
 # run of the Mac jobs, as its "Mac app build" checks: they build the pull request's code, self-test
 # it and attach nothing (MagicLumenSynth#229). The Windows job doesn't run there.
@@ -27,6 +29,12 @@ on:
         description: Build this branch or commit instead of the tag, and attach nothing (a trial run)
         required: false
         default: ""
+  workflow_call:           # test-build.yml's: a ref, so a trial run
+    inputs:
+      ref:
+        description: The branch or commit to build
+        type: string
+        required: true
   # The files the Mac build reads besides the app's own code: its script, the requirements it
   # installs, this workflow, PyInstaller's entry point, the graph walk's compile step, the NDI tool
   # and the app icon. lumensynth/ and the data the
@@ -190,6 +198,20 @@ jobs:
             ${{ runner.temp }}/self-test-sample.txt
           if-no-files-found: ignore
 
+      # A trial run's app is kept, once it has passed its self-test, with the commit it was built from
+      - name: Note the commit
+        if: ${{ inputs.ref }}
+        run: git rev-parse --short HEAD > commit.txt
+
+      - name: Keep the app of a trial run
+        if: ${{ inputs.ref }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-build-mac-${{ matrix.arch }}
+          path: |
+            ${{ env.ZIP }}
+            commit.txt
+
   windows:
     # Not on pull requests: their check is the Mac build's (the Tests workflow runs on Windows).
     if: github.event_name != 'pull_request' && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'magiclumensynth-v'))
@@ -224,7 +246,13 @@ jobs:
           if ($p.ExitCode -eq 2) { "::warning::The app window works, but this runner can't draw"; exit 0 }
           exit $p.ExitCode
 
+      - name: Note the commit
+        shell: pwsh
+        run: git rev-parse --short HEAD | Set-Content dist\commit.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: MagicLumenSynth-windows
-          path: dist/MagicLumenSynth.exe
+          path: |
+            dist/MagicLumenSynth.exe
+            dist/commit.txt

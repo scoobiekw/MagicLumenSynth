@@ -239,3 +239,22 @@ def test_a_forks_pull_request_reaches_no_secrets_or_self_hosted_runner():
         matrix = spec.get("strategy", {}).get("matrix", {}).get("include")
         runners = [m["runner"] for m in matrix] if matrix else [spec["runs-on"]]
         assert runners and all(r.startswith("macos-") for r in runners), runners
+
+
+def test_only_a_trial_run_keeps_the_mac_apps_and_only_ones_that_passed():
+    steps = _load("host-release.yml")["jobs"]["mac"]["steps"]
+    keep = next(s for s in steps if str(s.get("with", {}).get("name", "")).startswith("test-build-mac"))
+    assert _step_runs(keep, "workflow_dispatch", ref="some-branch")
+    assert not _step_runs(keep, "release") and not _step_runs(keep, "pull_request")
+    names = [s.get("name", "") for s in steps]
+    assert steps.index(keep) > names.index("Self-test the app window (the page starts, the preview gets frames)")
+
+
+def test_a_test_build_is_started_by_hand_and_releases_nothing():
+    wf = _load("test-build.yml")
+    assert list(wf["on"]) == ["workflow_dispatch"]
+    build = wf["jobs"]["build"]
+    assert build["uses"] == "./.github/workflows/host-release.yml"
+    assert build["with"] == {"ref": "${{ inputs.ref }}"}          # a ref: a trial run, nothing attached
+    checkout = next(s for s in wf["jobs"]["publish"]["steps"] if s.get("uses", "").startswith("actions/checkout"))
+    assert "with" not in checkout      # the token goes to this workflow's own upload script, not the ref's

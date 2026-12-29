@@ -1,0 +1,60 @@
+# A test build to hand out before a release: builds MagicLumenSynth from a branch or commit as a
+# release does (host-release.yml's jobs), and puts the Windows exe and the Mac apps that pass their
+# self-test on the website, under kennedy-williams.net/unclemagic/lumensynth/test-builds/<branch>/
+# (tools/publish_test_build.py). It makes no release, so the app's update check offers it to nobody.
+# Anyone with a link can download. The links are on the run's summary page.
+#   gh workflow run test-build.yml -f ref=<branch>
+# Settings: the docs upload's (publish-docs.yml).
+name: Test build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch or commit to build
+        required: true
+        default: main
+      dry_run:
+        description: Build, but only list what would go up
+        type: boolean
+        default: false
+  push:
+    branches: [claude/test-builds]     # TEMPORARY: a dry run before this file is on main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    permissions:
+      contents: write          # host-release.yml asks for it; with a ref it attaches nothing
+    uses: ./.github/workflows/host-release.yml
+    with:
+      ref: ${{ inputs.ref || github.ref_name }}
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}    # should one platform fail, the others still go up
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: publish-test-build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4      # this workflow's own commit: the ref built never gets the token
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements/docs.txt
+      - uses: actions/download-artifact@v4
+        with:
+          path: build/test
+      - name: Upload
+        env:
+          PUBLISH_HOST: ${{ vars.PUBLISH_HOST }}
+          PUBLISH_USER: ${{ vars.PUBLISH_USER }}
+          PUBLISH_REMOTE: ${{ vars.PUBLISH_REMOTE }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          DRY_RUN: ${{ (github.event_name == 'push' || inputs.dry_run) && '--dry-run' || '' }}
+          NAME: ${{ inputs.ref || github.ref_name }}
+        run: python tools/publish_test_build.py build/test --name "$NAME" $DRY_RUN

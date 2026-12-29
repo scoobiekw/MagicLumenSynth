@@ -488,6 +488,20 @@ Visual Studio's C++ build tools on Windows, Xcode's command-line tools on macOS.
 build says so and goes on in plain Python. `--self-test` reports which form the app runs
 (`"graph_walk"` in `self-test.json`: `compiled` or `python`), and `release.ps1` prints it.
 
+**Test builds:** to hand a build out before a release, without making one, run
+
+```powershell
+gh workflow run test-build.yml -f ref=<branch>
+```
+
+(or Actions -> **Test build** -> Run workflow). It builds that branch or commit for Windows and macOS
+as a release does, self-tests each, and puts what passed on the website, with the links on the run's
+summary page: `kennedy-williams.net/unclemagic/lumensynth/test-builds/<branch>/`
+(`tools/publish_test_build.py`, with the docs upload's settings). Anyone with a link can download it.
+The update check offers it to nobody. A branch keeps one test build of each kind: a new one replaces
+it, and a branch's folder stays on the server until removed by hand. The build shows the same version
+as the branch it came from, so ask testers for the file's name, which carries the commit.
+
 **Releasing:** write the release notes (`powershell -File release.ps1 -DraftNotes -Notes notes.md`
 drafts them from the pull requests merged since the last release, for you to rewrite), then on
 Windows run
