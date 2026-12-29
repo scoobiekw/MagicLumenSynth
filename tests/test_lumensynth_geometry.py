@@ -792,10 +792,14 @@ def test_a_crop_between_pixels_before_the_luma_key_leaves_no_line_with_rest_clea
     assert out[:, :40, 0].max() < 1e-4
 
 
-@pytest.mark.xfail(strict=True, reason="#984: the Luma key reads brightness over black, so a white pixel the crop "
-                                       "half cuts reads grey, is kept, and the Shape mask's rest: keep shows it")
 def test_a_crop_between_pixels_before_the_luma_key_leaves_no_line_with_rest_keep(ctx, tmp_path):
     assert shadowed(ctx, tmp_path, before={"crop_left": 40.5 / 64})[..., 1].max() < 1e-4
+
+
+@pytest.mark.parametrize("before", [{"crop_left": 0.31}, {"scale": 0.77}, {"rotate": 7}], ids=["cropped", "scaled", "turned"])
+def test_a_white_picture_whose_white_is_keyed_out_leaves_no_outline_of_its_frame(ctx, tmp_path, before):
+    white = np.full((36, 64, 4), 255, np.uint8)
+    assert shadowed(ctx, tmp_path, art=white, before=before).max() < 1e-4
 
 
 @pytest.mark.parametrize("cut", [40, 40.5], ids=["whole", "between-pixels"])

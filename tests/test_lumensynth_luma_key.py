@@ -109,12 +109,30 @@ def test_its_matte_is_what_it_keeps_times_the_inputs_own_alpha(ctx):
                                [kept, kept, kept, 1], atol=2e-3)
 
 
-def test_a_translucent_picture_is_keyed_as_it_looks_over_black_and_keeps_its_alpha(ctx):
+def test_a_translucent_picture_has_black_keyed_as_it_looks_over_black_and_keeps_its_alpha(ctx):
     """As the Key reads it: half-opaque white over black is a mid grey (0.5 linear, 0.735 encoded),
-    so neither key takes it, and its own alpha is kept."""
-    np.testing.assert_allclose(keyed(ctx, 255, opacity=0.5, white=True, threshold=0.2, softness=0), [0.5, 0.5, 0.5, 0.5],
-                               atol=2e-3)
+    so keying black out leaves it, its own alpha kept."""
+    np.testing.assert_allclose(keyed(ctx, 255, opacity=0.5, threshold=0.2, softness=0), [0.5, 0.5, 0.5, 0.5], atol=2e-3)
 
 
 def test_bypassed_it_passes_its_picture_through(ctx):
     np.testing.assert_allclose(keyed(ctx, 0, bypass=True), [0, 0, 0, 1], atol=1e-4)
+
+
+@pytest.mark.parametrize("opacity", [0.02, 0.25, 0.5, 0.9])
+def test_white_that_part_covers_its_pixel_is_keyed_out_as_white(ctx, opacity):
+    """The edge of a white picture that was cropped, turned or scaled: over black it would read as
+    grey, and be kept as a line (#984)."""
+    np.testing.assert_allclose(keyed(ctx, 255, opacity, black=False, white=True), [0, 0, 0, 0], atol=1e-4)
+
+
+@pytest.mark.parametrize("grey, opacity", [(0, 0.5), (60, 0.25), (128, 0.5)])
+def test_keying_white_keeps_the_part_covered_edge_of_what_is_not_white(ctx, grey, opacity):
+    g = linear(grey) * opacity
+    np.testing.assert_allclose(keyed(ctx, grey, opacity, black=False, white=True), [g, g, g, opacity], atol=1e-3)
+
+
+def test_black_is_still_read_over_black(ctx):
+    """White at 0.2 % cover is dark over black: 0.026 encoded, under the threshold."""
+    assert keyed(ctx, 255, 0.002, threshold=0.1, softness=0.1)[3] == pytest.approx(0, abs=1e-5)
+    assert keyed(ctx, 255, 0.5, threshold=0.1, softness=0.1)[3] == pytest.approx(0.5, abs=1e-3)

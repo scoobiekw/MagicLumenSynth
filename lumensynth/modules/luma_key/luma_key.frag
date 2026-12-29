@@ -6,7 +6,9 @@
 //   black   keyed out wholly at or under threshold, kept wholly from threshold + softness,
 //           partly between (linearly); softness 0 keys exactly what is at or under threshold
 //   white   the same from white down: keyed out wholly at or over 1 - threshold, kept wholly
-//           from 1 - threshold - softness
+//           from 1 - threshold - softness. It reads the pixel's own colour, not over black, so the
+//           edge of a white picture that was cropped, turned or scaled, where white covers part of
+//           a pixel, is keyed out with the rest of the white and leaves no grey line (#984)
 //   both on each: the less kept of the two
 // Its outputs:
 //   picture  the picture times the matte (linear, premultiplied): keyed out is transparent
@@ -33,10 +35,12 @@ void main()
 {
     ivec2 here = ivec2(gl_FragCoord.xy);
     vec4 v = plug_picture == 1 ? lumen_picture(texelFetch(in_picture, here, 0), kind_picture) : vec4(0.0);
-    float y = lumen_key_luminance(lumen_encode_srgb(v.rgb));
     float m = 1.0;
-    if (black == 1) m = min(m, kept_over(y, threshold));
-    if (white == 1) m = min(m, kept_over(1.0 - y, threshold));
+    if (black == 1) m = min(m, kept_over(lumen_key_luminance(lumen_encode_srgb(v.rgb)), threshold));
+    if (white == 1) {
+        vec3 own = v.a > 0.0 ? v.rgb / v.a : v.rgb;
+        m = min(m, kept_over(1.0 - lumen_key_luminance(lumen_encode_srgb(own)), threshold));
+    }
     picture = v * m;
     matte = vec4(vec3(picture.a), 1.0);
 }
