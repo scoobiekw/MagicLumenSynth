@@ -922,8 +922,8 @@ const mappingPane = (() => {
   function moving() {
     if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
-    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];
     if (view === "to" && keyOn && kSel) return [`Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
+    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];    // but for the keystone, above
     const picked = new Map();               // owner id -> its picked points
     for (const k of sel) {
       const [id, n] = parse(k);
@@ -1779,7 +1779,7 @@ const mappingPane = (() => {
       return;
     }
     let kind = "box";
-    if (mapLocked() && (t.dataset.kcorner || t.dataset.handle)) return;     // locked: nothing to drag
+    if (mapLocked() && t.dataset.handle) return;    // locked: a mask's handle can't move (the keystone can)
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
       drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
