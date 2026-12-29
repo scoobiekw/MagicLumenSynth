@@ -69,11 +69,14 @@ patches). The service multiplies each surface by its opacity and skips hidden on
 Edits (edits.py's form; the Host applies them in place: nothing compiles):
     {"op": "map", "id": "mapping1", "mapping": {...}}     replace the whole mapping
     {"op": "map_points", "id", "surface", "which": "to" | "from", "points": [[n, x, y], ...],
-     "snap"?: [rx, ry], "snap_skip"?: [surface ids]}
+     "snap"?: [rx, ry], "snap_axis"?: "x" | "y", "snap_skip"?: [surface ids]}
         set corners n (1-4) of one surface's corner pin or input region. A corner of the pin
         carries the corners welded to it. With "snap" (radii, frame-relative: the editor's snap
-        distance in output px over the output's size), the moved corner nearest another surface's
-        corner, within the radii, lands on it, and the edit's other corners move as far with it.
+        distance in screen px over the frame's size there), the corners snap (snap()): on the
+        output to another surface's corner nearby, else across and down apart to the frame's
+        edges and centre (#960); in the input region to the edges and centre alone. The edit's
+        other corners move as far with the one that snapped. "snap_axis": the drag is held to
+        that axis (Shift), so only that one moves.
         "snap_skip": surfaces whose corners it doesn't snap to (the ones the pane hides)
     {"op": "map_points", "id", "surface", "which": "mesh", "points": [[row, col, x, y], ...]}
         move points of its mesh to (x, y) on the output (a corner of the mesh is the pin's own)
@@ -185,6 +188,7 @@ HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEN
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
+SNAP_LINES = (0.0, 0.5, 1.0)    # the frame's edges and centre, across and down, that corners snap to (#960)
 BEND_GRID = 8                   # rows and columns a bend gives a surface without a mesh (#307)
 MARK_MOST = 64                  # selected points edit mode marks on the output (more: none)
 MESH_FEEDBACK_MOST = 17 * 17    # OSC feedback reports the points of meshes up to this many
@@ -923,18 +927,20 @@ def _apply(mapping, edit):
             raise MappingError(f"points are a surface's {(*WHICH, MESH)}, not {which!r}")
         if not isinstance(points, list):
             raise MappingError(f"points are a list of [n, x, y] (a mesh's: [row, col, x, y]), not {points!r}")
-        snap, skip = edit.get("snap"), edit.get("snap_skip", [])
+        snapping, skip = _snapping(edit), edit.get("snap_skip", [])
         if not isinstance(skip, list) or not all(isinstance(i, str) for i in skip):
             raise MappingError(f"snap_skip is a list of surface ids, not {skip!r}")
         if which == MESH:
-            _move_mesh(m, s, points, snap, skip)
+            _move_mesh(m, s, points, snapping, skip)
         else:
             moved = {}
             for n, x, y in map(_point, points):
                 moved[n] = _place([x, y], f"surface {s['id']}'s corner {n}")
             if which == "to":
-                _move_corners(m, s, moved, snap, skip)
+                _move_corners(m, s, moved, snapping, skip)
             else:
+                if snapping is not None:        # the picture's edges and centre alone
+                    moved = snap(moved, [], *snapping)
                 s[which] = [moved.get(n, list(p)) for n, p in enumerate(s[which], 1)]
     elif op == MAP_MESH:
         _set_mesh(s, edit)
@@ -984,26 +990,57 @@ def _partners(m, sid, n):
     return [ref for group in m.get("welds", []) if [sid, n] in group for ref in group if ref != [sid, n]]
 
 
-def _move_corners(m, s, moved, snap, skip=()):
-    """Move corners of surface s's pin ({n: [x, y]}, checked), snapping (map_points' "snap",
-    but not to the surfaces in `skip`) and carrying the corners welded to them (in place)."""
-    if snap is not None:
-        rx, ry = _pair(snap, "snap")
-        if rx <= 0 or ry <= 0:
-            raise MappingError(f"a snap is two radii over 0, not {snap!r}")
+def _snapping(edit):
+    """A map_points edit's snap, checked: ([rx, ry], axis), or None without one."""
+    axis = edit.get("snap_axis")
+    if axis not in (None, "x", "y"):
+        raise MappingError(f'a snap_axis is "x" or "y", not {axis!r}')
+    if edit.get("snap") is None:
+        return None
+    rx, ry = _pair(edit["snap"], "snap")
+    if rx <= 0 or ry <= 0:
+        raise MappingError(f"a snap is two radii over 0, not {edit['snap']!r}")
+    return (rx, ry), axis
+
+
+def snap(moved, targets, radii, axis=None):
+    """Where dragged corners `moved` ({key: [x, y]}, frame-relative) land with Snap on: the one
+    nearest one of the corners `targets` within `radii` ([rx, ry]) lands on it, else across and
+    down each take the nearest of the frame's edges and centre (SNAP_LINES). The others move as
+    far with it, so a shape keeps its shape. `axis` ("x" or "y"): the drag is held to it, so only
+    that one moves. The pane previews this (mapping.js's mapSnap)."""
+    best = None                             # (how near, the corner, the target)
+    for key, (x, y) in moved.items():
+        for tx, ty in targets:
+            d = ((tx - x) / radii[0]) ** 2 + ((ty - y) / radii[1]) ** 2
+            if d <= 1 and (best is None or d < best[0]):
+                best = (d, key, (tx, ty))
+    out = {key: list(p) for key, p in moved.items()}
+    for a in (0, 1):
+        if axis not in (None, "xy"[a]):
+            continue
+        if best is not None:
+            key, where = best[1], best[2][a]
+        else:
+            near = [(abs(line - p[a]), key, line) for key, p in moved.items() for line in SNAP_LINES
+                    if abs(line - p[a]) <= radii[a]]
+            if not near:
+                continue
+            _, key, where = min(near, key=lambda n: n[0])
+        by = where - moved[key][a]
+        for k, p in out.items():
+            p[a] = float(where) if k == key else p[a] + by
+    return out
+
+
+def _move_corners(m, s, moved, snapping, skip=()):
+    """Move corners of surface s's pin ({n: [x, y]}, checked), snapping (_snapping's, but not to
+    the surfaces in `skip`) and carrying the corners welded to them (in place)."""
+    if snapping is not None:
         own = {(s["id"], n) for n in moved} | {tuple(ref) for n in moved for ref in _partners(m, s["id"], n)}
         targets = [xy for o in m["surfaces"] if o["id"] != s["id"] and o["id"] not in skip
                    for k, xy in enumerate(o["to"], 1) if (o["id"], k) not in own]
-        best = None                             # (how near, the corner, where it lands)
-        for n, (x, y) in moved.items():
-            for tx, ty in targets:
-                d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2
-                if d <= 1 and (best is None or d < best[0]):
-                    best = (d, n, [float(tx), float(ty)])
-        if best is not None:
-            _, nearest, (tx, ty) = best
-            dx, dy = tx - moved[nearest][0], ty - moved[nearest][1]
-            moved = {n: ([tx, ty] if n == nearest else [x + dx, y + dy]) for n, (x, y) in moved.items()}
+        moved = snap(moved, targets, *snapping)
     s["to"] = [list(moved.get(n, p)) for n, p in enumerate(s["to"], 1)]
     for n, xy in moved.items():
         for sid, k in _partners(m, s["id"], n):
@@ -1011,7 +1048,7 @@ def _move_corners(m, s, moved, snap, skip=()):
             other["to"] = [list(xy) if j == k else p for j, p in enumerate(other["to"], 1)]
 
 
-def _move_mesh(m, s, points, snap, skip=()):
+def _move_mesh(m, s, points, snapping, skip=()):
     """Move mesh points of surface s ([[row, col, x, y]] on the output; in place): a corner is
     the pin's, so it moves first, then the others land where they are told on the new pin."""
     mesh = s.get("mesh")
@@ -1030,7 +1067,7 @@ def _move_mesh(m, s, points, snap, skip=()):
         else:
             inner.append((r, c, xy))
     if corners:
-        _move_corners(m, s, corners, snap, skip)
+        _move_corners(m, s, corners, snapping, skip)
     if inner:
         pin = regions.homography(regions.UNIT, s["to"])
         if pin is None:

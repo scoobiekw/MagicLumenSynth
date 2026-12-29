@@ -275,7 +275,9 @@ def mouse_help(choices=None, mac=None):
                                                "a point or surface on the Mapping stage too"),
             ("Drag a selected box", "Move every selected box with it (one undo step)"),
             (pans, f"Pan {views}" + ("; a right click in the node graph still opens the add menu"
-                                     if m["pan"] == "middle_right" else ""))]
+                                     if m["pan"] == "middle_right" else "")),
+            (f"Shift / {mod} during a drag", "On the Mapping stage, pressed once the drag is under way: keep it to one "
+                                             "axis / stop it snapping")]
     if m["wheel"] == "pan":
         rows += [("Wheel / Shift+wheel", f"Pan {views} up and down / sideways"),
                  (f"{mod}+wheel, pinch", f"Zoom {views} at the pointer")]

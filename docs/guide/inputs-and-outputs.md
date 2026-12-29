@@ -143,6 +143,20 @@ In the **Mapping** pane:
 
 **Keystone** moves every surface of a projector together.
 
+### Drag and snap
+
+With **Snap** on, a corner you drag near another surface's corner lands on it. One near an edge or the middle of the
+output lands on that line, across and down each on its own. A pink line or ring shows what it took. In the **Input**
+view, corners snap to the picture's edges and middle. Only surfaces' corners snap: mesh points, mask points and the
+keystone's corners go where you put them.
+
+Two keys work once a drag is under way:
+
+- <kbd>Shift</kbd> keeps the drag to one axis, across or down, whichever you have moved further.
+- <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) stops the snapping.
+
+Held down as you press the button, they add to and take from the selection instead.
+
 ### Move around the Mapping pane
 
 The pane's view moves as the node graph's does:

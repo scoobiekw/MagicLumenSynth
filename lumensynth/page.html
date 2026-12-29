@@ -594,6 +594,7 @@
   #mapping .blend-says { font-size: 11px; color: var(--dim); }
   #mapping .blend-says.warn { color: var(--warn); }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+  #mapping :is(.snapline, .snapring) { fill: none; stroke: #ff5fd2; stroke-width: 1.5; pointer-events: none; }   /* what a drag snapped to (#960) */
   /* masks (#71): output space only */
   #mapping .maskshape { fill: #ff6a6a14; stroke: #ff8a7a; stroke-width: 1.5; stroke-dasharray: 6 3; cursor: move; }
   #mapping .maskshape.invert { fill: none; stroke-dasharray: 2 3; }
