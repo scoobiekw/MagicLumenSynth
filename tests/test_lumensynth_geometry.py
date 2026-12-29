@@ -24,8 +24,11 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import node_graph  # noqa: E402
 from lumensynth import page_source  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.manifest import Registry  # noqa: E402
+from test_lumensynth_add_search import run_js  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 N = 8                                   # the frame, px
@@ -546,8 +549,6 @@ def test_crop_keeps_alpha_premultiplied(ctx):
 
 
 def test_no_crop_is_neutral_and_a_crop_is_not(card):
-    from lumensynth.manifest import Registry
-
     m = Registry().get("geometry")
     assert {pid for pid, _ in m.neutral} >= set(SIDES)
     src = original(card)
@@ -557,8 +558,6 @@ def test_no_crop_is_neutral_and_a_crop_is_not(card):
 
 @pytest.mark.parametrize("side", SIDES)
 def test_each_side_is_a_parameter_in_the_crop_group_with_a_tip(side):
-    from lumensynth.manifest import Registry
-
     p = Registry().get("geometry").parameter(side)
     assert (p.type, p.group, p.default, tuple(p.range), p.perform) == ("float", "Crop", 0, (0, 1), False)
     assert p.tip
@@ -576,9 +575,6 @@ def test_a_patch_saved_before_crop_draws_the_same(card):
 
 
 def test_the_add_menu_finds_geometry_by_crop(ctx):
-    from lumensynth import node_graph
-    from test_lumensynth_add_search import run_js
-
     with Host((8, 6), ctx=ctx) as host:
         host.load_patch({"format": 3, "instances": [], "wires": []})
         shown = node_graph.describe(host)
