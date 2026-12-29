@@ -36,9 +36,17 @@
 // Mesh (#69; mesh.py): a surface's mesh shows on the Output view as lines through its points,
 // with a handle on each inner point of the current surface (its corners are the pin's). Its
 // points select, drag and nudge as corners do (map_points "mesh", map_transform [sid, row, col]);
-// R / C select the row / column of the point last picked. With Snap on, a dragged corner lands on
-// another surface's corner within SNAP_PX (map_points "snap"); Weld joins the selected corners
+// R / C select the row / column of the point last picked. Weld joins the selected corners
 // of different surfaces so they move together (map_weld), Unweld parts them.
+// Snap and the drag's keys (#960): with Snap on, a dragged corner lands on another surface's
+// corner within SNAP_PX, or on the frame's edges and centre (mapSnap; map_points "snap"), the
+// whole selection moving as far, and guide lines show what it took. Pressed once a drag is under
+// way, Shift keeps it to one axis and Ctrl or Cmd stops the snapping; held at the press they are
+// the selection modifiers.
+// The surface list and its keys (#959): a double-click on a name renames it in place (Enter keeps it;
+// Esc or a click elsewhere drops it), Ctrl or Cmd+D duplicates the current surface and Reset corners
+// puts it back over the whole output. Duplicate and Undo work with the focus anywhere in the pane;
+// the other keys only on the stage, as before.
 // Each row of the surface list has an eye (the surface's `visible`: off the wall), a handles switch
 // (its outline and handles left out of this pane alone; view state) and a padlock (its `locked`,
 // kept in the patch). The pane's edits are sent as a hand's ("hand": true), so the host refuses
@@ -100,6 +108,38 @@ function mapSees({x, y}, fw, fh, sw, sh, points) {
   return (x < sw && x + fw > 0 && y < sh && y + fh > 0)
     || points.some(([u, v]) => x + u * fw > 0 && x + u * fw < sw && y + v * fh > 0 && y + v * fh < sh);
 }
+// Where dragged corners land with Snap on (#960), as mapping.py's snap() has the host do it: the one
+// nearest one of `targets` within radii [rx, ry] (frame fractions) lands on it, else across and down
+// each take the nearest of `lines` (the frame's edges and centre); the others move as far. `axis` ("x"
+// or "y"): the drag is held to it, so only that one moves. {points: the corners' places, dx, dy: how
+// far the snap moved them, x, y: where it took them across and down (or null), corner: the corner it
+// took (or null), axis}
+function mapSnap(moved, targets, [rx, ry], lines, axis = null) {
+  const out = {points: moved.map(p => p.slice()), dx: 0, dy: 0, x: null, y: null, corner: null, axis};
+  let best = null;
+  moved.forEach(([x, y], i) => {
+    for (const [tx, ty] of targets) {
+      const d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2;
+      if (d <= 1 && (!best || d < best.d)) best = {d, i, at: [tx, ty]};
+    }
+  });
+  if (best) out.corner = best.at;
+  [["x", "dx", rx], ["y", "dy", ry]].forEach(([name, by, r], a) => {
+    if (axis && axis !== name) return;
+    let hit = best && {i: best.i, where: best.at[a]};
+    if (!hit) moved.forEach((p, i) => {
+      for (const line of lines) {
+        const far = Math.abs(line - p[a]);
+        if (far <= r && (!hit || far < hit.far)) hit = {i, where: line, far};
+      }
+    });
+    if (!hit) return;
+    out[by] = hit.where - moved[hit.i][a];
+    out[name] = hit.where;
+    out.points.forEach((p, i) => { p[a] = i === hit.i ? hit.where : p[a] + out[by]; });
+  });
+  return out;
+}
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -124,7 +164,8 @@ const mappingPane = (() => {
   let mid = null, view = "to", local = null, info = null, current = null, state = null;
   let heard;                                // the surface the host last said is picked (map_select), for this Mapping
   let sel = new Set();                      // the selected points ("surface id/n") of this view
-  let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept}
+  let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept,
+                                            //  guides (mapSnap's), and dragStart()'s keys}
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
   let shown = {src: null, frame: -1}, listSig = "", dragged = null;     // shown: the Camera view's picture in img
   let live;                                 // the stage's live picture (#952); live.drawn: the key of what is on it
@@ -295,7 +336,8 @@ const mappingPane = (() => {
                                     + "White or gray should look even across the overlap; black shows only Black level"});
     checkSel.append(...["off", "white", "gray", "black"].map(c => new Option(`Blend check: ${c}`, c)));
     checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
-    snapBtn = button("Snap", "A dragged corner lands on another surface's corner nearby", () => {
+    snapBtn = button("Snap", "A dragged corner lands on another surface's corner nearby, or on the output's edges and centre "
+                     + `(the picture's, in Input). ${MAC ? "Cmd" : "Ctrl"} pressed during a drag stops it`, () => {
       snapOn = !snapOn;
       localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off");
       drawSnap();
@@ -323,14 +365,19 @@ const mappingPane = (() => {
     ({stage, frame, clip, img, live, none, svg, bars} = buildStage());
     mainStage = stage;
     mainWrap = stageWrap(stage, "Output: where it lands on the projector");
-    list = el("ul", {className: "map-list map-surfaces"});
+    list = el("ul", {className: "map-list map-surfaces", tabIndex: -1});     // a picked row gives it the focus
+    list.ondblclick = e => {                // on the list: the first click may have rebuilt the rows
+      const name = e.target.closest(".name");
+      if (name) rename(name.closest("li").dataset.sid);
+    };
     lockNote = el("div", {className: "row map-locknote", hidden: true});
     lockNote.append(el("span", {textContent: "🔒 This Mapping is locked"}),
                     button("Unlock", "Unlock this Mapping, here and on the Canvas view (saved in the patch)",
                            () => mid && edit([{op: "lock", id: mid, locked: false}])));
     const listButtons = el("div", {className: "row"});
     listKeys = {add: button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
-                copy: button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
+                copy: button("Duplicate", `A copy of the current surface (${MAC ? "Cmd" : "Ctrl"}+D)`,
+                              () => current && add({copy: current})),
                 remove: button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeSurface),
                 up: button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
                 down: button("↓", "Draw the current surface later (over the others)", () => reorder(1))};
@@ -429,9 +476,11 @@ const mappingPane = (() => {
                       button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
                       button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0]))];
     bendPresets.append(...fields.presets);
+    fields.reset = button("Reset corners", "Put the current surface back over the whole output, as one step of Undo. "
+                          + "Its mesh, flips and turn stay as they are; welded corners come with it", resetCorners);
     const weldRow = el("div", {className: "row"});
     weldRow.append(button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
-                   button("Unweld", "Let the selected corners move alone", () => weld(false)));
+                   button("Unweld", "Let the selected corners move alone", () => weld(false)), fields.reset);
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
@@ -928,15 +977,19 @@ const mappingPane = (() => {
   function camDown(e) {
     const t = e.target, [x, y] = at(e), q = quadNow();
     if (!q) return;
-    if (t.dataset.camcorner) camDrag = {n: Number(t.dataset.camcorner), x0: x, y0: y, from: q.map(p => p.slice())};
-    else if (t.dataset.camquad) camDrag = {n: 0, x0: x, y0: y, from: q.map(p => p.slice())};
-    else return;
+    if (!t.dataset.camcorner && !t.dataset.camquad) return;
+    camDrag = {n: Number(t.dataset.camcorner || 0), x0: x, y0: y, x, y, from: q.map(p => p.slice()), ...dragStart(e)};
     stage.setPointerCapture(e.pointerId);
   }
   function camMove(e) {
     if (!camDrag) return;
-    const [x, y] = at(e), clamp = v => Math.min(Math.max(v, 0), 1);
-    let dx = x - camDrag.x0, dy = y - camDrag.y0;
+    dragKeys(camDrag, e);
+    [camDrag.x, camDrag.y] = at(e);
+    camApply();
+  }
+  function camApply() {
+    const clamp = v => Math.min(Math.max(v, 0), 1);
+    let [dx, dy] = travel(camDrag);
     if (!camDrag.n) {                       // the whole quad: kept on the picture
       dx = Math.min(Math.max(dx, -Math.min(...camDrag.from.map(p => p[0]))), 1 - Math.max(...camDrag.from.map(p => p[0])));
       dy = Math.min(Math.max(dy, -Math.min(...camDrag.from.map(p => p[1]))), 1 - Math.max(...camDrag.from.map(p => p[1])));
@@ -1390,6 +1443,7 @@ const mappingPane = (() => {
       const pans = mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag";
       short = `Drag a corner or a surface. Middle or ${pans} pans, the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, F fits, arrows nudge.`;
       long = `Drag corners or a surface; Shift-click adds; drag the background to select. `
+        + `Once a drag is under way, Shift keeps it to one axis and ${MAC ? "Cmd" : "Ctrl"} stops snapping. `
         + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
         + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
         + `Draw mask: click points, Enter or the first point closes, Esc cancels. `
@@ -1694,10 +1748,19 @@ const mappingPane = (() => {
         svg.append(c);
       });
     }
+    if (!quiet && drag && drag.guides) drawGuides(drag.guides);
     if (!quiet && drag && drag.kind === "box" && drag.moved) {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
     }
+  }
+  function drawGuides({x, y, corner, axis}) {   // what the drag snapped to (#960)
+    const line = (x1, y1, x2, y2) => svg.append(svgEl("line", {x1, y1, x2, y2, class: "snapline"}));
+    if (!corner || axis) {                  // an edge or the centre; held to an axis, in line with the corner
+      if (x !== null) line(x * fw, -8, x * fw, fh + 8);
+      if (y !== null) line(-8, y * fh, fw + 8, y * fh);
+    }
+    if (corner) svg.append(svgEl("circle", {cx: corner[0] * fw, cy: corner[1] * fh, r: 11, class: "snapring"}));
   }
   function maskPath(m) {                    // its outline as an SVG path: each edge a cubic through its handles
     const P = ([x, y]) => [x * fw, y * fh], pts = m.points.map(P), hs = m.handles || m.points.map(() => null);
@@ -1804,7 +1867,7 @@ const mappingPane = (() => {
     b.setAttribute("aria-pressed", pressed);
     b.append(icon(kind, off));
     b.onmousedown = e => e.preventDefault();         // the focus stays where it was, so no later key presses it again
-    b.onclick = e => { e.stopPropagation(); fn(); };
+    b.onclick = e => { e.stopPropagation(); if (renaming) renaming.end(false); fn(); };
     return b;
   }
   function toggleHandles(x) {
@@ -1812,6 +1875,37 @@ const mappingPane = (() => {
     if (hiddenHandles.has(k)) hiddenHandles.delete(k);
     else hiddenHandles.add(k);
     draw();
+  }
+  // ---- a name renamed in its row (#959)
+  let renaming = null;                      // {mid, id, end(keep)} while a name is being typed
+  function rename(id) {
+    const s = surface(id), li = list.querySelector(`li[data-sid="${CSS.escape(id)}"]`);
+    if (!s || !li || renaming) return;
+    if (locked(s)) { msg.textContent = mapLocked() ? "This Mapping is locked" : `${s.name} is locked`; return; }
+    const input = el("input", {type: "text", className: "rename", value: s.name, ariaLabel: "New name",
+                               title: `Its id, ${id}, stays its OSC address`});
+    const shown = li.querySelector(".name"), at = mid, draggable = li.draggable;
+    const end = keep => {                   // once: removing the focused field fires its blur
+      if (!renaming) return;
+      renaming = null;
+      const name = input.value.trim();
+      input.replaceWith(shown);             // not a rebuild: a click on another row would lose its row
+      li.draggable = draggable;
+      if (keep && name && name !== s.name) edit([{op: "map_surface", id: at, surface: id, name}]);
+    };
+    renaming = {mid: at, id, end};
+    shown.replaceWith(input);
+    li.draggable = false;                   // a drag in the field selects its text
+    input.onclick = e => e.stopPropagation();        // not the row's pick
+    input.onblur = () => end(false);
+    input.onkeydown = e => {
+      if (e.key !== "Enter" && e.key !== "Escape") return;
+      e.preventDefault(); e.stopPropagation();
+      end(e.key === "Enter");
+      list.focus({preventScroll: true});
+    };
+    input.focus();
+    input.select();
   }
   function drawList() {
     for (const k of hiddenHandles)           // a removed surface's id goes to the next one added
@@ -1821,13 +1915,20 @@ const mappingPane = (() => {
     listKeys.add.disabled = listKeys.copy.disabled = listKeys.up.disabled = listKeys.down.disabled = all;
     listKeys.remove.disabled = all || !!(cur && cur.locked);
     const rows = surfaces().map(x => [x.id, x.name, x.input, isOn(`${x.id}_visible`), !!x.locked, paneHidden(x)]);
+    if (renaming) {                         // a name being typed stays: the list catches up after
+      const s = renaming.mid === mid && surface(renaming.id);
+      if (s && !locked(s)) return;
+      renaming.end(false);
+    }
     const sig = JSON.stringify([mid, rows, current, all]);
     if (sig === listSig) return;
     listSig = sig;
     list.replaceChildren(...surfaces().map(x => {
       const on = isOn(`${x.id}_visible`), shown = !paneHidden(x), shut = !!x.locked;
       const li = el("li", {className: (x.id === current ? "current" : "") + (on ? "" : " off"), draggable: !all,
-                           title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
+                           title: `${x.id}: click to edit, double-click the name to rename, drag to reorder `
+                                  + "(later surfaces draw over earlier ones)"});
+      li.dataset.sid = x.id;
       const see = rowButton("eye", !on, on, locked(x) ? `${x.name} is locked` : on ? `Turn ${x.name} off on the wall`
                             : `Turn ${x.name} on on the wall`, () => eye(x.id));
       see.disabled = locked(x);
@@ -1937,6 +2038,17 @@ const mappingPane = (() => {
     before = new Set(surfaces().map(x => x.id));
     if (!(await edit([{op: "map_add", id: mid, ...how}])).ok) before = null;
   }
+  function duplicate(e) {                   // Ctrl or Cmd+D (#959): a copy of the current surface
+    if (!mid || drag || camDrag || drawing || /^(text|number)$/.test(e.target.type)) return;
+    if (mapLocked()) msg.textContent = "This Mapping is locked: nothing is duplicated";
+    else if (focus === "mask" && view === "to") msg.textContent = "A mask is picked: pick a surface to duplicate";
+    else if (current) add({copy: current});
+  }
+  const WHOLE = [[0, 0], [1, 0], [1, 1], [0, 1]];       // corners 1 to 4 over the whole output
+  function resetCorners() {                 // #959
+    if (current && mid) edit([{op: "map_points", id: mid, surface: current, which: "to",
+                               points: WHOLE.map((p, i) => [i + 1, ...p])}]);
+  }
   function reorder(d) {
     const ids = surfaces().map(x => x.id), i = ids.indexOf(current), j = i + d;
     if (i < 0 || j < 0 || j >= ids.length) return;
@@ -2042,7 +2154,7 @@ const mappingPane = (() => {
       kSel = Number(t.dataset.kcorner);
       picked = false;
       if (keyLocked()) { draw(); return; }  // picked, so the lines say why it stays
-      drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
+      drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false, ...dragStart(e)};
       stage.setPointerCapture(e.pointerId);
       drawOverlay();
       return;
@@ -2052,7 +2164,8 @@ const mappingPane = (() => {
       const [m, n, which] = t.dataset.handle.split("/"), hs = mask(m) && mask(m).handles, h = hs && hs[Number(n) - 1];
       if (!h) return;
       picked = true;
-      drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y, moved: false};
+      drag = {kind: "ctl", mask: m, n: Number(n), which, start: h[which === "in" ? 0 : 1].slice(), x0: x, y0: y, x, y,
+              moved: false, ...dragStart(e)};
       stage.setPointerCapture(e.pointerId);
       return;
     }
@@ -2078,7 +2191,7 @@ const mappingPane = (() => {
       if (p) from[k] = p.slice();
     }
     if (kind === "points" && (stuck || !Object.keys(from).length)) kind = "none";   // send nothing
-    drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel)};
+    drag = {kind, from, x0: x, y0: y, x, y, moved: false, kept: new Set(sel), ...dragStart(e)};
     stage.setPointerCapture(e.pointerId);
     draw();
   }
@@ -2094,45 +2207,99 @@ const mappingPane = (() => {
     if (view === "camera") { camMove(e); return; }
     if (drawing) { drawing.hover = at(e); drawOverlay(); return; }
     if (!drag) return;
+    dragKeys(drag, e);
     [drag.x, drag.y] = at(e);
     if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
     drag.moved = true;
+    applyDrag();
+  }
+  // ---- the drag's keys (#960): one held at the press is the selection's (mappingPick), so it counts
+  // only once it has been seen let go; pressed after that, Shift keeps the drag to one axis and Ctrl
+  // or Cmd stops it snapping
+  const dragStart = e => ({atPress: {shift: e.shiftKey, mod: e.ctrlKey || e.metaKey}, shift: false, mod: false});
+  function dragKeys(d, e) {
+    const down = {shift: e.shiftKey, mod: e.ctrlKey || e.metaKey};
+    for (const k in down) {
+      if (!down[k]) d.atPress[k] = false;
+      d[k] = down[k] && !d.atPress[k];
+    }
+  }
+  // how far a drag (or a camera corner's) has gone, frame fractions, and the axis Shift holds it to:
+  // the one it has gone further along on screen: [dx, dy, "x" | "y" | null]
+  function travel(d) {
+    const dx = d.x - d.x0, dy = d.y - d.y0;
+    const axis = !d.shift ? null : Math.abs(dx * fw) >= Math.abs(dy * fh) ? "x" : "y";
+    return [axis === "y" ? 0 : dx, axis === "x" ? 0 : dy, axis];
+  }
+  // Pressing a key acts at once, letting one go at the next move: so letting go of the key with the
+  // button keeps what shows
+  for (const type of ["keydown", "keyup"]) document.addEventListener(type, e => {
+    const d = drag || camDrag;
+    if (!d || e.repeat || !["Shift", "Control", "Meta"].includes(e.key)) return;
+    dragKeys(d, e);
+    if (type !== "keydown") return;
+    if (camDrag) camApply();
+    else if (drag.moved) applyDrag();
+  });
+  // every corner a dragged one may land on, as the host's map_points has it: none in Input
+  function snapTargets(corners) {
+    if (view !== "to") return [];
+    const own = new Set(corners), moving = new Set(corners.map(k => parse(k)[0])), out = [];
+    for (const k of corners) for (const [o, n] of welded(...parse(k))) own.add(key(o, n));
+    for (const o of surfaces()) {
+      if (!moving.has(o.id) && !paneHidden(o)) o.to.forEach((p, i) => { if (!own.has(key(o.id, i + 1))) out.push(p); });
+    }
+    return out;
+  }
+  // The dragged points (drag.from) moved and snapped. The whole selection takes one snap, so that it
+  // keeps its shape: [where they show, where they are sent, what the host is to snap them with]. One
+  // surface's corners alone are sent as dragged, for the host to snap; anything more, already snapped
+  function movePoints() {
+    const [dx, dy, axis] = travel(drag), moves = {};
+    for (const [k, [px, py]] of Object.entries(drag.from)) moves[k] = [px + dx, py + dy];
+    const corners = Object.keys(moves).filter(k => { const [id, n] = parse(k); return surface(id) && !Array.isArray(n); });
+    const radii = snapOn && !drag.mod && corners.length ? [SNAP_PX / fw, SNAP_PX / fh] : null;
+    drag.guides = radii && mapSnap(corners.map(k => moves[k]), snapTargets(corners), radii, CFG.mapping.snap_lines, axis);
+    if (!drag.guides) return [moves, moves, {}];
+    const shown = {};
+    for (const [k, [x, y]] of Object.entries(moves)) shown[k] = [x + drag.guides.dx, y + drag.guides.dy];
+    corners.forEach((k, i) => { shown[k] = drag.guides.points[i]; });
+    const one = corners.length === Object.keys(moves).length && new Set(corners.map(k => parse(k)[0])).size === 1;
+    return one ? [shown, moves, {snap: radii, ...(axis ? {snap_axis: axis} : {})}] : [shown, shown, {}];
+  }
+  function applyDrag() {                    // what the drag has done so far, shown here and sent
+    const [dx, dy] = travel(drag);
     if (drag.kind === "keystone") {
-      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      const p = [drag.start[0] + dx, drag.start[1] + dy];
       kframe[drag.n - 1] = p;
       pending = [{op: "map_keystone", id: mid, points: [[drag.n, ...p]]}];
       pump();
     } else if (drag.kind === "ctl") {
       const m = mask(drag.mask), h = m && m.handles && m.handles[drag.n - 1];
       if (!h) return;
-      const p = [drag.start[0] + drag.x - drag.x0, drag.start[1] + drag.y - drag.y0];
+      const p = [drag.start[0] + dx, drag.start[1] + dy];
       h[drag.which === "in" ? 0 : 1] = p;
       pending = [{op: "map_points", id: mid, mask: m.id, which: drag.which, points: [[drag.n, ...p]]}];
       pump();
     } else if (drag.kind === "points") {
-      const dx = drag.x - drag.x0, dy = drag.y - drag.y0, by = {}, meshBy = {}, byMask = {};
-      for (const [k, [px, py]] of Object.entries(drag.from)) {
-        const [id, n] = parse(k), s = surface(id), m = s ? null : mask(id), to = [px + dx, py + dy];
+      const [shown, sent, hostSnap] = movePoints(), by = {}, meshBy = {}, byMask = {};
+      for (const k in drag.from) {
+        const [id, n] = parse(k), s = surface(id), m = s ? null : mask(id), to = shown[k];
         if (s && Array.isArray(n)) {
           override[k] = to;
-          (meshBy[id] = meshBy[id] || []).push([...n, ...to]);
-        } else if (s) (by[id] = by[id] || []).push([n, ...to]);
-        else if (m) {                     // its handles go with it, as the host moves them
+          (meshBy[id] = meshBy[id] || []).push([...n, ...sent[k]]);
+        } else if (s) {                     // as the host will: welded corners carried
+          (by[id] = by[id] || []).push([n, ...sent[k]]);
+          s[view][n - 1] = to;
+          if (view === "to") for (const [o, w] of welded(id, n)) if (surface(o)) surface(o).to[w - 1] = to;
+        } else if (m) {                     // its handles go with it, as the host moves them
           const [ox, oy] = m.points[n - 1], h = m.handles && m.handles[n - 1];
           if (h) m.handles[n - 1] = h.map(([hx, hy]) => [hx + to[0] - ox, hy + to[1] - oy]);
           m.points[n - 1] = to;
-          (byMask[id] = byMask[id] || []).push([n, ...to]);
+          (byMask[id] = byMask[id] || []).push([n, ...sent[k]]);
         }
       }
-      const snap = snapOn && view === "to" ? [SNAP_PX / fw, SNAP_PX / fh] : null;
-      for (const [sid, points] of Object.entries(by)) {   // as the host will: snapped, welded corners carried
-        const s = surface(sid);
-        for (const [n, x, y] of snap ? snapped(sid, points, snap) : points) {
-          s[view][n - 1] = [x, y];
-          if (view === "to") for (const [o, k] of welded(sid, n)) if (surface(o)) surface(o).to[k - 1] = [x, y];
-        }
-      }
-      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points, ...(snap ? {snap} : {})}))
+      pending = Object.entries(by).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: view, points, ...hostSnap}))
         .concat(Object.entries(meshBy).map(([sid, points]) => ({op: "map_points", id: mid, surface: sid, which: "mesh", points})))
         .concat(Object.entries(byMask).map(([m, points]) => ({op: "map_points", id: mid, mask: m, points})));
       pump();
@@ -2148,19 +2315,6 @@ const mappingPane = (() => {
       if (view === "to") for (const m of masks()) m.points.forEach((p, i) => { if (inside(p)) sel.add(key(m.id, i + 1)); });
     }
     drawOverlay();
-  }
-  function snapped(sid, points, [rx, ry]) {  // a surface's moved corners, snapped as mapping.py's map_points does
-    const own = new Set(points.map(([n]) => key(sid, n)));
-    for (const [n] of points) for (const [o, k] of welded(sid, n)) own.add(key(o, k));
-    let best = null;
-    for (const [n, x, y] of points)
-      for (const o of surfaces()) if (o.id !== sid && !paneHidden(o)) o.to.forEach(([tx, ty], i) => {
-        if (own.has(key(o.id, i + 1))) return;
-        const d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2;
-        if (d <= 1 && (!best || d < best.d)) best = {d, n, tx, ty, dx: tx - x, dy: ty - y};
-      });
-    if (!best) return points;
-    return points.map(([n, x, y]) => (n === best.n ? [n, best.tx, best.ty] : [n, x + best.dx, y + best.dy]));
   }
   function onUp(e) {
     if (panning) {
@@ -2236,10 +2390,12 @@ const mappingPane = (() => {
   // Its keys (keys.py's Mapping scope, #453), while the focus is inside the stage: in the Camera
   // view only undo and redo, and none while drawing a mask (those are onKey's). Not taken (false),
   // a key goes on to the Global scope and the page.
-  const mapKey = (fn, camera) => e => {
-    if (!mid || drawing || (view === "camera" && !camera)) return false;
+  const onStage = e => !!e.target.closest(".map-stage");
+  const mapKey = (fn, camera) => e => {     // a stage's key; declined elsewhere, so it goes on to the next Scope
+    if (!onStage(e) || !mid || drawing || (view === "camera" && !camera)) return false;
     fn(e);
   };
+  const paneKey = fn => () => { if (!mid || drawing) return false; fn(); };   // the whole pane's
   function nudge([dx, dy], step) {          // the picked keystone corner, else the selected points
     if (keyOn && kSel && view === "to") {
       if (keyLocked()) return;
@@ -2248,10 +2404,11 @@ const mappingPane = (() => {
       edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx * step / w, y + dy * step / h]]}]);
     } else transform({move: [dx * step, dy * step]});
   }
-  // the pane: its stage, whichever one holds the focus (the view rebuilds it)
-  keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest(".map-stage"))});
-  keyBindings.on("map_undo", mapKey(() => edit([{op: "map_undo", id: mid}]), true));
-  keyBindings.on("map_redo", mapKey(() => edit([{op: "map_redo", id: mid}]), true));
+  // the pane: Duplicate and Undo anywhere in it, the rest on its stage, whichever one holds the focus
+  keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest("#mapping"))});
+  keyBindings.on("map_undo", paneKey(() => edit([{op: "map_undo", id: mid}])));
+  keyBindings.on("map_redo", paneKey(() => edit([{op: "map_redo", id: mid}])));
+  keyBindings.on("map_duplicate", duplicate, {inFields: true});    // always taken: never the bookmark
   for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
       keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));
@@ -2262,12 +2419,15 @@ const mappingPane = (() => {
   keyBindings.on("map_row", mapKey(() => selectLine(true)));
   keyBindings.on("map_column", mapKey(() => selectLine(false)));
   // taken whenever it isn't drawing's Backspace, so it never deletes the node graph's boxes
-  keyBindings.on("map_remove", () => { if (drawing) return false; if (mid && view !== "camera") removeCurrent(); });
+  keyBindings.on("map_remove", e => {
+    if (drawing || !onStage(e)) return false;
+    if (mid && view !== "camera") removeCurrent();
+  });
   keyBindings.on("map_edit", mapKey(() => flip("edit")));
   keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
   // the view's (#955): in every view, and while drawing a mask. Taken during a drag too, where they
   // do nothing, so that Ctrl+- never zooms the page and moves the stage under the pointer
-  const viewAction = fn => () => { if (!mid) return false; fn(); };
+  const viewAction = fn => e => { if (!mid || !onStage(e)) return false; fn(); };
   keyBindings.on("map_fit", viewAction(fitView));
   keyBindings.on("map_zoom_in", viewAction(() => zoomBy(1.25)));
   keyBindings.on("map_zoom_out", viewAction(() => zoomBy(1 / 1.25)));

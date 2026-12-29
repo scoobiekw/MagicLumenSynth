@@ -1271,6 +1271,7 @@ class App:
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
                 "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
+                            "snap_lines": list(mapping_module.SNAP_LINES),   # where its drags snap (#960),
                             "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
                 "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS},

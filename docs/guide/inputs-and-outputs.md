@@ -143,6 +143,20 @@ In the **Mapping** pane:
 
 **Keystone** moves every surface of a projector together.
 
+### Drag and snap
+
+With **Snap** on, a corner you drag near another surface's corner lands on it. One near an edge or the middle of the
+output lands on that line, across and down each on its own. A pink line or ring shows what it took. In the **Input**
+view, corners snap to the picture's edges and middle. Only surfaces' corners snap: mesh points, mask points and the
+keystone's corners go where you put them.
+
+Two keys work once a drag is under way:
+
+- <kbd>Shift</kbd> keeps the drag to one axis, across or down, whichever you have moved further.
+- <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) stops the snapping.
+
+Held down as you press the button, they add to and take from the selection instead.
+
 ### Move around the Mapping pane
 
 The pane's view moves as the node graph's does:
@@ -153,6 +167,17 @@ The pane's view moves as the node graph's does:
   that pans.
 - A corner may go past the edge of the view. The view stays where it is, and scrollbars show there is more.
 - **Fit** (<kbd>F</kbd>) brings the whole picture and every handle back into view. Opening a Mapping does the same.
+
+### Name, copy and reset a surface
+
+- **Rename:** double-click a surface's name in the list, type, and press <kbd>Enter</kbd>. <kbd>Esc</kbd>, or a click
+  elsewhere, keeps the old name. Its OSC address stays as it was.
+- **Duplicate:** <kbd>Ctrl</kbd>+<kbd>D</kbd> (<kbd>Cmd</kbd>+<kbd>D</kbd> on a Mac) copies the current surface while
+  the Mapping pane has the focus.
+- **Reset corners**, under **Corners**, puts the current surface back over the whole output, in one step of **Undo**.
+  Its mesh, flips and turn stay, and a corner welded to it comes with it.
+
+A locked surface is not renamed or reset, and nothing is duplicated on a locked Mapping.
 
 ### Hide and lock surfaces
 

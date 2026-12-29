@@ -202,7 +202,7 @@ def test_a_point_dragged_past_the_stage_is_got_back_with_fit(app, key, which, pl
         was = s.point(which)
         frame = s.frame()
         left, top, width, height = s.stage()
-        s.drag(s.handle(key), (left + 10, top - 40))             # above the stage
+        s.drag(s.handle(key), (left - 20, top - 40))             # above the stage, clear of a snap (#960)
         s.until("!document.querySelector('#mapping .map-scroll.v').hidden")
         assert s.frame() == pytest.approx(frame, abs=0.5)         # the view stayed where it was
         assert not s.reachable(key)

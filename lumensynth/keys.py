@@ -112,9 +112,10 @@ ACTIONS = (
     Action("graph_ungroup", "Ungroup the selected Group", NODE_GRAPH, ("Mod+Shift+G",)),
     Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace"), repeats=True),
     Action("graph_bypass", "Bypass the node graph's selected boxes, or bring them back", NODE_GRAPH, ("B",)),
-    # the Mapping pane's, while the focus is inside its stage (its view); in the Camera view only
-    # undo and redo, and none while drawing a mask (its Enter, Esc and Backspace are Fixed keys)
-    Action("map_undo", "Undo the Mapping pane's Mapping (while its view has the focus)", MAPPING, ("Mod+Z",), True),
+    # the Mapping pane's, while the focus is inside its stage (its view), and Duplicate, Undo and Redo
+    # anywhere in the pane; in the Camera view none of the stage's but Undo and Redo, and none while
+    # drawing a mask (its Enter, Esc and Backspace are Fixed keys)
+    Action("map_undo", "Undo the Mapping pane's Mapping (while the pane has the focus)", MAPPING, ("Mod+Z",), True),
     Action("map_redo", "Redo the Mapping pane's Mapping", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
     *(Action(f"map_nudge_{way}{size}", f"Nudge the Mapping pane's selected points (or the picked keystone corner) "
                                        f"{way}{says}", MAPPING, (mod + key,), True)
@@ -126,6 +127,7 @@ ACTIONS = (
     Action("map_column", "Select the column of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("C",)),
     Action("map_remove", "Remove the Mapping pane's current surface or mask (Ctrl+Z brings it back)", MAPPING,
            ("Delete", "Backspace")),
+    Action("map_duplicate", "Duplicate the Mapping pane's current surface", MAPPING, ("Mod+D",)),
     Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
     Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
            MAPPING, ("T",)),
@@ -275,7 +277,9 @@ def mouse_help(choices=None, mac=None):
                                                "a point or surface on the Mapping stage too"),
             ("Drag a selected box", "Move every selected box with it (one undo step)"),
             (pans, f"Pan {views}" + ("; a right click in the node graph still opens the add menu"
-                                     if m["pan"] == "middle_right" else ""))]
+                                     if m["pan"] == "middle_right" else "")),
+            (f"Shift / {mod} during a drag", "On the Mapping stage, pressed once the drag is under way: keep it to one "
+                                             "axis / stop it snapping")]
     if m["wheel"] == "pan":
         rows += [("Wheel / Shift+wheel", f"Pan {views} up and down / sideways"),
                  (f"{mod}+wheel, pinch", f"Zoom {views} at the pointer")]

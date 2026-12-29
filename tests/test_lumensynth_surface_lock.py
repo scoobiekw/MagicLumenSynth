@@ -161,9 +161,13 @@ def test_an_unlocked_surface_takes_the_panes_edits_and_a_snap_to_the_locked_one(
 
 
 def test_a_drag_snaps_to_no_surface_named_in_snap_skip(host):
-    host.apply_edits([hand("map_points", surface="surface2", which="to", points=[[1, 0.51, 0.02]],
-                           snap=[0.05, 0.05], snap_skip=["surface1"])])
-    assert field(host, "surface2")["to"][0] == [0.51, 0.02]
+    host.apply_edits([hand("map_points", surface="surface1", which="to", points=[[2, 0.6, 0.2]])])
+    drag = hand("map_points", surface="surface2", which="to", points=[[1, 0.61, 0.22]],   # clear of the edges (#960)
+                snap=[0.05, 0.05])
+    host.apply_edits([{**drag, "snap_skip": ["surface1"]}])
+    assert field(host, "surface2")["to"][0] == [0.61, 0.22]
+    host.apply_edits([drag])
+    assert field(host, "surface2")["to"][0] == [0.6, 0.2]
     with pytest.raises(ManifestError, match="snap_skip"):
         host.apply_edits([hand("map_points", surface="surface2", which="to", points=[[1, 0.5, 0]], snap_skip="x")])
 
