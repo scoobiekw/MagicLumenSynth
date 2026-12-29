@@ -112,6 +112,13 @@ def reload_hidden(page, instances):
     return page_probe.settle(page, instances)
 
 
+def pin_all(page):
+    """Every card of the Parameters pane pinned, so all stand open under each other: with none
+    pinned, only the selected box's does (test_lumensynth_page_parameters.py)."""
+    page.evaluate("localStorage.setItem(PINS_KEY, JSON.stringify(Object.keys(updaters))); foldCards(STATE); 1")
+    time.sleep(0.5)
+
+
 # The Parameters pane scrolled to its end ("end") or its top ("top"), and a moment for its cards to
 # build or park (cards, #580: an IntersectionObserver's callback, after the next frame).
 def scroll(page, to):
@@ -149,6 +156,7 @@ def test_with_midi_learn_hidden_the_page_builds_no_learn_buttons_until_it_shows(
     instances = len(app.state()["instances"])
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, instances)
+        pin_all(page)
         shown = page.evaluate("document.querySelectorAll('span.midi').length")
         reload_hidden(page, instances)
         assert page.evaluate("document.querySelectorAll('span.midi, span.midi button').length") == 0
@@ -191,6 +199,8 @@ def test_only_the_cards_near_the_screen_have_their_bodies_built(app):
     instances = len(app.state()["instances"])
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, instances)
+        assert page.evaluate(LIVE) == [], "with no box picked, the list's lines have no bodies"
+        pin_all(page)
         live = page.evaluate(LIVE)
         first, pid, full = page.evaluate(PICK)
         reveal(page, first)
@@ -228,6 +238,7 @@ def test_a_modulator_builds_its_panel_when_first_opened_and_a_change_reaches_an_
     instances = len(app.state()["instances"])
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, instances)
+        pin_all(page)
         panels = page.evaluate("document.querySelectorAll('.modpanel').length")
         first, pid, rng = page.evaluate(PICK)
         reveal(page, first)
@@ -355,6 +366,7 @@ def test_a_compositors_layers_and_a_bus_routers_buses_have_the_parameters_menu(a
     built apart from the others, without it, so a layer's opacity and blend couldn't be added)."""
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, len(app.state()["instances"]))
+        pin_all(page)
         for iid, rows, pids in (("side_a_blend", ".layers .param", ("opacity1", "mode1")), ("fx_loop_router", ".bus-row", ("program",))):
             reveal(page, iid)
             seen = page.evaluate(
@@ -372,6 +384,7 @@ def test_hiding_midi_learn_keeps_the_modulator_button_in_a_narrow_pane(app):
     instances = len(app.state()["instances"])
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, instances)
+        pin_all(page)
         got = page.evaluate("""(() => {
           const pane = $('instances'), out = {};
           showMidiLearn(false);

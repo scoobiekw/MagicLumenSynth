@@ -98,7 +98,7 @@ _SHARES = [0.1, 0.25, 0.5, 1, 2]
 SETTINGS = {                                    # {kind: [(the setting, what the bar calls it, [(value, what it is called)], as made)]}: what Edit… offers
     "fader": [("double_tap", "Double tap", _ON), ("spring", "Let go", [(None, "Stays"), (True, "Springs back")])],
     "wheel": [("sensitivity", "A drag end to end moves it", [(v, f"{v * 100:g} %") for v in _SHARES]), ("double_tap", "Double tap", _ON)],
-    "zoom_rocker": [("step", "A press moves it", [(v, f"{v * 100:g} %") for v in (0.01, 0.02, 0.05, 0.1, 0.25)]),
+    "zoom_rocker": [("step", "A press moves it", [(v, f"{v * 100:g} %") for v in (0.005, 0.01, 0.02, 0.05, 0.1, 0.25)]),
                     ("repeat", "While held", [(0, "Moves once")] + [(v, f"Again every {v:g} s") for v in (0.05, 0.1, 0.25, 0.5)])],
     "xy": [("double_tap", "Double tap", _ON)],
     "button": [("mode", "Pressed", [("toggle", "Switches it"), ("momentary", "On while pressed")]),

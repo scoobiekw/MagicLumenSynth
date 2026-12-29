@@ -126,22 +126,62 @@ function rangeButton(box, id) {
 }
 
 let updaters = {};
-// The Parameters pane's "Selected box only" (#403): every other card folds to its header line,
-// unless pinned (its Pin button). Kept in this browser (localStorage), like MIDI Learn buttons.
-const FOCUS_KEY = "lumensynth.params.focus", PINS_KEY = "lumensynth.params.pins";
-const focusOn = () => localStorage.getItem(FOCUS_KEY) === "on";
+// What the Parameters pane shows: the box selected in the node graph (any window's: App.select)
+// alone, with the pinned cards (their Pin button, kept in this browser). With none selected: what
+// matches the filter typed in its bar, whole cards or only the parameters that do, or, nothing
+// typed, a line for each box. Every card used to stand under the others, and in a patch of a
+// hundred a scroll that went too far lost the one just picked.
+const PINS_KEY = "lumensynth.params.pins";
 const pins = () => new Set(JSON.parse(localStorage.getItem(PINS_KEY) || "[]"));
-function paramsBar() {
-  const bar = Object.assign(document.createElement("label"), {className: "params-bar",
-    title: "Fold every card to one line but the box selected in the node graph and the card clicked last (a card's Pin keeps it open too)"});
-  const box = Object.assign(document.createElement("input"), {type: "checkbox", checked: focusOn(), id: "paramsFocus"});
-  box.onchange = () => { localStorage.setItem(FOCUS_KEY, box.checked ? "on" : "off"); if (STATE) foldCards(STATE); };
-  bar.append(box, " Selected box only");
-  return bar;
+// The filter against one card: every word typed is in the card's own text (its name, Group, module)
+// or in a parameter's ({id, text}). [] where the card's has them all (all of it shows), else the ids
+// of the parameters that have the rest, null where none does.
+function paramsMatch(query, card, params) {
+  const has = (text, word) => text.toLowerCase().includes(word);
+  const rest = query.toLowerCase().split(/\s+/).filter(w => w && !has(card, w));
+  if (!rest.length) return [];
+  const hits = params.filter(p => rest.every(w => has(p.text, w))).map(p => p.id);
+  return hits.length ? hits : null;
+}
+const paramsPick = {bar: null, input: null, all: null, note: null, typed: "",
+                    first: null,            // the first card the filter matches
+                    dropped: null,          // the selection ("n") let go here, until the host's word of it comes
+                    listTop: 0, alone: false};      // how far the list was scrolled when a box was picked from it
+function selectedCard(s) {                  // the selected box's id, while it has a card
+  const sel = s.selection;
+  if (sel && sel.n !== paramsPick.dropped) paramsPick.dropped = null;     // (a restarted app counts from 0 again)
+  const id = sel && sel.n !== paramsPick.dropped ? sel.instance : null;
+  return id && (updaters[id] || groupUpdaters[id]) ? id : null;
+}
+function dropSelection() {                  // sent even with none selected here: a click just before may be on its way
+  if (!STATE || !STATE.selection) return;
+  paramsPick.dropped = STATE.selection.n;
+  api("/api/select", {instance: null});
+  foldCards(STATE);
+}
+function paramsBar() {                      // one bar, kept as the cards are made again (what is typed in it stays)
+  const p = paramsPick;
+  if (p.bar) return p.bar;
+  p.bar = Object.assign(document.createElement("div"), {className: "params-bar"});
+  p.all = Object.assign(document.createElement("button"), {className: "small", type: "button", id: "paramsAll", textContent: "‹ All", hidden: true,
+    title: "Back to every box, or to what the filter matches (as a click on the node graph's background)"});
+  const none = () => { if (window.graphSelectNone) window.graphSelectNone(); dropSelection(); };
+  const toTop = () => { const body = $("instances").closest(".tile-body"); if (body) body.scrollTop = 0; };
+  p.all.onclick = none;
+  p.input = Object.assign(document.createElement("input"), {type: "text", id: "paramsFilter", placeholder: "Filter boxes and parameters",
+    title: "Show the boxes and parameters with every word typed: a box's name, its Group or module, a parameter's name or heading. Enter opens the first, Esc clears it"});
+  p.input.oninput = () => { p.typed = p.input.value; p.listTop = 0; toTop(); if (STATE && selectedCard(STATE)) none(); else if (STATE) foldCards(STATE); };
+  p.input.onkeydown = e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.input.value = p.typed = ""; if (STATE) foldCards(STATE); }
+    if (e.key === "Enter" && p.first) api("/api/select", {instance: p.first, show: false});
+  };
+  p.note = Object.assign(document.createElement("span"), {className: "note", hidden: true, textContent: "Nothing matches"});
+  p.bar.append(p.all, p.input, p.note);
+  return p.bar;
 }
 function pinButton(iid) {
   const b = Object.assign(document.createElement("button"), {className: "small pin", type: "button", textContent: "Pin",
-    title: "Keep this card open while Selected box only is on"});
+    title: "Keep this card in view whichever box is selected"});
   b.classList.toggle("on", pins().has(iid));
   b.onclick = e => {
     e.stopPropagation();                    // not a click on the header (which selects the box)
@@ -154,11 +194,53 @@ function pinButton(iid) {
   return b;
 }
 function foldCards(s) {
-  const kept = pins(), on = focusOn();      // open: the node graph's selected box, the card clicked last, the pinned
-  kept.add(s.selection && s.selection.instance); kept.add(s.last_preview);
-  for (const box of document.querySelectorAll("#instances > .box.instance:not(.group-panel)"))
-    box.classList.toggle("folded", on && !kept.has(box.dataset.id));
-  cards.update(s);                          // an unfolded card near the screen builds its body, a folded one parks it
+  const p = paramsPick, one = selectedCard(s), kept = pins(), words = one ? "" : p.typed.trim(), inGroup = {};
+  const groups = (s.graph && s.graph.groups) || [], scroller = $("instances").closest(".tile-body");
+  if (one) kept.add(one);
+  if (one && !p.alone && scroller) p.listTop = scroller.scrollTop;
+  for (const g of groups) for (const m of g.members) inGroup[m] = g.name;
+  const byId = new Map(s.instances.map(i => [i.id, i]));
+  p.first = null;
+  const set = (u, card, params) => {        // open, a line, some of its parameters, or not there
+    const open = kept.has(u.box.dataset.id), hits = words ? paramsMatch(words, card, params()) : null;
+    u.box.classList.toggle("off", !open && !!(one || words && !hits));
+    u.box.classList.toggle("folded", !open && !one && !words);
+    if (hits && !p.first) p.first = u.box.dataset.id;
+    showHits(u, !open && hits && hits.length ? hits : null);
+  };
+  for (const i of s.instances) {
+    const u = updaters[i.id];
+    if (u) set(u, `${i.name} ${inGroup[i.id] || ""} ${i.module} ${i.module_id} ${i.id}`, () => i.params.filter(q => !q.hidden && (!q.shown_by || shownBy(i, q.shown_by)) && !paramAbsent(i, q.id))
+      .map(q => ({id: q.id, text: `${q.name || ""} ${q.id.replace(/_/g, " ")} ${q.group || ""}`})));
+  }
+  for (const g of groups) {
+    const u = groupUpdaters[g.id];
+    if (u) set(u, `${g.name} Group ${g.id}`, () => g.controls.filter(c => !paramAbsent(byId.get(c.param[0]), c.param[1])).map(c => ({id: c.id, text: c.name || ""})));
+  }
+  setHidden(p.all, !one);
+  setHidden(p.note, !words || !!p.first);
+  cards.update(s);                          // an open card near the screen builds its body, any other parks it
+  if (!one && p.alone && scroller) afterLayout("paramsTop", () => scroller.scrollTo({top: p.listTop}));    // back where the list was
+  p.alone = !!one;
+}
+// A parameter its card hides now: an NDI camera's Zoom and the like, for a source that doesn't take PTZ
+function paramAbsent(inst, id) { const ndi = inst && inst.ndi_ptz; return !!ndi && !ndi.supported && ndi.params.includes(id); }
+// Show only the parameters `hits` (ids; null: all of them) of a card. One that something else than a
+// row of its own shows (a grid, a Compositor's layers) has the whole card shown.
+function showHits(u, hits) {
+  const rows = u.rowEls || {}, built = u.built !== false, some = !!hits && !(built && hits.some(id => !rows[id]));
+  u.box.classList.toggle("some", some);
+  if (some && u.someHeight !== hits.length) u.box.style.setProperty("--some-height", `${60 + 31 * (u.someHeight = hits.length)}px`);
+  const sig = built ? `${some} ${some ? hits.join() : ""}` : "";
+  if (u.hits === sig) return;
+  u.hits = sig;
+  const heads = new Map();
+  for (const [id, row] of Object.entries(rows)) {
+    const hit = some && hits.includes(id);
+    row.classList.toggle("hit", hit);
+    heads.set(row.parentNode, heads.get(row.parentNode) || hit);
+  }
+  for (const [head, hit] of heads) if (head) head.classList.toggle("hit", hit);
 }
 
 // Which instance cards have their body built (#580). The Performance instrument's 104 cards held
@@ -182,7 +264,7 @@ const cards = (() => {
   const wanted = u => u.id === selected || (near.has(u.id) && !u.box.classList.contains("folded"));
   function measure(u, h) {                    // a built card's height, to keep when it parks
     h = unzoom(h);
-    if (!h || u.box.classList.contains("folded")) return;
+    if (!h || u.box.classList.contains("folded") || u.box.classList.contains("some")) return;
     if (!u.measured) { u.measured = true; measured += h; guessed += u.guess; }
     u.height = h;
   }
@@ -283,8 +365,10 @@ const cards = (() => {
 function buildInstances(state) {
   const root = $("instances");
   for (const u of Object.values(updaters)) if (u.parked) u.parked.parked = false;    // let its learn buttons go
+  const typing = document.activeElement === paramsPick.input && paramsPick.input;
   root.textContent = "";
   root.append(paramsBar());
+  if (typing) typing.focus();
   updaters = {};
   previewers = [];
   for (const inst of state.instances) {
@@ -423,5 +507,6 @@ function buildBody(inst, u) {
   box.append(measures.el);
   Object.assign(u, {built: true, rows, rowEls, presets, grid, ptz, transport, layers, buses, measures,
                     triggers: [...box.querySelectorAll("button[data-trigger]")]});    // its Fire and Take buttons, for showTally
+  u.hits = null;                            // its rows are new: foldCards marks the filter's (showHits)
 }
 

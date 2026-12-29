@@ -88,7 +88,8 @@ def test_the_graph_wires_the_drag_up():
     assert pane.count("e.defaultPrevented") >= 3
     assert "if (e.button === 0 && e.ctrlKey) return e.preventDefault();" in pane      # a Mac's Ctrl+drag
     assert "selectBoxes(marqueePick(mode, was, hit))" in pane
-    assert 'if (!moved && mode === "select") select(null);' in pane           # a click on the background
+    assert "if (moved) chooseBoxes([...selected]);" in pane                   # one box alone: Parameters shows it
+    assert 'else if (mode === "select") chooseNone();' in pane                # a click on the background
     assert "e.shiftKey ? marquee : pan" not in pane
     assert "[hint.textContent, hint.title] = graphHint(mouseNav);" in pane
     # Alt pressed for a drag doesn't then open the menu bar

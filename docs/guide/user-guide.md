@@ -25,7 +25,7 @@ pane **>** **Main window**, **Window 2** and so on or **New window**, or **Windo
 |---|---|
 | **Viewers** | Pictures from the patch, live |
 | **Node graph** | The patch: boxes and wires |
-| **Parameters** | Every box's settings |
+| **Parameters** | The settings of the box you pick |
 | **Perform** | The few settings you picked for the show |
 | **Master clock** | Tempo, beat and bar |
 | **Group library** | Saved Groups, ready to place or Swap in |
@@ -117,6 +117,14 @@ Windows with an NVIDIA graphics card.
 
 ## Parameters
 
+The **Parameters** pane shows one box: the one you click in the node graph or pick with <kbd>Ctrl</kbd>+<kbd>F</kbd>.
+Click an empty part of the graph, or **All** at the top of the pane, to see the list of all boxes. Click one there to
+open it.
+
+With no box picked, type in the filter at the top. It shows the boxes and parameters that have every word you typed:
+*zoom* shows every zoom in the patch, and *camera brightness* only the cameras' brightness. <kbd>Esc</kbd> clears it.
+**Pin** on a box keeps it in view whichever box you pick.
+
 Each **parameter** is in real units: degrees, nanometers, beats. Beside a number you will find:
 
 - the slider, and a box to type a value in;
@@ -170,7 +178,7 @@ name you already use comes in renamed, so nothing is overwritten.
 ## Groups
 
 A **Group** shows several boxes as one. Select them and press <kbd>Ctrl</kbd>+<kbd>G</kbd>. Double-click the
-Group to work inside it, and press <kbd>Esc</kbd> to come out.
+Group to work inside it. To come out, right-click anywhere and choose **Back to the patch**, or press <kbd>Esc</kbd>.
 
 Inside, the **In** box has a point for each source that comes in from outside. Drag from it to wire that source to
 more than one box. To give a Group a new source, drag a wire from the source and drop it on the Group's box. It waits

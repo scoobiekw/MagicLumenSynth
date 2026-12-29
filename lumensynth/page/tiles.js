@@ -204,7 +204,8 @@ const tiles = (() => {
     const box = body && params.querySelector(`.instance[data-id="${CSS.escape(instance)}"]`);
     if (!box) return false;
     cards.show(instance);
-    const top = () => Math.max(0, unzoom(box.getBoundingClientRect().top - body.getBoundingClientRect().top) + body.scrollTop - 6);
+    const bar = params.querySelector(".params-bar"), over = bar ? bar.offsetHeight : 0;      // it stays on top as the cards scroll
+    const top = () => Math.max(0, unzoom(box.getBoundingClientRect().top - body.getBoundingClientRect().top) + body.scrollTop - 6 - over);
     if (Math.abs(top() - body.scrollTop) < 1) return true;
     body.scrollTo({top: top(), behavior: "smooth"});
     // the cards passed on the way build their bodies and may grow (cards, #580): once there, land on it
