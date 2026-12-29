@@ -187,6 +187,7 @@ WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
 BEND_GRID = 8                   # rows and columns a bend gives a surface without a mesh (#307)
 MARK_MOST = 64                  # selected points edit mode marks on the output (more: none)
+POINTER_HOLD = 2.0              # s the pane's mouse stays on the wall after the page last said where (#962)
 MESH_FEEDBACK_MOST = 17 * 17    # OSC feedback reports the points of meshes up to this many
 UNDO_DEPTH = 200                # undo steps kept per Mapping
 GESTURE_IDLE = 5.0              # s: a gesture with no edit for this long has ended (its end was lost)
@@ -464,6 +465,38 @@ def marked(mapping, points, keystone_corner=None, frame=None):
         elif p[0] in masks and 1 <= p[1] <= len(masks[p[0]]["points"]):
             out.append(list(masks[p[0]]["points"][p[1] - 1]))
     return out
+
+
+def pointer_place(raw):
+    """The pane's mouse on the Output view as the page sends it (#962): [x, y], shares of the
+    output, kept near enough to it for the GPU. Raises MappingError."""
+    return [min(max(v, -1.0), 2.0) for v in _xy(raw, "the pointer")]
+
+
+class Pointer:
+    """The Mapping pane's mouse on a Mapping's Output view (#962), which edit mode draws on the
+    wall: one Mapping's at a time, and gone POINTER_HOLD s after it was last put there, so a page
+    that closes or loses its connection can't leave it on the wall. Not in the patch. What is held
+    is replaced whole, never changed, so it is read without a lock."""
+
+    def __init__(self):
+        self.clock = time.monotonic
+        self._held = None           # (Mapping id, [x, y], gone at)
+
+    def put(self, mid, place):
+        """It is at `place` (pointer_place()) on Mapping `mid`; None: gone, if it is there."""
+        if place is not None:
+            self._held = (mid, place, self.clock() + POINTER_HOLD)
+        elif self._held is not None and self._held[0] == mid:
+            self._held = None
+
+    def at(self, mid):
+        """Where Mapping `mid` draws it, [x, y], or None."""
+        held = self._held
+        return held[1] if held is not None and held[0] == mid and self.clock() < held[2] else None
+
+    def clear(self):
+        self._held = None
 
 
 def _mask(raw):

@@ -43,7 +43,9 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         included, so the projector shows exactly the pattern. With `edit` on, every surface's outline
         and corner handles are drawn over the top (blackout or not), the one the editor pane has
         selected (Graph.map_selected, the Host's map_select) in another colour, last (#68), and
-        a crosshair on each point it has selected (Graph.map_marks), or its keystone corner. Sets:
+        a crosshair on each point it has selected (Graph.map_marks), or its keystone corner, and a
+        pointer at the pane's mouse while it is over the Output view (Graph.map_pointer, the Host's
+        map_pointer, #962). Sets:
           sampler2D mapping_output  the output, width x height, linear filtering
           vec2 mapping_size         width, height in px
 combine A Combine's output (combine.py; #197): before the pass, draws each wired Mapping's
@@ -815,6 +817,35 @@ void main() {
     picture = core ? vec4(colour, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);
 }
 """
+# Edit mode's pointer (#962) at the Mapping pane's mouse: a ring RADIUS px round AT with a dot at
+# its middle, white with black either side so it reads on any picture. Round and without arms, so it
+# isn't taken for a crosshair. Drawn on a square just round it, not the whole output.
+POINTER_VERTEX = """#version 330 core
+uniform vec2 out_size;
+uniform vec2 at;
+uniform float radius;
+void main() {
+    float u = max(radius / 8.0, 1.0);
+    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0;
+    vec2 p = (at + corner * (radius + 2.0 * u + 1.0)) / out_size * 2.0 - 1.0;    // +y down
+    gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
+}
+"""
+POINTER = """#version 330 core
+uniform vec2 out_size;
+uniform vec2 at;
+uniform float radius;
+out vec4 picture;
+void main() {
+    float d = length(vec2(gl_FragCoord.x, out_size.y - gl_FragCoord.y) - at);
+    float u = max(radius / 8.0, 1.0);
+    float r = abs(d - radius);
+    if (r <= u || d <= 2.0 * u) picture = vec4(1.0);
+    else if (r <= 2.0 * u || d <= 3.0 * u) picture = vec4(0.0, 0.0, 0.0, 1.0);
+    else discard;
+}
+"""
+POINTER_SHARE = 0.03    # its ring's radius, as a share of the output's shorter side: as large on the wall at any size
 CROSS_GAP, CROSS_RING, CROSS_REACH = 1.6, 2.2, 5.0      # in handles (HANDLE_PX)
 EDGE_PX, HANDLE_PX = 1.0, 10.0          # at a 1080 px output
 OUTLINE = (1.0, 1.0, 1.0)               # linear
@@ -870,6 +901,8 @@ class MappingService(SendService):
         self.overlay_vao = ctx.vertex_array(self.overlay_program, [])
         self.cross_program = graph.program(vertex_shader=VERTEX, fragment_shader=CROSSHAIR)
         self.cross_vao = ctx.vertex_array(self.cross_program, [])
+        self.pointer_program = graph.program(vertex_shader=POINTER_VERTEX, fragment_shader=POINTER)
+        self.pointer_vao = ctx.vertex_array(self.pointer_program, [])
         self.card = self._card_key = None       # the test card, as last drawn
         self.pattern = self._pattern_key = None     # a scan's pattern, as last drawn (#342)
         self.blend = self._blend_key = None     # the blend map's texture, and the field it is of (#365)
@@ -1106,7 +1139,8 @@ class MappingService(SendService):
 
     def _edit_overlay(self, inst, size):
         """Every surface's outline and handles at its corner pin, the selected one last, then a
-        crosshair on each point the editor has selected (Graph.map_marks)."""
+        crosshair on each point the editor has selected (Graph.map_marks), then the pointer at the
+        pane's mouse (Graph.map_pointer)."""
         ctx, prog = self.graph.ctx, self.overlay_program
         mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
         surfaces = mapping["surfaces"]
@@ -1125,9 +1159,20 @@ class MappingService(SendService):
                 prog["tint"].value = SELECTED_TINT if chosen else 0.0
                 self.overlay_vao.render(moderngl.TRIANGLES, vertices=3)
             self._crosshairs(inst, mapping, size, scale)
+            self._pointer(inst, size)
         finally:
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
+
+    def _pointer(self, inst, size):
+        place = self.graph.map_pointer.at(inst.id) if self.graph.map_pointer is not None else None
+        if place is None:
+            return
+        prog = self.pointer_program
+        prog["out_size"].value = (float(size[0]), float(size[1]))
+        prog["at"].value = (place[0] * size[0], place[1] * size[1])
+        prog["radius"].value = POINTER_SHARE * min(size)
+        self.pointer_vao.render(moderngl.TRIANGLE_STRIP, vertices=4)
 
     def _crosshairs(self, inst, mapping, size, scale):
         marks = self.graph.map_marks.get(inst.id) or {}
@@ -1205,13 +1250,13 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.black_vao, self.sampler, self.blank,
-                    self.overlay_vao, self.cross_vao, self.card_vao, self.card, self.pattern, self.blend,
+                    self.overlay_vao, self.cross_vao, self.pointer_vao, self.card_vao, self.card, self.pattern, self.blend,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao,
                     self.apply_vao, self.coverage_fbo, self.coverage):
             if obj is not None:
                 obj.release()
         self.graph.give_back(self.surface_program, self.black_program, self.overlay_program, self.cross_program,
-                             self.card_program, self.mask_program, self.apply_program)
+                             self.pointer_program, self.card_program, self.mask_program, self.apply_program)
         super().release()
 
 
