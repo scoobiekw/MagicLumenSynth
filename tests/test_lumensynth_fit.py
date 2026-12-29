@@ -398,6 +398,20 @@ def test_it_says_whether_turning_it_on_would_show_anything(ctx):  # noqa: F811
         assert host.mapping("map1")["fit_changes"] is True
 
 
+@pytest.mark.parametrize("what, kept", [
+    (field(), False),
+    (field(plain(**{"from": [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]})), False),     # past the edge: nothing made
+    (field(plain(to=BENT)), True),
+    (field(plain(soft=[0.1, 0, 0, 0])), True),
+    (field(plain(), plain("surface2")), True),
+    ({**field(), "masks": [mapping.mask("mask1")]}, True),
+])
+def test_it_says_whether_something_made_is_not_drawn(ctx, what, kept):  # noqa: F811
+    with make_host(ctx) as host:
+        host.load_patch(patch({**what, "fit": False}))
+        assert host.mapping("map1")["kept"] is kept
+
+
 def test_a_mapping_file_carries_it_and_an_old_file_is_read_as_an_old_patch(ctx, tmp_path):  # noqa: F811
     with make_host(ctx, folder=tmp_path) as host:
         host.load_patch(patch({**field(plain(to=BENT)), "fit": False}))

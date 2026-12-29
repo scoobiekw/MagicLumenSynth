@@ -3468,7 +3468,8 @@ class Host:
         Mapping colour (#461), "locked": whether it is locked (#465; only the Canvas view respects
         it), "no_one_to_one": {surface id: why it can't be 1:1 (mapping.not_straight, #972)}, for
         those that can't, "fit_changes": whether turning Fit to a surface on (the mapping's "fit",
-        #973) draws it other than straight, "selected": the
+        #973) draws it other than straight, "kept": whether it stores something that is only drawn
+        with it on (mapping.holds), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Viewport Out."""
         with self.lock:
@@ -3481,7 +3482,8 @@ class Host:
             changes = not mapping_module.plain(mapping) or mapping_module.fitted_by_params({"params": {
                 k: values[k] for k in ("black_level", "blend_check", "edit")}})
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size), "fit_changes": changes,
-                    "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
+                    "kept": mapping_module.holds(mapping),
+                    "colour":inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "locked": inst.extra.get(mapping_module.LOCKED) is True,
                     "keystone_locked": inst.extra.get(mapping_module.KEYSTONE_LOCKED) is True,
                     "no_one_to_one": {s["id"]: why for s in mapping["surfaces"]

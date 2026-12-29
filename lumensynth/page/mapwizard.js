@@ -36,7 +36,8 @@ const mapWizard = (() => {
   const own = i => (i.output && i.output.projector) || null;
   // the wire feeding a surface of the Mapping (any of its picture inputs, with no surfaces), or undefined
   function pictureWire(of = inst) {
-    const list = of.mapping.mapping.surfaces || [];
+    const all = of.mapping.mapping.surfaces || [];
+    const list = fitted(of) ? all : all.slice(0, 1);        // off, its first surface alone is drawn
     const takes = w => (list.length ? list.some(s => w.to[1] === `picture${s.input}`) : /^picture\d+$/.test(w.to[1]));
     return graph().wires.find(w => w.to[0] === of.id && takes(w));
   }

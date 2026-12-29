@@ -395,15 +395,21 @@ def not_straight(s):
     return f"1:1 is for a surface that fills its output straight: {why}" if why else None
 
 
+def holds(mapping):
+    """Whether a normalized mapping stores something that fits a picture to a surface, which
+    drawn() leaves out with Fit to a surface off (#973): another surface, a surface not filling the
+    output straight or with a soft edge, a mask, a keystone frame or a blend map."""
+    if len(mapping["surfaces"]) > 1 or mapping["masks"] or KEYSTONE in mapping or BLEND_MAP in mapping:
+        return True
+    return any(not_straight(s) is not None or any(s["soft"]) for s in mapping["surfaces"])
+
+
 def plain(mapping):
     """Whether a normalized mapping draws the same with Fit to a surface on or off (#973): one
-    surface, filling the output straight with no soft edge, its viewport inside the picture, and no
-    mask, keystone frame or blend map."""
-    if len(mapping["surfaces"]) != 1 or mapping["masks"] or KEYSTONE in mapping or BLEND_MAP in mapping:
+    surface, nothing it holds() left out, and its viewport inside the picture."""
+    if len(mapping["surfaces"]) != 1 or holds(mapping):
         return False
-    s = mapping["surfaces"][0]
-    inside = all(-SAME <= v <= 1.0 + SAME for p in s["from"] for v in p)
-    return inside and not_straight(s) is None and not any(s["soft"])
+    return all(-SAME <= v <= 1.0 + SAME for p in mapping["surfaces"][0]["from"] for v in p)
 
 
 def drawn(mapping):

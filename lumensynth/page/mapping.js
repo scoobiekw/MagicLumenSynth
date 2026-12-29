@@ -1460,7 +1460,7 @@ const mappingPane = (() => {
     fitCheck.disabled = mapLocked();
     for (const e of [viewBtns.camera, toggles.edit, checkSel, listButtonRow, maskPart.title, maskList, maskPart.buttons,
                      ...straightRows]) setHidden(e, !on);
-    setHidden(keptNote, on || !(more > 0 || info.fit_changes));
+    setHidden(keptNote, on || !info.kept);
     setText(keptNote, more > 0
       ? `Only the first surface is drawn. The other ${more === 1 ? "surface is" : `${more} surfaces are`} kept, with `
         + "the corners, soft edges and masks: Fit to a surface brings them back."
