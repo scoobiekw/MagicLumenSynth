@@ -168,6 +168,17 @@ The pane's view moves as the node graph's does:
 - A corner may go past the edge of the view. The view stays where it is, and scrollbars show there is more.
 - **Fit** (<kbd>F</kbd>) brings the whole picture and every handle back into view. Opening a Mapping does the same.
 
+### Name, copy and reset a surface
+
+- **Rename:** double-click a surface's name in the list, type, and press <kbd>Enter</kbd>. <kbd>Esc</kbd>, or a click
+  elsewhere, keeps the old name. Its OSC address stays as it was.
+- **Duplicate:** <kbd>Ctrl</kbd>+<kbd>D</kbd> (<kbd>Cmd</kbd>+<kbd>D</kbd> on a Mac) copies the current surface while
+  the Mapping pane has the focus.
+- **Reset corners**, under **Corners**, puts the current surface back over the whole output, in one step of **Undo**.
+  Its mesh, flips and turn stay, and a corner welded to it comes with it.
+
+A locked surface is not renamed or reset, and nothing is duplicated on a locked Mapping.
+
 ### Hide and lock surfaces
 
 Each row of the surface list has three switches:

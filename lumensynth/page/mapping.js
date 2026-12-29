@@ -43,6 +43,10 @@
 // whole selection moving as far, and guide lines show what it took. Pressed once a drag is under
 // way, Shift keeps it to one axis and Ctrl or Cmd stops the snapping; held at the press they are
 // the selection modifiers.
+// The surface list and its keys (#959): a double-click on a name renames it in place (Enter keeps it;
+// Esc or a click elsewhere drops it), Ctrl or Cmd+D duplicates the current surface and Reset corners
+// puts it back over the whole output. Duplicate and Undo work with the focus anywhere in the pane;
+// the other keys only on the stage, as before.
 // Each row of the surface list has an eye (the surface's `visible`: off the wall), a handles switch
 // (its outline and handles left out of this pane alone; view state) and a padlock (its `locked`,
 // kept in the patch). The pane's edits are sent as a hand's ("hand": true), so the host refuses
@@ -361,14 +365,19 @@ const mappingPane = (() => {
     ({stage, frame, clip, img, live, none, svg, bars} = buildStage());
     mainStage = stage;
     mainWrap = stageWrap(stage, "Output: where it lands on the projector");
-    list = el("ul", {className: "map-list map-surfaces"});
+    list = el("ul", {className: "map-list map-surfaces", tabIndex: -1});     // a picked row gives it the focus
+    list.ondblclick = e => {                // on the list: the first click may have rebuilt the rows
+      const name = e.target.closest(".name");
+      if (name) rename(name.closest("li").dataset.sid);
+    };
     lockNote = el("div", {className: "row map-locknote", hidden: true});
     lockNote.append(el("span", {textContent: "🔒 This Mapping is locked"}),
                     button("Unlock", "Unlock this Mapping, here and on the Canvas view (saved in the patch)",
                            () => mid && edit([{op: "lock", id: mid, locked: false}])));
     const listButtons = el("div", {className: "row"});
     listKeys = {add: button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
-                copy: button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
+                copy: button("Duplicate", `A copy of the current surface (${MAC ? "Cmd" : "Ctrl"}+D)`,
+                              () => current && add({copy: current})),
                 remove: button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeSurface),
                 up: button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
                 down: button("↓", "Draw the current surface later (over the others)", () => reorder(1))};
@@ -467,9 +476,11 @@ const mappingPane = (() => {
                       button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
                       button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0]))];
     bendPresets.append(...fields.presets);
+    fields.reset = button("Reset corners", "Put the current surface back over the whole output, as one step of Undo. "
+                          + "Its mesh, flips and turn stay as they are; welded corners come with it", resetCorners);
     const weldRow = el("div", {className: "row"});
     weldRow.append(button("Weld", "Join the selected corners of different surfaces: they move onto the first and then together", () => weld(true)),
-                   button("Unweld", "Let the selected corners move alone", () => weld(false)));
+                   button("Unweld", "Let the selected corners move alone", () => weld(false)), fields.reset);
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
@@ -1865,6 +1876,37 @@ const mappingPane = (() => {
     else hiddenHandles.add(k);
     draw();
   }
+  // ---- a name renamed in its row (#959)
+  let renaming = null;                      // {mid, id, end(keep)} while a name is being typed
+  function rename(id) {
+    const s = surface(id), li = list.querySelector(`li[data-sid="${CSS.escape(id)}"]`);
+    if (!s || !li || renaming) return;
+    if (locked(s)) { msg.textContent = mapLocked() ? "This Mapping is locked" : `${s.name} is locked`; return; }
+    const input = el("input", {type: "text", className: "rename", value: s.name, ariaLabel: "New name",
+                               title: `Its id, ${id}, stays its OSC address`});
+    const shown = li.querySelector(".name"), at = mid, draggable = li.draggable;
+    const end = keep => {                   // once: removing the focused field fires its blur
+      if (!renaming) return;
+      renaming = null;
+      const name = input.value.trim();
+      input.replaceWith(shown);             // not a rebuild: a click on another row would lose its row
+      li.draggable = draggable;
+      if (keep && name && name !== s.name) edit([{op: "map_surface", id: at, surface: id, name}]);
+    };
+    renaming = {mid: at, id, end};
+    shown.replaceWith(input);
+    li.draggable = false;                   // a drag in the field selects its text
+    input.onclick = e => e.stopPropagation();        // not the row's pick
+    input.onblur = () => end(false);
+    input.onkeydown = e => {
+      if (e.key !== "Enter" && e.key !== "Escape") return;
+      e.preventDefault(); e.stopPropagation();
+      end(e.key === "Enter");
+      list.focus({preventScroll: true});
+    };
+    input.focus();
+    input.select();
+  }
   function drawList() {
     for (const k of hiddenHandles)           // a removed surface's id goes to the next one added
       if (k.startsWith(`${mid}/`) && !surface(k.slice(mid.length + 1))) hiddenHandles.delete(k);
@@ -1873,13 +1915,20 @@ const mappingPane = (() => {
     listKeys.add.disabled = listKeys.copy.disabled = listKeys.up.disabled = listKeys.down.disabled = all;
     listKeys.remove.disabled = all || !!(cur && cur.locked);
     const rows = surfaces().map(x => [x.id, x.name, x.input, isOn(`${x.id}_visible`), !!x.locked, paneHidden(x)]);
+    if (renaming) {                         // a name being typed stays: the list catches up after
+      const s = renaming.mid === mid && surface(renaming.id);
+      if (s && !locked(s)) return;
+      renaming.end(false);
+    }
     const sig = JSON.stringify([mid, rows, current, all]);
     if (sig === listSig) return;
     listSig = sig;
     list.replaceChildren(...surfaces().map(x => {
       const on = isOn(`${x.id}_visible`), shown = !paneHidden(x), shut = !!x.locked;
       const li = el("li", {className: (x.id === current ? "current" : "") + (on ? "" : " off"), draggable: !all,
-                           title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
+                           title: `${x.id}: click to edit, double-click the name to rename, drag to reorder `
+                                  + "(later surfaces draw over earlier ones)"});
+      li.dataset.sid = x.id;
       const see = rowButton("eye", !on, on, locked(x) ? `${x.name} is locked` : on ? `Turn ${x.name} off on the wall`
                             : `Turn ${x.name} on on the wall`, () => eye(x.id));
       see.disabled = locked(x);
@@ -1988,6 +2037,17 @@ const mappingPane = (() => {
   async function add(how) {
     before = new Set(surfaces().map(x => x.id));
     if (!(await edit([{op: "map_add", id: mid, ...how}])).ok) before = null;
+  }
+  function duplicate() {                    // Ctrl or Cmd+D (#959): a copy of the current surface
+    if (!mid || drag || camDrag || drawing) return;
+    if (mapLocked()) msg.textContent = "This Mapping is locked: nothing is duplicated";
+    else if (focus === "mask" && view === "to") msg.textContent = "A mask is picked: pick a surface to duplicate";
+    else if (current) add({copy: current});
+  }
+  const WHOLE = [[0, 0], [1, 0], [1, 1], [0, 1]];       // corners 1 to 4 over the whole output
+  function resetCorners() {                 // #959
+    if (current && mid) edit([{op: "map_points", id: mid, surface: current, which: "to",
+                               points: WHOLE.map((p, i) => [i + 1, ...p])}]);
   }
   function reorder(d) {
     const ids = surfaces().map(x => x.id), i = ids.indexOf(current), j = i + d;
@@ -2330,10 +2390,12 @@ const mappingPane = (() => {
   // Its keys (keys.py's Mapping scope, #453), while the focus is inside the stage: in the Camera
   // view only undo and redo, and none while drawing a mask (those are onKey's). Not taken (false),
   // a key goes on to the Global scope and the page.
-  const mapKey = (fn, camera) => e => {
-    if (!mid || drawing || (view === "camera" && !camera)) return false;
+  const onStage = e => !!e.target.closest(".map-stage");
+  const mapKey = (fn, camera) => e => {     // a stage's key; declined elsewhere, so it goes on to the next Scope
+    if (!onStage(e) || !mid || drawing || (view === "camera" && !camera)) return false;
     fn(e);
   };
+  const paneKey = fn => () => { if (!mid || drawing) return false; fn(); };   // the whole pane's
   function nudge([dx, dy], step) {          // the picked keystone corner, else the selected points
     if (keyOn && kSel && view === "to") {
       if (keyLocked()) return;
@@ -2342,10 +2404,11 @@ const mappingPane = (() => {
       edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx * step / w, y + dy * step / h]]}]);
     } else transform({move: [dx * step, dy * step]});
   }
-  // the pane: its stage, whichever one holds the focus (the view rebuilds it)
-  keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest(".map-stage"))});
-  keyBindings.on("map_undo", mapKey(() => edit([{op: "map_undo", id: mid}]), true));
-  keyBindings.on("map_redo", mapKey(() => edit([{op: "map_redo", id: mid}]), true));
+  // the pane: Duplicate and Undo anywhere in it, the rest on its stage, whichever one holds the focus
+  keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest("#mapping"))});
+  keyBindings.on("map_undo", paneKey(() => edit([{op: "map_undo", id: mid}])));
+  keyBindings.on("map_redo", paneKey(() => edit([{op: "map_redo", id: mid}])));
+  keyBindings.on("map_duplicate", duplicate);       // always taken: never the browser's bookmark
   for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
       keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));
@@ -2356,12 +2419,15 @@ const mappingPane = (() => {
   keyBindings.on("map_row", mapKey(() => selectLine(true)));
   keyBindings.on("map_column", mapKey(() => selectLine(false)));
   // taken whenever it isn't drawing's Backspace, so it never deletes the node graph's boxes
-  keyBindings.on("map_remove", () => { if (drawing) return false; if (mid && view !== "camera") removeCurrent(); });
+  keyBindings.on("map_remove", e => {
+    if (drawing || !onStage(e)) return false;
+    if (mid && view !== "camera") removeCurrent();
+  });
   keyBindings.on("map_edit", mapKey(() => flip("edit")));
   keyBindings.on("map_test_card", mapKey(() => flip("test_card")));
   // the view's (#955): in every view, and while drawing a mask. Taken during a drag too, where they
   // do nothing, so that Ctrl+- never zooms the page and moves the stage under the pointer
-  const viewAction = fn => () => { if (!mid) return false; fn(); };
+  const viewAction = fn => e => { if (!mid || !onStage(e)) return false; fn(); };
   keyBindings.on("map_fit", viewAction(fitView));
   keyBindings.on("map_zoom_in", viewAction(() => zoomBy(1.25)));
   keyBindings.on("map_zoom_out", viewAction(() => zoomBy(1 / 1.25)));
