@@ -113,9 +113,12 @@ function mapSees({x, y}, fw, fh, sw, sh, points) {
   return (x < sw && x + fw > 0 && y < sh && y + fh > 0)
     || points.some(([u, v]) => x + u * fw > 0 && x + u * fw < sw && y + v * fh > 0 && y + v * fh < sh);
 }
+// whether Snap is on: the Mapping pane's button, and the Canvas view's drags go by it too (#972)
+function mapSnaps() { return localStorage.getItem("lumensynth.mapping.snap") !== "off"; }
 // Where dragged corners land with Snap on (#960), as mapping.py's snap() has the host do it: the one
 // nearest one of `targets` within radii [rx, ry] (frame fractions) lands on it, else across and down
-// each take the nearest of `lines` (the frame's edges and centre); the others move as far. `axis` ("x"
+// each take the nearest of `lines` (the frame's edges and centre; or [across's, down's], with other
+// viewports' edges among them, #972); the others move as far. `axis` ("x"
 // or "y"): the drag is held to it, so only that one moves. {points: the corners' places, dx, dy: how
 // far the snap moved them, x, y: where it took them across and down (or null), corner: the corner it
 // took (or null), axis}
@@ -133,7 +136,7 @@ function mapSnap(moved, targets, [rx, ry], lines, axis = null) {
     if (axis && axis !== name) return;
     let hit = best && {i: best.i, where: best.at[a]};
     if (!hit) moved.forEach((p, i) => {
-      for (const line of lines) {
+      for (const line of Array.isArray(lines[0]) ? lines[a] : lines) {
         const far = Math.abs(line - p[a]);
         if (far <= r && (!hit || far < hit.far)) hit = {i, where: line, far};
       }
@@ -198,12 +201,13 @@ const mappingPane = (() => {
   let presses = [];                         // the last two presses on the stage: {sid (the surface under it), was
                                             //  (the one worked on before it), x, y, alt, mod, moved, count} or null
   let adding = null;                        // a row or column asked for: {mid, sid, line, at (where they stood), other}
-  let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
+  let snapOn = mapSnaps();
   let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
   let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent
   let pointFields;                          // the one selected point's place, in px: typed in
+  let viewport;                             // the current surface's viewport: numbers and 1:1 (#972)
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
   let flipped = {};                         // "mapping/pid" -> the value last sent (E, T, an eye), until the state has it
@@ -361,7 +365,8 @@ const mappingPane = (() => {
     checkSel.append(...["off", "white", "gray", "black"].map(c => new Option(`Blend check: ${c}`, c)));
     checkSel.onchange = () => mid && send(CFG.control.param.replace("{instance}", mid).replace("{param}", "blend_check"), checkSel.value);
     snapBtn = button("Snap", "A dragged corner lands on another surface's corner nearby, or on the output's edges and centre "
-                     + `(the picture's, in Input). ${MAC ? "Cmd" : "Ctrl"} pressed during a drag stops it`, () => {
+                     + "(in Input, the picture's, and the other viewports' edges; on the Canvas view, their edges too). "
+                     + `${MAC ? "Cmd" : "Ctrl"} pressed during a drag stops it`, () => {
       snapOn = !snapOn;
       localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off");
       drawSnap();
@@ -537,7 +542,9 @@ const mappingPane = (() => {
     sideHead.append(fields.name, sideTitle, sideOther);
     sects = {point: section("point", "Point", true, pointFields.what, pointRow)};
     surfaceBox = el("div", {className: "map-fields"});
-    surfaceBox.append(section("input", "Input", true,
+    viewport = viewportControls(viewportEdit);
+    surfaceBox.append(section("viewport", "Viewport", true, viewport.el),
+                      section("input", "Input", true,
                               labelled("Picture", fields.input, "Which of the Mapping's input pictures it shows (picture n)"), flips, turning, scaling),
                       section("soft", "Soft edge", false, softRow),
                       section("mesh", "Mesh", false, meshRow, meshSize, bendRow, bendPresets),
@@ -2037,9 +2044,17 @@ const mappingPane = (() => {
       return li;
     }));
   }
+  function viewportEdit(what, value) {      // a number typed, or the 1:1 switch (#972)
+    const cur = surface(current);
+    if (!cur || !mid) return;
+    edit([{id: mid, surface: cur.id, ...(what === "pixels" ? {op: "map_surface", pixels: value}
+      : {op: "map_points", which: "from", points: value.map(([x, y], i) => [i + 1, x, y])})}]);
+  }
   function drawFields() {
     const cur = surface(current), idle = e => document.activeElement !== e;
     const shut = !cur || locked(cur);
+    viewport.show(cur ? {key: `${mid}/${cur.id}`, points: cur.from, size: info.input_size, output: info.size,
+                         pixels: cur.pixels, why: (info.no_one_to_one || {})[cur.id], disabled: shut} : null);
     for (const f of Object.values(fields).flat()) f.disabled = shut;
     fields.rotate.disabled = fields.scale.disabled = false;
     if (!cur) return;
@@ -2398,6 +2413,16 @@ const mappingPane = (() => {
     }
     return out;
   }
+  // the viewports of the picture the surfaces of `corners` take, but their own and those the pane hides
+  function otherViewports(corners) {
+    const moving = new Set(corners.map(k => parse(k)[0])), first = surface([...moving][0]);
+    const wire = first && ((state.graph && state.graph.wires) || []).find(w => w.to[0] === mid && w.to[1] === `picture${first.input}`);
+    if (!wire) return [];
+    // canvasScene keeps to another picture when no switched-on surface takes the one asked for
+    const scene = canvasScene(state, mid, null, wire.from[0]);
+    return scene.picture !== wire.from[0] ? [] : scene.regions.filter(r => r.mapping !== mid
+      || (!moving.has(r.surface) && surface(r.surface) && !paneHidden(surface(r.surface))));
+  }
   // The dragged points (drag.from) moved and snapped. The whole selection takes one snap, so that it
   // keeps its shape: [where they show, where they are sent, what the host is to snap them with]. One
   // surface's corners alone are sent as dragged, for the host to snap; anything more, already snapped
@@ -2406,12 +2431,16 @@ const mappingPane = (() => {
     for (const [k, [px, py]] of Object.entries(drag.from)) moves[k] = [px + dx, py + dy];
     const corners = Object.keys(moves).filter(k => { const [id, n] = parse(k); return surface(id) && !Array.isArray(n); });
     const radii = snapOn && !drag.mod && corners.length ? [SNAP_PX / fw, SNAP_PX / fh] : null;
-    drag.guides = radii && mapSnap(corners.map(k => moves[k]), snapTargets(corners), radii, CFG.mapping.snap_lines, axis);
+    // in Input a viewport's edges land on other viewports' too (#972). The host's snap knows the
+    // picture's edges and centre alone, so with others about, what is snapped here is sent
+    const others = radii && view === "from" ? otherViewports(corners) : [];
+    const lines = others.length ? viewportLines(others).map(l => l.concat(CFG.mapping.snap_lines)) : CFG.mapping.snap_lines;
+    drag.guides = radii && mapSnap(corners.map(k => moves[k]), snapTargets(corners), radii, lines, axis);
     if (!drag.guides) return [moves, moves, {}];
     const shown = {};
     for (const [k, [x, y]] of Object.entries(moves)) shown[k] = [x + drag.guides.dx, y + drag.guides.dy];
     corners.forEach((k, i) => { shown[k] = drag.guides.points[i]; });
-    const one = corners.length === Object.keys(moves).length && new Set(corners.map(k => parse(k)[0])).size === 1;
+    const one = !others.length && corners.length === Object.keys(moves).length && new Set(corners.map(k => parse(k)[0])).size === 1;
     return one ? [shown, moves, {snap: radii, ...(axis ? {snap_axis: axis} : {})}] : [shown, shown, {}];
   }
   function applyDrag() {                    // what the drag has done so far, shown here and sent

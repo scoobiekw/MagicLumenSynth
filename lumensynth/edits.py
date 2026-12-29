@@ -362,7 +362,8 @@ def apply(patch, edits, main_ports=None, base_name=None):
                 raise ManifestError(f"{iid} isn't a Mapping")
             try:
                 inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit,
-                                                    locked=inst.get(mapping.LOCKED) is True)
+                                                    locked=inst.get(mapping.LOCKED) is True,
+                                                    picture=patch.get("canvas"))
             except mapping.MappingError as e:
                 raise ManifestError(f"{iid}: {e}") from None
         elif op == ORDER_OP:

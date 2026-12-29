@@ -105,7 +105,8 @@ function canvasScene(s, selected, shown = null, pick = null) {
   }
   const regions = all.filter(r => r.drawn && r.from === picture).map(({inst, x}) => ({
     mapping: inst.id, surface: x.id, points: x.from.map(p => p.slice()), colour: mappingList.colour(inst),
-    label: `${inst.name} / ${x.name || x.id}`, selected: inst.id === selected, locked: !!inst.mapping.locked}));
+    label: `${inst.name} / ${x.name || x.id}`, selected: inst.id === selected, locked: !!inst.mapping.locked,
+    ...(x.pixels ? {pixels: x.pixels.slice()} : {})}));
   return {picture, size: s.canvas, regions: regions.filter(r => !r.selected).concat(regions.filter(r => r.selected)),
           hidden: mappings.filter(i => !drawn.includes(i)).map(i => i.id).sort(), pictures, takes};
 }
@@ -183,6 +184,112 @@ function canvasTarget(scene, s) {
   const inst = (s.instances || []).find(i => i.id === mine[0].mapping), picked = inst && inst.mapping.selected;
   return mine.find(r => r.surface === picked) || mine[0];
 }
+// ---------------------------------------------------------------- a surface's viewport (#972)
+// Its input region's place and size in canvas px, and the 1:1 switch: the Canvas view (the picked
+// Mapping's surface, canvasTarget) and the Mapping pane (the current one) show the same controls.
+function viewportBox(points, [w, h]) {      // its bounding box, canvas px: [x, y, width, height]
+  const xs = points.map(p => p[0] * w), ys = points.map(p => p[1] * h), x = Math.min(...xs), y = Math.min(...ys);
+  return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
+}
+// `points` with number i of viewportBox (0 x, 1 y, 2 width, 3 height) made `value` px: a place moves
+// them all as far, a size scales them from the left or top edge (one with no size opens there, its
+// corners to the side their number says)
+function viewportSet(points, size, i, value) {
+  const box = viewportBox(points, size), a = i % 2;
+  return points.map((p, n) => {
+    const q = p.slice(), far = a ? n > 1 : n === 1 || n === 2;   // on the bottom (down), the right (across)
+    q[a] = i < 2 ? p[a] + (value - box[a]) / size[a]
+      : (box[a] + (box[i] > 1e-6 ? (p[a] * size[a] - box[a]) * value / box[i] : far ? value : 0)) / size[a];
+    return q;
+  });
+}
+// the lines a dragged viewport's edges snap to: the canvas's edges and those of `regions`, the other
+// viewports, across and down: [[x, ...], [y, ...]]
+function viewportLines(regions) {
+  return [0, 1].map(a => [0, 1, ...regions.flatMap(r => {
+    const v = r.points.map(p => p[a]);
+    return [Math.min(...v), Math.max(...v)];
+  })]);
+}
+// how far `values` (dragged corners' places on one axis) are to go for the nearest to land on one of
+// `lines` within `reach`: 0 for none
+function viewportShift(values, lines, reach) {
+  let by = 0, near = reach;
+  for (const v of values) for (const line of lines) if (Math.abs(line - v) <= near) { near = Math.abs(line - v); by = line - v; }
+  return by;
+}
+// The controls: {el, show}. show({key: whose, points: its region, size: the canvas [w, h] px, output:
+// its output's [w, h] px, pixels (when 1:1), why: why it can't be 1:1 (the host's), disabled}) or
+// show(null). send("from", points) for a number typed, send("pixels", [x, y] or null) for the switch
+function viewportControls(send) {
+  const make = (tag, props) => Object.assign(document.createElement(tag), props || {});
+  const el = make("div", {className: "viewport"});
+  let at = null, key = "";                  // what show() was last given
+  let sent = null;                          // {is: {points?, pixels?}, until}: sent, and the host may not show it yet
+  const inputs = [["X", "The viewport's left edge: canvas px from the canvas's left"],
+                  ["Y", "The viewport's top edge: canvas px from the canvas's top"],
+                  ["W", "The viewport's width, canvas px. Typing one turns 1:1 off"],
+                  ["H", "The viewport's height, canvas px. Typing one turns 1:1 off"]].map(([name, title], i) => {
+    const input = make("input", {type: "number", step: 1, ariaLabel: `Viewport ${name}`, title});
+    input.dataset.field = name.toLowerCase();
+    input.onchange = () => {
+      if (!at || at.disabled) return;
+      let value = Number(input.value);
+      const box = viewportBox(at.points, at.size);
+      if (input.value === "" || !isFinite(value) || (i > 1 && value < 1)) return void (input.value = shown(box[i]));
+      if (at.pixels && i < 2) input.value = value = Math.round(value);     // a 1:1 viewport moves by whole px
+      if (shown(value) !== shown(box[i])) put("from", viewportSet(at.points, at.size, i, value));
+    };
+    const label = make("label", {title});
+    label.append(name, input);
+    el.append(label);
+    return input;
+  });
+  const shown = v => String(Math.round(v * 100) / 100);
+  // sent, and shown here as sent till the host shows it (a state asked for before may come after) or
+  // for a second: the next number or switch then starts from it, not from what was there before
+  function put(what, value) {
+    const is = what === "from" ? {points: value} : {pixels: value || undefined};
+    if (what === "pixels" && value) {       // 1:1: the output's size from there
+      const [x, y] = value, [ow, oh] = at.output, [w, h] = at.size;
+      is.points = [[x, y], [x + ow, y], [x + ow, y + oh], [x, y + oh]].map(([px, py]) => [px / w, py / h]);
+    }
+    sent = {is: {...(sent && sent.is), ...is}, until: Date.now() + 1000};
+    at = {...at, ...is};
+    send(what, value);
+  }
+  const caughtUp = v => Object.entries(sent.is).every(([k, x]) => (k === "points"
+    ? v.points.every((p, n) => Math.abs(p[0] - x[n][0]) < 1e-6 && Math.abs(p[1] - x[n][1]) < 1e-6)
+    : JSON.stringify(v.pixels) === JSON.stringify(x)));
+  const one = make("input", {type: "checkbox", ariaLabel: "1:1"});
+  one.onchange = () => at && !at.disabled
+    && put("pixels", one.checked ? viewportBox(at.points, at.size).slice(0, 2).map(Math.round) : null);
+  const onebox = make("label", {title: "One canvas px to one output px: the viewport is the output's size, its pixels "
+                                       + "copied, not resampled, and it stays on them when the canvas grows"});
+  onebox.append(one, "1:1");
+  const why = make("span", {className: "why dim"});
+  el.append(onebox, why);
+  function show(v) {
+    const whose = v ? v.key : "", other = whose !== key;
+    if (sent && (other || !v || Date.now() > sent.until || caughtUp(v))) sent = null;
+    if (sent) v = {...v, ...sent.is};
+    at = v; key = whose;
+    const box = v && viewportBox(v.points, v.size);
+    inputs.forEach((input, i) => {
+      input.disabled = !v || v.disabled;
+      const text = v ? shown(box[i]) : "";
+      if ((other || document.activeElement !== input) && input.value !== text) input.value = text;
+    });
+    one.checked = !!(v && v.pixels);
+    one.disabled = !v || v.disabled || (!v.pixels && !!v.why);
+    const refused = v && !v.pixels && v.why ? v.why : "";
+    const text = refused && `No 1:1: ${refused.split(": ").pop()}`;
+    if (why.textContent !== text) why.textContent = text;
+    if (why.title !== refused) why.title = refused;
+  }
+  show(null);
+  return {el, show};
+}
 // Editing on the Canvas view (#466; docs/adr/0011): one Mapping per edit, with the edits the
 // Mapping pane sends. down() on a corner of the picked Mapping's regions (their handles) drags
 // that corner, else on a region (canvasHit) one of its corners, if near, or all of them, so a
@@ -194,8 +301,12 @@ function canvasTarget(scene, s) {
 // before any, and nothing mid-drag (the drag's next move would undo it); pressed as a drag is let
 // go, before all of it has reached the host, they wait for it. Every edit goes out in order, the
 // gesture's end too, so the next drag's start can't overtake it.
+// Viewports (#972): with `snap` (radii, picture-relative) a dragged region's edges, or a corner, land
+// on the canvas's edges and the other regions'. A 1:1 region moves by whole canvas px; a corner of it
+// resizes it as a rectangle, which turns 1:1 off. set() sends a typed or switched one.
 const canvasEdit = (() => {
-  let drag = null;                          // {mapping, surface, ns: corners moved, start: their points, x0, y0}
+  let drag = null;                          // {mapping, surface, ns: corners moved, start: their points, x0, y0,
+                                            //  points: all of them, size: the canvas, one: 1:1, lines}
   let inflight = false, pending = null, gesture = null, last = null;
   let steps = [];                           // undos and redos waiting for the drag just let go to land
   const edit = edits => api("/api/edit", {edits});
@@ -208,13 +319,34 @@ const canvasEdit = (() => {
     const ns = corner ? [corner.n] : region.points.map((_, i) => i + 1);
     steps = [];
     drag = {mapping: region.mapping, surface: region.surface, ns, start: ns.map(n => region.points[n - 1].slice()),
-            x0: p[0], y0: p[1]};
+            x0: p[0], y0: p[1], points: region.points.map(q => q.slice()), size: scene.size, one: !!region.pixels,
+            lines: viewportLines(scene.regions.filter(r => r !== region))};
     return region;
   }
-  function move(p) {                        // the dragged region's points now ([[x, y]...] all of them), or null
+  // a 1:1 region's corner n at (x, y): a rectangle still, its opposite corner held, on whole px
+  function resized(n, x, y) {
+    const [w, h] = drag.size, held = drag.points[(n + 1) % 4], left = k => k === 1 || k === 4, top = k => k <= 2;
+    const whole = (v, over) => Math.round(v * over) / over;
+    const nx = whole(left(n) ? Math.min(x, held[0] - 1 / w) : Math.max(x, held[0] + 1 / w), w);
+    const ny = whole(top(n) ? Math.min(y, held[1] - 1 / h) : Math.max(y, held[1] + 1 / h), h);
+    return [1, 2, 3, 4].map(k => [k, left(k) === left(n) ? nx : held[0], top(k) === top(n) ? ny : held[1]]);
+  }
+  function move(p, snap = null) {           // the dragged region's points now ([[n, x, y]...]), or null
     if (!drag) return null;
-    const dx = p[0] - drag.x0, dy = p[1] - drag.y0;
-    const points = drag.ns.map((n, i) => [n, drag.start[i][0] + dx, drag.start[i][1] + dy]);
+    let dx = p[0] - drag.x0, dy = p[1] - drag.y0;
+    if (snap) {
+      const by = a => viewportShift(drag.start.map(q => q[a] + (a ? dy : dx)), drag.lines[a], snap[a]);
+      dx += by(0); dy += by(1);
+    }
+    let points;
+    if (drag.one && drag.ns.length === 1) points = resized(drag.ns[0], drag.start[0][0] + dx, drag.start[0][1] + dy);
+    else {
+      if (drag.one) {                       // from its top-left, a whole px of the canvas
+        const [w, h] = drag.size, [x, y] = drag.start[0];
+        dx = Math.round((x + dx) * w) / w - x; dy = Math.round((y + dy) * h) / h - y;
+      }
+      points = drag.ns.map((n, i) => [n, drag.start[i][0] + dx, drag.start[i][1] + dy]);
+    }
     pending = [{op: "map_points", id: drag.mapping, surface: drag.surface, which: "from", points}];
     pump();
     return {mapping: drag.mapping, surface: drag.surface, points};
@@ -253,13 +385,17 @@ const canvasEdit = (() => {
     edit([{op: "map_transform", id: r.mapping, which: "from", points: r.points.map((_, i) => [r.surface, i + 1]),
                   move: [dx * step, dy * step]}]).catch(() => { /* stopping */ });
   }
+  function set(mapping, what) {             // a viewport typed, or its 1:1 switched (#972): one undo step
+    last = mapping;
+    edit([what]).catch(() => { /* stopping */ });
+  }
   const undoRedo = op => () => {
     if (!last) return false;
     if (drag) return;
     if (gesture || inflight) { steps.push(op); return; }
     edit([{op, id: last}]).catch(() => { /* stopping */ });
   };
-  return {down, move, up, nudge, undo: undoRedo("map_undo"), redo: undoRedo("map_redo"),
+  return {down, move, up, nudge, set, undo: undoRedo("map_undo"), redo: undoRedo("map_redo"),
           dragging: () => !!drag || !!gesture, last: () => last};
 })();
 // The host's Overlap picture of the scene's picture (#464; Host.overlap: how many Mappings show
@@ -322,6 +458,7 @@ const canvasPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   let box, says, stage, frame, img, shade, svg, list, none, state = null, scene = null, listSig = "";
   let picker, chosen = null, pickerSig = "";   // the picture picker (#467) and its pick: this page's only, not saved
+  let viewport;                             // the picked region's numbers and 1:1 switch (#972)
   let shaded = null, shading = false;       // the Overlap picture's URL drawn in shade, and one loading
   let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
   // the views, one for each canvas size and picture shown: {box} follows the stage, fitting it
@@ -330,6 +467,7 @@ const canvasPane = (() => {
   const bars = {}, reach = {};              // the scrollbars "x" and "y", and how far each goes (mapReach)
   const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
   const HANDLE_PX = 8, MOVE_PX = 3;         // on screen: how near a corner picks it; how far before a press is a drag
+  const SNAP_PX = 10;                       // ... how near a dragged edge snaps, as in the Mapping pane
   // a drag's points as last sent {mapping, surface, points: [[n, x, y]], until}, drawn till the host
   // shows them (a state asked for before the last send may come after it) or for a second after it; the press
   let live = null, press = null;
@@ -368,6 +506,13 @@ const canvasPane = (() => {
     const head = el("div", {className: "canvas-head"});
     head.append(picker, fitBtn);
     box.append(head);
+    viewport = viewportControls((what, value) => {
+      const r = scene && canvasTarget(scene, state);
+      if (!r || r.locked) return;
+      canvasEdit.set(r.mapping, {id: r.mapping, surface: r.surface, ...(what === "pixels" ? {op: "map_surface", pixels: value}
+        : {op: "map_points", which: "from", points: value.map(([x, y], i) => [i + 1, x, y])})});
+    });
+    box.append(viewport.el);
     says = el("div", {className: "hint"});
     const body = el("div", {className: "canvas-body"});
     stage = el("div", {className: "canvas-stage", tabIndex: 0});
@@ -417,7 +562,9 @@ const canvasPane = (() => {
         moveView({s, x: x + unzoom(e.clientX - panning.x), y: y + unzoom(e.clientY - panning.y)});
         return;
       }
-      live = canvasEdit.move(where(e));
+      // Snap is the Mapping pane's button, and Ctrl/Cmd stops it during a drag as there
+      const snaps = mapSnaps() && !e.ctrlKey && !e.metaKey;
+      live = canvasEdit.move(where(e), snaps ? [SNAP_PX / fw, SNAP_PX / fh] : null);
       if (live) draw();
     };
     stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = () => {
@@ -634,6 +781,12 @@ const canvasPane = (() => {
       return li;
     }));
   }
+  function showViewport() {                 // the numbers of the region the arrows nudge (canvasTarget)
+    const r = canvasTarget(scene, state), inst = r && state.instances.find(i => i.id === r.mapping);
+    viewport.el.hidden = !state.instances.some(i => i.mapping);   // there, if idle, so the stage keeps its height
+    viewport.show(r ? {key: `${r.mapping}/${r.surface}`, points: r.points, size: scene.size, output: inst.mapping.size,
+                       pixels: r.pixels, why: (inst.mapping.no_one_to_one || {})[r.surface], disabled: r.locked} : null);
+  }
   function choose() {                       // the picker's options, rebuilt when they change
     const p = canvasPicker(scene), sig = JSON.stringify(p);
     if (sig === pickerSig) return;
@@ -648,6 +801,7 @@ const canvasPane = (() => {
     fill();
     const moving = live && scene.regions.find(r => r.mapping === live.mapping && r.surface === live.surface);
     if (moving) for (const [n, x, y] of live.points) moving.points[n - 1] = [x, y];   // a drag: ahead of the host
+    showViewport();
     placeFrame();
     svg.setAttribute("width", fw); svg.setAttribute("height", fh);
     svg.setAttribute("viewBox", `0 0 ${fw} ${fh}`);

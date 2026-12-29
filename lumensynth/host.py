@@ -1217,6 +1217,7 @@ class Host:
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
+            self._place_viewports()
             if opened:
                 self._projectors_off = []   # the last patch's: another's boxes may have their ids
                 self.patches_opened += 1
@@ -1255,6 +1256,7 @@ class Host:
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self._place_viewports()
             shaders, plugins = {}, {}
             for inst in self.graph.instances.values():
                 m = inst.manifest
@@ -1746,6 +1748,7 @@ class Host:
             self.last_preview.step(self.graph)
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
+            self._place_viewports()
             self.graph.run(self.time, self.clock.reading())
             self._stage_pending()
             if self._precompile_due and self._staged is None:
@@ -3463,11 +3466,13 @@ class Host:
         the default where the patch has none), "size": [width, height] (its output, px),
         "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
         Mapping colour (#461), "locked": whether it is locked (#465; only the Canvas view respects
-        it), "selected": the
+        it), "no_one_to_one": {surface id: why it can't be 1:1 (mapping.not_straight, #972)}, for
+        those that can't, "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Mapping."""
         with self.lock:
             inst = self._mapping(instance_id)
+            self._place_viewports()
             size = MappingService.output_size(self.graph.values(inst))
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
@@ -3475,6 +3480,7 @@ class Host:
                     "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "locked": inst.extra.get(mapping_module.LOCKED) is True,
                     "keystone_locked": inst.extra.get(mapping_module.KEYSTONE_LOCKED) is True,
+                    "no_one_to_one": {s["id"]: why for s in mapping["surfaces"] if (why := mapping_module.not_straight(s))},
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -3497,6 +3503,7 @@ class Host:
                 raise ValueError(f"there's no {picture!r} in the patch")
             picture = None if picture is None else str(picture)
             left_out = {str(i).lower() for i in leave_out}
+            self._place_viewports()
             ids, polygons = [], []
             for inst in self.graph.instances.values():
                 if not mapping_module.is_mapping(inst) or inst.id.lower() in left_out:
@@ -3547,6 +3554,7 @@ class Host:
         any other Output, which sends the canvas as it is."""
         with self.lock:
             out = []
+            self._place_viewports()
             for inst in list(self.graph.instances.values()) if self.graph is not None else []:
                 if inst.send is None and not mapping_module.is_mapping(inst) and not combine_module.is_combine(inst):
                     continue
@@ -4521,8 +4529,22 @@ class Host:
         if controller_layout.of(edited):
             self.fields[controller_layout.FIELD] = plain_copy(controller_layout.of(edited))
         self._forget_surfaces(before, edited)
+        self._place_viewports()
         self._edits_applied += 1
         return True
+
+    def _place_viewports(self):
+        """Every 1:1 viewport on its pixels (mapping.placed, #972), from its output's size and the
+        canvas's now (host locked): before a frame is drawn and before a Mapping is read, so nothing
+        sees a region that a change of either has left behind. A new field where one moved, never a
+        change in place: the service checks a field again only when it is a new one."""
+        for inst in self.graph.instances.values() if self.graph is not None else ():
+            field = inst.extra.get(mapping_module.FIELD)
+            if field is None or not mapping_module.is_mapping(inst):
+                continue
+            if any(mapping_module.PIXELS in s for s in field["surfaces"]):
+                inst.extra[mapping_module.FIELD] = mapping_module.placed(
+                    field, MappingService.output_size(self.graph.values(inst)), self.size)
 
     def _regrow_mappings(self, edited):
         """After in-place edits (host locked): each Mapping's per-surface parameters follow its
@@ -5237,6 +5259,7 @@ class Host:
         `breathe`: let a frame have the lock between instances (breathe; the caller mustn't hold it)."""
         out = []
         with self.lock:
+            self._place_viewports()
             waiting, graph = self._waiting(), self.graph
             for inst in (list(graph.instances.values()) if graph else ()):
                 if breathe:
