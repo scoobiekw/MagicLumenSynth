@@ -10,6 +10,8 @@
 // blend helper and mapping file; hints at the bottom. View > Mapping or "Fill window" lends the pane
 // out of its tile (tiles.lend) to fill the window, with nothing else in sight but a Blackout's badge
 // and, while a menu is open (Alt, F10), the menu bar. In a narrow tile the side columns fold away.
+// "Both" puts the input above the output, each a stage with its own view and selection: the one
+// pressed, wheeled over or focused is worked on, and the rest of the pane is about that one.
 // Output view: the Mapping's output (its wire's picture, cut to its own size) with each surface's
 // corner pin. Input view: the picture wired into the current surface's input, with the input
 // region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
@@ -112,6 +114,9 @@ const mappingPane = (() => {
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
   let box = null, picker, where, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let full = false, fullBtn;                // filling the window (#964)
+  // Both (#964): the input's stage above the output's. The stage worked on is in the variables above
+  // (view, stage, ..., sel); the other one waits in `other`, swapped in to be drawn (swapStages)
+  let other = null, mainStage, mainWrap, second = null, bothBtn;
   let picked = true;                        // the right column is the surface's or mask's; false: the projector's
   let snapBtn, screenLine, sideTitle, sideOther, sects, surfaceBox, maskBox, projBox;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
@@ -179,9 +184,10 @@ const mappingPane = (() => {
     return locked(s) || (view === "to" && !Array.isArray(n) && welded(id, n).some(([o]) => surface(o) && locked(surface(o))));
   }
   function prune() {                        // a locked or hidden one's points leave the selection; a corner
-    sel = new Set([...sel].filter(k => {    // only welded to a locked one stays, so a move of its whole surface
-      const s = surface(parse(k)[0]);       // is refused by the host instead of bending it
-      return s ? !locked(s) && !paneHidden(s) : !mapLocked();
+    const cur = surface(current);           // only welded to a locked one stays, so a move of its whole surface
+    sel = new Set([...sel].filter(k => {    // is refused by the host instead of bending it. In Input, so do the
+      const s = surface(parse(k)[0]);       // points of a surface showing another picture (Both keeps each stage's)
+      return s ? !locked(s) && !paneHidden(s) && !(view === "from" && cur && s.input !== cur.input) : !mapLocked();
     }));
   }
   const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
@@ -263,10 +269,12 @@ const mappingPane = (() => {
     picker.onchange = () => pick(picker.value);
     swatchEl = el("span", {className: "swatch", title: "This Mapping's color, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
-    viewBtns = {from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
-                to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
+    const choose = v => () => { setBoth(false); setView(v); };
+    viewBtns = {from: button("Input", "The current surface's input picture, with the input regions on it", choose("from")),
+                to: button("Output", "The output, with each surface's corner pin", choose("to")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
-                               + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
+                               + "on the camera's picture and Apply: its corner pin and mesh follow the wall", choose("camera"))};
+    bothBtn = button("Both", "The input above and the output below, each with its own zoom: work on either", () => setBoth(true));
     fitBtn = button("Fit", "Show the whole picture and every handle (F)", fitView);
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
                test_card: button("Test card", "Show the test card on the output in place of the picture (T)", () => flip("test_card"))};
@@ -299,38 +307,15 @@ const mappingPane = (() => {
         return b;
       });
     const sep = () => el("span", {className: "sep"});
-    head.append(swatchEl, picker, sep(), viewBtns.from, viewBtns.to, viewBtns.camera, sep(),
+    head.append(swatchEl, picker, sep(), viewBtns.from, viewBtns.to, bothBtn, viewBtns.camera, sep(),
                 toggles.edit, toggles.test_card, checkSel, snapBtn, sep(), fitBtn,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])),
                 sizeEl, el("span", {className: "gap"}), ...folds, fullBtn);
     const body = el("div", {className: "map-body"});
-    stage = el("div", {className: "map-stage", tabIndex: 0});
-    frame = el("div", {className: "map-frame"});
-    clip = el("div", {className: "clip"});
-    img = el("img", {alt: ""});
-    none = el("div", {className: "none"});
-    clip.append(img, none);
-    svg = svgEl("svg", {});
-    frame.append(clip, svg);
-    bars = {h: makeBar("x"), v: makeBar("y"), x: null, y: null};
-    stage.append(frame, bars.h, bars.v);
-    stage.onkeydown = onKey;
-    stage.addEventListener("pointerdown", onDown);
-    stage.addEventListener("pointermove", onMove);
-    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) stage.addEventListener(type, onUp);
-    // the press's own default (a text selection, the middle button's autoscroll) is stopped here, not
-    // at pointerdown: that would keep mousedown from the menu bar, and letting go of Alt would open it
-    stage.addEventListener("mousedown", e => e.preventDefault());
-    stage.addEventListener("contextmenu", e => {            // a right drag pans (#455); a Mac's Ctrl+click
-      if (mouseNav.pan === "middle_right" || (e.button === 0 && e.ctrlKey)) e.preventDefault();
-    });
-    stage.addEventListener("wheel", onWheel, {passive: false});
-    new ResizeObserver(() => {             // moved to another tile or window, or resized
-      if (!stage.clientWidth || !stage.clientHeight) return;      // hidden: the view is left alone
-      if (placed) placed.seen = true;      // nothing left in view: Fit
-      afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });
-    }).observe(stage);
+    ({stage, frame, clip, img, none, svg, bars} = buildStage());
+    mainStage = stage;
+    mainWrap = stageWrap(stage, "Output: where it lands on the projector");
     list = el("ul", {className: "map-list map-surfaces"});
     lockNote = el("div", {className: "row map-locknote", hidden: true});
     lockNote.append(el("span", {textContent: "🔒 This Mapping is locked"}),
@@ -486,7 +471,7 @@ const mappingPane = (() => {
     const side = el("div", {className: "map-side"});
     side.append(sideHead, sects.point, surfaceBox, maskBox, projBox);
     const middle = el("div", {className: "map-middle"});
-    middle.append(stage, el("div", {className: "map-nomapping", textContent:
+    middle.append(mainWrap, el("div", {className: "map-nomapping", textContent:
       "No Mapping in this patch. Add one in the node graph: right-click there, then Outputs."}));
     body.append(left, middle, side);
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
@@ -505,6 +490,44 @@ const mappingPane = (() => {
       if (full && byMouse && (e.target.tagName === "SELECT" || e.target.type === "checkbox")) stage.focus({preventScroll: true});
     });
     $("parked").append(box);                // a pane: tiles places it
+  }
+
+  // A stage: the frame (its picture, with the outlines and handles on it) and its scrollbars
+  function buildStage() {
+    const s = {stage: el("div", {className: "map-stage", tabIndex: 0}), frame: el("div", {className: "map-frame"}),
+               clip: el("div", {className: "clip"}), img: el("img", {alt: ""}), none: el("div", {className: "none"}),
+               svg: svgEl("svg", {})};
+    s.clip.append(s.img, s.none);
+    s.frame.append(s.clip, s.svg);
+    s.bars = {h: makeBar("x"), v: makeBar("y"), x: null, y: null};
+    s.stage.append(s.frame, s.bars.h, s.bars.v);
+    // Both: the stage pressed, wheeled over or focused becomes the one worked on, before its own
+    // listeners hear of it; the other's keys and pointer do nothing
+    for (const type of ["pointerdown", "wheel", "focus"]) s.stage.addEventListener(type, () => activate(s.stage), true);
+    const own = fn => e => { if (s.stage === stage) fn(e); };
+    s.stage.onkeydown = own(onKey);
+    s.stage.addEventListener("pointerdown", own(onDown));
+    s.stage.addEventListener("pointermove", own(onMove));
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) s.stage.addEventListener(type, own(onUp));
+    // the press's own default (a text selection, the middle button's autoscroll) is stopped here, not
+    // at pointerdown: that would keep mousedown from the menu bar, and letting go of Alt would open it
+    s.stage.addEventListener("mousedown", e => e.preventDefault());
+    s.stage.addEventListener("contextmenu", e => {          // a right drag pans (#455); a Mac's Ctrl+click
+      if (mouseNav.pan === "middle_right" || (e.button === 0 && e.ctrlKey)) e.preventDefault();
+    });
+    s.stage.addEventListener("wheel", e => (s.stage === stage ? onWheel(e) : e.preventDefault()), {passive: false});
+    new ResizeObserver(() => {             // moved to another tile or window, or resized
+      if (!s.stage.clientWidth || !s.stage.clientHeight) return;      // hidden: the view is left alone
+      const shownAt = s.stage === stage ? placed : other && other.stage === s.stage ? other.placed : null;
+      if (shownAt) shownAt.seen = true;    // nothing left in view: Fit
+      afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });
+    }).observe(s.stage);
+    return s;
+  }
+  function stageWrap(stage, caption) {      // a stage, under what it shows (said in Both)
+    const wrap = el("div", {className: "map-view"});
+    wrap.append(el("div", {className: "map-caption", textContent: caption}), stage);
+    return wrap;
   }
 
   // A section of the right column that folds, kept open or shut on this computer (#964)
@@ -547,10 +570,60 @@ const mappingPane = (() => {
 
   // ---- what it shows
   function setView(v) {
+    if (other && v !== "camera") {          // Both has this view: that stage is worked on
+      activate(v === view ? stage : other.stage);
+      return;
+    }
+    setBoth(false);
     if (v === view) return;
     view = v; sel = new Set(); drawing = null; shown = {src: null, frame: -1};
     if (v === "camera") { scanAsked = null; askScan(); }
     draw();
+  }
+
+  // ---- Both (#964): the input above the output
+  function swapStages() {
+    const mine = {view, stage, frame, clip, img, none, svg, bars, placed, fw, fh, sel, shown, loading};
+    ({view, stage, frame, clip, img, none, svg, bars, placed, fw, fh, sel, shown, loading} = other);
+    other = mine;
+  }
+  function activate(el) {                   // `el`, the other stage, is the one worked on from here
+    if (!other || other.stage !== el || drag || camDrag || panning || drawing) return;
+    const typed = document.activeElement;   // a field half typed commits while it still means this stage's point
+    if (typed && typed.tagName === "INPUT" && box.contains(typed)) typed.blur();
+    swapStages();
+    draw();
+  }
+  function setBoth(on) {
+    if (on === !!other || drag || camDrag || panning) return;
+    drawing = null;
+    if (on) {
+      if (view === "camera") setView("to");
+      const input = view === "from", mine = sel;       // the view worked on keeps its selection, and the focus
+      second = second || buildStage();
+      second.wrap = second.wrap || stageWrap(second.stage, "Input: what each surface takes of the picture");
+      view = "to"; sel = input ? new Set() : mine; placed = null; shown = {src: null, frame: -1};
+      other = {...second, view: "from", placed: null, fw: 1, fh: 1, sel: input ? mine : new Set(),
+               shown: {src: null, frame: -1}, loading: false};
+      mainWrap.before(second.wrap);
+      box.classList.add("map-both");
+      if (input) swapStages();
+    } else {
+      if (stage !== mainStage) swapStages();
+      second.wrap.remove();
+      other = null;
+      box.classList.remove("map-both");
+    }
+    draw();
+  }
+  function drawOther() {                    // the stage not worked on, drawn as its own view has it
+    if (!other.stage.clientWidth) return;   // out of sight (a narrow tile): drawn when it is back
+    swapStages();
+    try {
+      placeFrame(...size());
+      drawPicture();
+      drawOverlay(true);
+    } finally { swapStages(); }
   }
 
   // ---- the Camera view (#343)
@@ -864,6 +937,7 @@ const mappingPane = (() => {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
     views = {}; placed = null; panning = null;           // a Mapping opened is fitted
+    if (other) Object.assign(other, {sel: new Set(), placed: null, shown: {src: null, frame: -1}});
     drawing = null; kSel = null;            // a mask half drawn, and a corner picked, stay the last one's
     picked = true;
   }
@@ -906,12 +980,8 @@ const mappingPane = (() => {
     if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; picked = true; sel = new Set(maskKeys(addedMask)); }
     if (!mask(curMask)) { curMask = masks().length ? masks()[0].id : null; if (!curMask) focus = "surface"; }
     if (!telling && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
-    sel = new Set([...sel].filter(k => {
-      const [id, n] = parse(k), x = surface(id);
-      if (Array.isArray(n)) return !!(x && x.mesh && n[0] <= x.mesh.rows && n[1] <= x.mesh.cols);
-      const p = pointsOf(id);
-      return p && n <= p.length;
-    }));
+    forgetGone();
+    if (other) { swapStages(); forgetGone(); swapStages(); }
     drawWhere();                            // said even while the pane is out of sight
     drawHint();
     const names = JSON.stringify(s.mappings || []);
@@ -923,6 +993,14 @@ const mappingPane = (() => {
     }
     drawBlend(s.instances.filter(i => i.mapping));
     afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });  // on screen (a layout read, after render's writes): draw
+  }
+  function forgetGone() {                   // the points the Mapping no longer has leave the selection
+    sel = new Set([...sel].filter(k => {
+      const [id, n] = parse(k), x = surface(id);
+      if (Array.isArray(n)) return !!(x && x.mesh && n[0] <= x.mesh.rows && n[1] <= x.mesh.cols);
+      const p = pointsOf(id);
+      return p && n <= p.length;
+    }));
   }
   // ---- where you are and what you are changing (MagicLumenSynth#956)
   // Where Mapping `inst` shows: its own projector window, else one of the Outputs its wires lead
@@ -1209,7 +1287,10 @@ const mappingPane = (() => {
     if (!box || !info || !local) return;
     prune();
     tell();
-    for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
+    for (const v in viewBtns) viewBtns[v].classList.toggle("on", !other && v === view);
+    bothBtn.classList.toggle("on", !!other);
+    mainWrap.classList.toggle("active", stage === mainStage);
+    if (other) second.wrap.classList.toggle("active", stage !== mainStage);
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
     keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
@@ -1238,6 +1319,7 @@ const mappingPane = (() => {
     placeFrame(w, h);
     drawPicture();
     drawOverlay();
+    if (other) drawOther();
   }
   // ---- the right column, the Snap button and the hints (#964)
   function sideMode() {                     // whose settings the right column holds
@@ -1298,6 +1380,7 @@ const mappingPane = (() => {
     fullBtn.classList.toggle("on", on);
     box.classList.remove("show-left", "show-right");
     views = {}; placed = null;              // the picture as large as the new size allows
+    if (other) other.placed = null;
     menubar.refresh();                      // View > Mapping's check
     draw();
     if (on) stage.focus({preventScroll: true});
@@ -1373,6 +1456,7 @@ const mappingPane = (() => {
   function fitView() {                      // F, Ctrl+0, the Fit button: the picture and every handle
     if (!mid || !placed || drag || camDrag || panning) return;
     views[pictureKey()] = {box: contentBox()};
+    if (other) { swapStages(); views[pictureKey()] = {box: contentBox()}; swapStages(); }
     draw();
   }
   function zoomAt(clientX, clientY, factor) {     // about that point of the window
@@ -1453,6 +1537,7 @@ const mappingPane = (() => {
     let thumbDrag = null;
     bar.addEventListener("pointerdown", e => {
       e.preventDefault(); e.stopPropagation();
+      if (bar.parentNode !== stage) return;     // Both: the other stage's, while a mask is drawn on this one
       stage.focus({preventScroll: true});
       const r = bars && bars[axis];
       if (e.button !== 0 || !r || drag || camDrag || panning) return;
@@ -1474,6 +1559,7 @@ const mappingPane = (() => {
     bar.addEventListener("wheel", e => {
       if (e.ctrlKey) return;                // a trackpad's pinch: the stage's zoom
       e.preventDefault(); e.stopPropagation();
+      if (bar.parentNode !== stage) return;
       const r = bars[axis];
       if (r && !drag && !camDrag && !panning) moveTo(now() - (e.deltaY || e.deltaX), limits(r));
     }, {passive: false});
@@ -1502,16 +1588,21 @@ const mappingPane = (() => {
     const f = inst ? inst.thumb_frame : -1;
     if (loading || f < 0 || (src === shown.src && f === shown.frame)) return;
     loading = true;
-    const next = new Image();
-    next.onload = () => { img.src = next.src; shown = {src, frame: f}; loading = false; };
-    next.onerror = () => { loading = false; };
+    const asked = img, next = new Image();
+    next.onload = () => { asked.src = next.src; arrived(asked, {src, frame: f}); };
+    next.onerror = () => arrived(asked, null);
     next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
   }
-  function drawOverlay() {
+  // a picture asked for is in, or failed, for whichever stage asked (in Both either may be worked on by now)
+  function arrived(asked, what) {
+    if (asked === img) { loading = false; if (what) shown = what; }
+    else if (other && asked === other.img) { other.loading = false; if (what) other.shown = what; }
+  }
+  function drawOverlay(quiet) {             // quiet: the other stage's (Both), with the status lines left as they are
     prune();                                // a box drag may have taken in a locked surface's points
     svg.replaceChildren();
     showBars();                             // a drag past the edge brings them as it goes
-    const moves = drawWhere();
+    const moves = quiet ? moving()[1] : drawWhere();
     const order = visible().filter(x => x.id !== current).concat(visible().filter(x => x.id === current));
     for (const x of order) {
       const drawnBefore = svg.childElementCount;
@@ -1575,7 +1666,7 @@ const mappingPane = (() => {
         svg.append(c);
       });
     }
-    if (drag && drag.kind === "box" && drag.moved) {
+    if (!quiet && drag && drag.kind === "box" && drag.moved) {
       const [x0, x1] = [drag.x0, drag.x].sort((a, b) => a - b), [y0, y1] = [drag.y0, drag.y].sort((a, b) => a - b);
       svg.append(svgEl("rect", {x: x0 * fw, y: y0 * fh, width: (x1 - x0) * fw, height: (y1 - y0) * fh, class: "boxsel"}));
     }
@@ -2152,7 +2243,7 @@ const mappingPane = (() => {
   keyBindings.on("map_zoom_out", viewAction(() => zoomBy(1 / 1.25)));
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
-  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn, hidden: hiddenIn(mid), full, picked,
+  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn, hidden: hiddenIn(mid), full, picked, both: !!other,
                                  point: pointFields ? {what: pointFields.what.textContent, x: pointFields.x.value, y: pointFields.y.value} : null,
                                  surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
                                  mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,

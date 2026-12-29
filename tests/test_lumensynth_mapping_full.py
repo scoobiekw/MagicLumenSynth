@@ -182,6 +182,101 @@ def test_the_tiles_place_it_again_from_behind_a_tab_and_after_a_rebuild(app):
         assert page.shown("#mapping .map-stage") and not page.shown("#clock")
 
 
+def test_both_shows_the_input_above_the_output_and_each_is_dragged_on_its_own(app):
+    assert app.edit(MAPPING)["ok"]
+    inset = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+    for which in ("from", "to"):
+        assert app.edit([{"op": "map_points", "id": "map1", "surface": "surface1", "which": which,
+                          "points": [[n + 1, *p] for n, p in enumerate(inset)]}])["ok"]
+
+    def corner(which):
+        ok, got = app.on_frame_thread(lambda: app.host.mapping("map1"))
+        assert ok, got
+        return got["mapping"]["surfaces"][0][which][0]
+
+    def corner_at(which, n):
+        ok, got = app.on_frame_thread(lambda: app.host.mapping("map1"))
+        assert ok, got
+        return got["mapping"]["surfaces"][0][which][n]
+
+    def stage(n):                       # 1: the input's, above; 2: the output's
+        return f"#mapping .map-middle .map-view:nth-child({n}) .map-stage"
+
+    with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as browser:
+        page = Page(browser)
+        page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
+        page.click("#mapping .map-fill")
+        page.until("mappingReport().full")
+        top = "[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === '{}')"
+        page.press(top.format("Both"))
+        page.until("mappingReport().both")
+        page.until(f"document.querySelectorAll('{stage(1)} circle[data-key]').length === 4"
+                   f" && document.querySelectorAll('{stage(2)} circle[data-key]').length === 4")
+        assert page.size(stage(1))[1] > 200 and page.size(stage(2))[1] > 200
+        assert page.js(f"(s => s.map(e => e.getBoundingClientRect().top))(['{stage(1)}', '{stage(2)}']"
+                       ".map(q => document.querySelector(q))).reduce((a, b) => a < b)")
+
+        def drag(n, which):
+            other = "to" if which == "from" else "from"
+            was, still = corner(which), corner(other)
+            x, y = page.js(f"(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector("
+                           f"'{stage(n)} circle[data-key=\"surface1/1\"]').getBoundingClientRect())")
+            browser.drag((x, y), (x + 30, y + 20))
+            end = time.monotonic() + 10
+            while corner(which) == was and time.monotonic() < end:
+                time.sleep(0.05)
+            assert corner(which) != was and corner(other) == still, which
+            assert page.js("mappingReport().view") == which
+
+        drag(1, "from")
+        drag(2, "to")
+        drag(1, "from")
+
+        # a value typed for one stage's point goes to it, though the other is pressed before Enter
+        def pick(n):
+            page.press(f"document.querySelector('{stage(n)} circle[data-key=\\'surface1/3\\']')")
+            page.until("mappingReport().selected.length === 1 && !!mappingReport().point.x")
+
+        pick(1)
+        pick(2)
+        was = corner_at("from", 2), corner_at("to", 2)
+        page.js("(f => { f.focus(); f.select(); })(document.querySelector('#mapping .map-side .map-sect input'))")
+        browser.call("Input.insertText", text="40")            # px of the 64 wide output
+        page.press(f"document.querySelector('{stage(1)}')", at=(0.02, 0.5))
+        end = time.monotonic() + 10
+        while corner_at("to", 2) == was[1] and time.monotonic() < end:
+            time.sleep(0.05)
+        assert corner_at("to", 2)[0] == pytest.approx(40 / 64, abs=0.002) and corner_at("from", 2) == was[0]
+
+        # deleting a surface whose point is picked on the other stage leaves that stage drawing
+        assert app.edit([{"op": "map_add", "id": "map1"}])["ok"]
+        page.until(f"document.querySelectorAll('{stage(2)} polygon.surf').length === 2")
+        page.js("window.__errors = []; addEventListener('error', e => __errors.push(String(e.message)))")
+        pick(1)
+        assert app.edit([{"op": "map_remove", "id": "map1", "surface": "surface1"}])["ok"]
+        page.until(f"document.querySelectorAll('{stage(1)} polygon.surf').length === 1"
+                   f" && document.querySelectorAll('{stage(2)} polygon.surf').length === 1")
+        assert page.js("__errors") == []
+        assert app.edit([{"op": "map_undo", "id": "map1"}])["ok"]
+        # Input leaves it, and the output's stage is the one left
+        page.press(top.format("Output"))
+        page.until("!mappingReport().both && mappingReport().view === 'to'")
+        assert page.js("document.querySelectorAll('#mapping .map-stage').length") == 1
+        page.press(top.format("Both"))
+        page.press(top.format("Input"))
+        page.until("!mappingReport().both && mappingReport().view === 'from'")
+        page.until("document.querySelectorAll('#mapping circle[data-key]').length === 4")
+        page.press(top.format("Both"))
+        page.press(top.format("Camera"))
+        page.until("!mappingReport().both && mappingReport().view === 'camera'")
+        # back in a narrow tile there is room for one: the one worked on
+        page.press(top.format("Both"))
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=800, deviceScaleFactor=1, mobile=False)
+        page.click("#mapping .map-fill")
+        page.until("!mappingReport().full && mappingReport().both && !!$('mapping').closest('.tile-body')")
+        assert not page.shown(stage(1)) and page.shown(stage(2))
+
+
 def test_in_a_narrow_tile_the_side_columns_fold_away(app):
     assert app.edit(MAPPING)["ok"]
     with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:

@@ -544,6 +544,12 @@
   #mapping .map-foot > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #mapping .map-foot .bad:not(:empty) + .hint { display: none; }     /* what went wrong, in the hint's place */
   #mapping .map-nomapping { display: none; }
+  #mapping .map-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+  #mapping .map-caption { display: none; font-size: 11px; color: var(--dim); }
+  #mapping.map-both .map-caption { display: block; }
+  #mapping.map-both .map-view.active .map-caption { color: var(--accent); }
+  #mapping.map-both .map-stage { min-height: 56px; }
+  #mapping.map-empty .map-caption { display: none; }
   #mapping.map-empty .map-nomapping { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center;
                                       padding: 20px; text-align: center; color: var(--dim); }
   #mapping.map-empty :is(.map-left, .map-side, .map-frame, .map-scroll, .map-cam, .hint),
@@ -638,6 +644,7 @@
     #mapping .map-top .map-fold { display: inline-block; }
     #mapping .map-top :is(.sep, .gap, .dim) { display: none; }      /* fewer rows, so more picture */
     #mapping .map-top .map-fill { order: -1; }                       /* the way to all of it, first */
+    #mapping.map-both .map-view:not(.active) { display: none; }      /* Both: no room for two, the one worked on */
     #mapping.show-left .map-left, #mapping.show-right .map-side { display: flex; position: absolute; z-index: 2; top: 0; bottom: 0;
                                                                   box-shadow: 0 0 16px #000c; }
     #mapping:is(.show-left, .show-right) .map-where { display: none; }     /* more height for the column */

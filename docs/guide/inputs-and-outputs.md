@@ -96,7 +96,8 @@ The top of the **Mapping** pane says where you are:
 
 **View > Mapping**, or **Fill window** on the pane, gives the whole window to it:
 
-- **Top**: the Mapping, the view (Input, Output, Camera), Edit, Test card, Blend check, Snap, Fit, Undo and Redo.
+- **Top**: the Mapping, the view (Input, Output, Both, Camera), Edit, Test card, Blend check, Snap, Fit, Undo and
+  Redo. **Both** puts the input above the output, each with its own zoom: press or scroll one to work on it.
 - **Left**: the screen it is on, the surfaces and the masks.
 - **Middle**: the picture, as large as it can be.
 - **Right**: the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or
