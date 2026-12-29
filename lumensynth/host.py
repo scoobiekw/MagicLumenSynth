@@ -4543,6 +4543,8 @@ class Host:
                     raise ManifestError(f"a gesture starts or ends, not {e.get('gesture')!r}")
                 history.start() if e["gesture"] == "start" else history.end()
                 continue
+            if e.get(mapping_module.HAND) is True and raw.get(mapping_module.LOCKED) is True:     # before it steps
+                raise ManifestError(f"{raw['id']}: this Mapping is locked: unlock it above its surfaces")
             to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
             if to is not None:              # else nothing to undo (or redo): nothing changes
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})

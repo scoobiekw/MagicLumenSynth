@@ -158,6 +158,27 @@ def test_the_eye_the_handles_switch_and_the_padlock(app):
         assert "locked" not in surfaces(app)["surface1"]
 
 
+def test_an_arrow_key_doesnt_bend_a_surface_welded_to_a_locked_one(app):
+    reset(app)
+    welded = [["surface1", 2], ["surface2", 1]]
+    assert app.post("/api/edit", {"edits": [{"op": "map_weld", "id": "map1", "points": welded}]})["ok"]
+    assert app.post("/api/edit", {"edits": [{"op": "map_surface", "id": "map1", "surface": "surface1",
+                                            "locked": True}]})["ok"]
+    before = surfaces(app)
+    try:
+        with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as page:
+            opened(app, page)
+            page.evaluate(f"{ROWS}[1].click()")
+            assert len(page.evaluate("mappingReport().selected")) == 4
+            page.evaluate("""document.querySelector('#mapping .map-stage').focus();
+              document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', code: 'ArrowRight',
+                                                                                bubbles: true}))""")
+            until(page, "document.querySelector('#mapping .map-side').textContent.includes('Panel 1 is locked')")
+        assert surfaces(app) == before
+    finally:
+        app.post("/api/edit", {"edits": [{"op": "map_unweld", "id": "map1", "points": welded}]})
+
+
 def test_a_locked_mapping_says_so_holds_every_surface_and_unlocks_here(app):
     reset(app)
     with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as page:

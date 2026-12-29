@@ -109,7 +109,7 @@ A padlock is saved with the patch. It protects against slips in the pane only: O
 mapping, the blend helper, a mapping file, Undo and the Canvas pane can still move a locked surface.
 
 The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
-changes by hand until you press **Unlock** above the surface list.
+changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list.
 
 ### Blend projectors
 

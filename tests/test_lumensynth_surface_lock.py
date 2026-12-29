@@ -1,6 +1,7 @@
 """A surface's padlock and the Mapping pane's respect for it and for the Mapping's own lock
 (MagicLumenSynth#957), through the headless Host: the pane's edits ("hand": true) can't change a
-locked surface, its eye included, while OSC, MIDI, the keystone, mapping files and undo still can.
+locked surface, its eye included, while OSC, MIDI, the keystone, mapping files and undo still can
+(the pane's undo not on a locked Mapping).
 The patch keeps the padlock, one undo step, and one without it loads as before. The pane's side of
 it is in test_lumensynth_surface_lock_page.py."""
 import json
@@ -234,6 +235,23 @@ def mapping_locked(host):
 def test_a_locked_mapping_refuses_the_panes_changes_to_its_surfaces_and_masks(host, edit):
     mapping_locked(host)
     refused(host, edit)
+
+
+@pytest.mark.parametrize("op", ["map_undo", "map_redo"])
+def test_a_locked_mapping_refuses_the_panes_undo_and_redo_and_keeps_its_history(host, op):
+    for x in (0.1, 0.2):
+        host.apply_edits([hand("map_points", surface="surface1", which="to", points=[[1, x, x]])])
+    host.apply_edits([hand("map_undo")])                      # one step to undo, one to redo
+    mapping_locked(host)
+    refused(host, hand(op))
+    host.apply_edits([{"op": "lock", "id": "map1", "locked": False}])
+    host.apply_edits([hand("map_remove", mask="mask1"), hand("map_undo"), hand("map_undo")])
+
+
+def test_a_locked_mapping_refuses_the_panes_unweld(host):
+    host.apply_edits([hand("map_weld", points=[["surface1", 2], ["surface2", 1]])])
+    mapping_locked(host)
+    refused(host, hand("map_unweld", points=[["surface1", 2]]))
 
 
 def test_a_locked_mapping_still_takes_the_padlock_the_keystone_and_osc_but_not_the_eye(host):

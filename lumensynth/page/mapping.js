@@ -87,7 +87,7 @@ const mappingPane = (() => {
   let pointFields;                          // the one selected point's place, in px: typed in
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
-  let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
+  let flipped = {};                         // "mapping/pid" -> the value last sent (E, T, an eye), until the state has it
   // the Camera view (#343): the Mapping's kept camera-mapping scan, a surface's corners dragged on it
   let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
@@ -126,8 +126,11 @@ const mappingPane = (() => {
     if (!s) return mapLocked();
     return locked(s) || (view === "to" && !Array.isArray(n) && welded(id, n).some(([o]) => surface(o) && locked(surface(o))));
   }
-  function prune() {                        // what can't be moved, or isn't shown here, leaves the selection
-    sel = new Set([...sel].filter(k => { const s = surface(parse(k)[0]); return !held(k) && !(s && paneHidden(s)); }));
+  function prune() {                        // a locked or hidden one's points leave the selection; a corner
+    sel = new Set([...sel].filter(k => {    // only welded to a locked one stays, so a move of its whole surface
+      const s = surface(parse(k)[0]);       // is refused by the host instead of bending it
+      return s ? !locked(s) && !paneHidden(s) : !mapLocked();
+    }));
   }
   const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
     const cur = surface(current);

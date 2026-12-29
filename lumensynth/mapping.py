@@ -48,10 +48,10 @@ A surface may be `locked` (its padlock in the pane, #957), kept as true and left
 isn't. An edit with `"hand": true` (the Mapping pane's, and only the pane's) leaves a locked
 surface exactly as it is, removing it included, whether it moves it itself or through a weld, and
 the pane's eye is refused for it (Host.apply_control_message). With the Mapping's own lock (#465)
-a hand edit changes no surface or mask at all, adding, removing and reordering included. Neither
-lock stops anything else: OSC, MIDI, the keystone, camera mapping, the blend helper, mapping
-files, undo and the Canvas view (which has its own rule for the Mapping's lock) change locked
-surfaces as ever.
+a hand edit changes no surface, mask or weld at all, adding, removing and reordering included,
+and the pane's undo and redo are refused. Neither lock stops anything else: OSC, MIDI, the
+keystone, camera mapping, the blend helper, mapping files and the Canvas view (which has its own
+rule for the Mapping's lock) change locked surfaces as ever, as undo does a padlocked one.
 
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
@@ -835,7 +835,7 @@ def _refuse_locked(before, after, whole):
     """Raise MappingError if `after` changes what is locked in `before` (both normalized): a locked
     surface, or, with `whole` (the Mapping's lock), any surface or mask, or their order."""
     if whole and ([_bare(s) for s in before["surfaces"]] != [_bare(s) for s in after["surfaces"]]
-                  or before["masks"] != after["masks"]):
+                  or before["masks"] != after["masks"] or before.get("welds", []) != after.get("welds", [])):
         raise MappingError("this Mapping is locked: unlock it above its surfaces")
     now = {s["id"]: s for s in after["surfaces"]}
     for s in before["surfaces"]:
