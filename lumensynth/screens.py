@@ -15,7 +15,7 @@ Displays are named by their own names (the monitor's), so a patch finds its disp
 after they are rearranged; two of the same name are told apart by a number after it.
 
 A way out: Ctrl+Shift+D on a Full Screen window calls on_toggle (the host switches every
-Full Screen off, and the next press back on; the page has the same key), and Ctrl+Shift+B
+projector off, and the next press back on; the page and projector windows have the same key), and Ctrl+Shift+B
 calls on_blackout (the host's master Blackout, blackout.py, as the page's key). check() says whether a
 display is the one MagicLumenSynth's own window is on, so the page can ask before covering it.
 
@@ -361,7 +361,7 @@ class Screens:
             self._again.pop(owner, None)
             self._set(owner, d.name, True, warning=(
                 f"{d.name} is the display MagicLumenSynth's own window is on: Ctrl+Shift+D "
-                "switches Full Screen off") if d.device in ours else None)
+                "switches every projector off") if d.device in ours else None)
         if guard is not None:
             self._guard = None                  # startup's check is done
         for i, (owner, w) in enumerate(list(windows.items())):

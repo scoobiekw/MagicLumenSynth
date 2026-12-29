@@ -57,7 +57,7 @@ The bundled patches open unsaved, so you can change anything and still get the o
 2. Drag a wire from the last box's picture output to the Full Screen's input.
 3. In its parameters, pick the **display**. The picture covers that screen at once.
 
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> switches every Full Screen off, and on again.
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> switches every projector off, and on again.
 
 **To Resolume, OBS or other visual software:** the patch already has a **Video Out**. It sends over
 Spout on Windows and Syphon on a Mac. In the other app, look for the name in the Video Out's **sender**

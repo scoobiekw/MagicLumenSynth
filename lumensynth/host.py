@@ -188,9 +188,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/transport/locate <s>       jump there (also .../position <s>, as feedback sends it)
     /lumensynth/transport/rate <x>         show seconds a second, -4..4
     /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
-    /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
-                                           ones it switched off back on (Ctrl+Shift+D, as
-                                           Resolume's "disable outputs")
+    /lumensynth/fullscreen/toggle          every projector that's on, off: Full Screens and
+                                           projector windows; with none on, the ones it switched
+                                           off back on (Ctrl+Shift+D, as Resolume's "disable
+                                           outputs")
     /lumensynth/blackout [<1|0>]           the master Blackout (blackout.py, #433): every Output
                                            fades to black over File > Settings' beats of the
                                            master clock (0: a cut), or back; no argument toggles
@@ -539,7 +540,7 @@ RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
 MAX_CANVAS = 8192                               # px a side (canvas_size)
-FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
+FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every projector off; again: back on (Ctrl+Shift+D)
 BLACKOUT_ADDRESS = PREFIX + "/blackout"         # [<1|0>]: every Output to black and back (Ctrl+Shift+B)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
 REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
@@ -800,7 +801,8 @@ class Host:
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
         self.sends.screens.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
         self.sends.screens.on_blackout = lambda: self.apply_control_message(BLACKOUT_ADDRESS, [])
-        self._screens_off = []              # the Full Screens the toggle switched off, to switch on again
+        self.sends.projectors.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
+        self._projectors_off = []           # what the toggle switched off, to switch on again
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
@@ -1200,6 +1202,7 @@ class Host:
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
             if opened:
+                self._projectors_off = []   # the last patch's: another's boxes may have their ids
                 self.patches_opened += 1
                 self._saved = self.patch()  # nothing unsaved yet (MagicLumenSynth#400)
         self._changed()
@@ -2520,7 +2523,10 @@ class Host:
         if name.startswith(MEASURE_TRIGGER):
             return self._measure_trigger(name[len(MEASURE_TRIGGER):], args)
         if name == FULL_SCREEN_TOGGLE:
-            self._toggle_full_screens()
+            try:
+                self._toggle_projectors()
+            except ValueError as e:                         # a kept screen map_screen won't take
+                return False, str(e)
             return True, ""
         if name == BLACKOUT_ADDRESS:
             return self._blackout_message(args)
@@ -2653,19 +2659,25 @@ class Host:
         self._changed()
         return doc
 
-    def _full_screens(self):
-        return [i for i in (self.graph.instances.values() if self.graph else ()) if "fullscreen" in i.manifest.services]
-
-    def _toggle_full_screens(self):
-        """Every Full Screen that is on, off; with none on, the ones it switched off back on
-        (host locked)."""
-        on = [i for i in self._full_screens() if i.values.targets["on"]]
-        if on:
-            self._screens_off = [i.id for i in on]
-        for inst in on or [i for i in self._full_screens() if i.id in self._screens_off]:
-            inst.values.set("on", [0 if on else 1])
-        if not on:
-            self._screens_off = []
+    def _toggle_projectors(self):
+        """Every projector that is on, off: the Full Screens, and the Mappings' and Combines'
+        projector windows; with none on, the ones it switched off back on, each window on the screen
+        it kept (host locked, #967). A window opens and closes by the map_screen edit, which compiles
+        nothing, so this works while editing is locked."""
+        instances = list(self.graph.instances.values()) if self.graph else []
+        full = {i.id: i for i in instances if "fullscreen" in i.manifest.services}
+        screens = projector_list_module.stored_screens(instances)
+        on = projector_list_module.switched_on(instances, screens)
+        chosen = on or [i.id for i in instances if i.id in self._projectors_off]
+        edits = [{"op": mapping_module.MAP_SCREEN, "id": iid,
+                  "screen": None if on else projector_list_module.as_edit(screens[iid])}
+                 for iid in chosen if iid in screens]
+        if edits:
+            self.apply_edits(edits)     # first: if it can't apply, nothing has changed
+        for iid in chosen:
+            if iid in full:
+                full[iid].values.set("on", [0 if on else 1])
+        self._projectors_off = on
 
     def guard_full_screens(self):
         """The app is starting with its own window: a Full Screen restored on the display that

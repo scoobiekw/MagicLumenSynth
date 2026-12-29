@@ -112,8 +112,12 @@ The screen menu and **On** are on the Mapping's or Combine's own card in **Param
 A line also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
 the list: set it in **Parameters**.
 
-All three work while an Output is on air and editing is locked. In a narrow pane, the list is hidden while
-**Surfaces** or **Settings** is unfolded.
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every projector off, and the next press turns the same ones back
+on, on the same screens. It works with a projector window or a Full Screen in front too, and a controller can send
+`/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off.
+
+The screen menu, **On**, **Blackout** and the key all work while an Output is on air and editing is locked. In a narrow
+pane, the list is hidden while **Surfaces** or **Settings** is unfolded.
 
 ### The guide
 

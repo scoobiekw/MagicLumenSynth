@@ -30,6 +30,25 @@ def _gone(screen):
     return f"{described(screen)}{size}: not connected"
 
 
+def stored_screens(instances):
+    """{id: the screen kept} of each Mapping and Combine among `instances` that has a projector
+    window, open or closed."""
+    found = {i.id: i.send.projector_screen(i) for i in instances if _is_source(i)}
+    return {iid: s for iid, s in found.items() if isinstance(s, dict)}
+
+
+def switched_on(instances, screens):
+    """The ids of the projectors among `instances` that are on: the Full Screens, and the windows
+    `screens` (stored_screens) asks for."""
+    return [i.id for i in instances
+            if ("fullscreen" in i.manifest.services and i.values.targets["on"]) or wanted(screens.get(i.id))]
+
+
+def as_edit(screen):
+    """A kept screen as map_screen takes it, which opens its window."""
+    return {k: screen[k] for k in WHERE if k in screen}
+
+
 def _placed(projectors, stored):
     """Where each stored screen of `stored` ({id: screen}) finds its monitor: the open windows'
     as they are placed (projectors.place), then each closed one's, as it would be opened."""
@@ -45,7 +64,7 @@ def _window(inst, screen, found, projectors, statuses):
     """The line of a Mapping's or Combine's projector window: `screen` its stored one, `found`
     (monitor, how) where that finds a monitor."""
     on = wanted(screen)
-    stored = {k: screen[k] for k in WHERE if k in screen}
+    stored = as_edit(screen)
     if not stored:
         line = _line(inst, "window", on, stored=stored, in_window=True)
     else:
@@ -88,8 +107,7 @@ def lines(instances, projectors, screens):
     "stored": the screen as map_screen takes it ({} for one on no screen of its own),
     "blackout", "note": what else to say of it, or ""}."""
     sources = [i for i in instances if _is_source(i)]
-    stored = {i.id: i.send.projector_screen(i) for i in sources}
-    stored = {iid: s for iid, s in stored.items() if isinstance(s, dict)}
+    stored = stored_screens(instances)
     placed = _placed(projectors, stored)
     statuses, full = projectors.statuses(), screens.statuses()       # full: the Full Screens'
     out = []
