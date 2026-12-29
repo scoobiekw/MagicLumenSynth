@@ -175,7 +175,7 @@ In the **Mapping** pane:
 
 With **Snap** on, a corner you drag near another surface's corner lands on it. One near an edge or the middle of the
 output lands on that line, across and down each on its own. A pink line or ring shows what it took. In the **Input**
-view, corners snap to the picture's edges and middle. Only surfaces' corners snap: mesh points, mask points and the
+view, corners snap to the picture's edges and middle, and to the edges of other viewports of that picture. Only surfaces' corners snap: mesh points, mask points and the
 keystone's corners go where you put them.
 
 Two keys work once a drag is under way:
@@ -184,6 +184,22 @@ Two keys work once a drag is under way:
 - <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) stops the snapping.
 
 Held down as you press the button, they add to and take from the selection instead.
+
+### Place a viewport
+
+The part of the picture a surface shows is its **viewport** on the canvas. The **Canvas** pane, and the Mapping pane
+under **Viewport**, show it as **X**, **Y**, **W** and **H** in canvas pixels. Type a number, or drag the region. In
+the Canvas pane, its edges land on the canvas's edges and on other viewports' edges, while the Mapping pane's **Snap**
+is on; <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) pressed during a drag stops that.
+
+Tick **1:1** to send that part of the canvas pixel for pixel, for a projector or an LED wall processor. Set the
+Mapping's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied
+from one canvas pixel and not resampled, and it stays on those pixels when the canvas or the output changes size.
+Soft edges, opacity and masks still apply on top. A part past the canvas's edge repeats the last pixels.
+
+1:1 is for a surface that fills its output straight: not turned or flipped, with no mesh and no corner moved on the
+output. Otherwise the box is greyed, and says why. Moving a 1:1 viewport keeps it, in whole pixels. Changing its size
+turns 1:1 off, as the blend helper and the keystone do.
 
 ### Add and remove mesh rows and columns
 
@@ -264,7 +280,7 @@ up a row or grid of projectors for you. **Blend check** shows a flat white or gr
 no picture in the way.
 
 The **Canvas** pane shows one picture with every projector's part drawn over it. Drag a part, or a corner of the one
-you picked, to move it. The view moves as the Mapping pane's does, with the same mouse choices: the wheel, or
+you picked, to move it, or [type where it goes](#place-a-viewport). The view moves as the Mapping pane's does, with the same mouse choices: the wheel, or
 <kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>, zooms, and a middle or <kbd>Alt</kbd> drag pans. A
 part may go past the edge of the view, and scrollbars show there is more. **Fit** (<kbd>F</kbd>) brings the picture
 and every part back. Zoomed in, the picture gets soft, as it is a small copy of the one playing; the outlines stay

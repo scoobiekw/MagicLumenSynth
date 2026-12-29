@@ -344,6 +344,10 @@ _Avoid_: freeze, protect
 The part of an input picture a surface (and, later, any Output) shows: four corners, frame-relative.
 _Avoid_: crop, input selection
 
+**Viewport**:
+A surface's **input region** seen as a place on the canvas: X, Y, W and H in canvas px, which the Canvas view and the Mapping pane show and set, typed or dragged (#972). It is the region, not kept twice. A **1:1** viewport is one canvas pixel to one output pixel: kept as the surface's `pixels` [x, y], its top-left in canvas px, from which the region is worked out in one place (`mapping.placed()`) from the output's size and the picture's, so it stays on its pixels as either changes, and they are copied, not sampled. Only a surface that fills its output straight can be 1:1; resizing it, bending it or the blend helper turns that off.
+_Avoid_: slice; pixel-perfect, native (for 1:1)
+
 **Corner pin**:
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: quad warp; keystone (that is the whole output's)
