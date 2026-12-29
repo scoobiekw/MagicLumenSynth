@@ -31,6 +31,7 @@ const mapWizard = (() => {
   const param = (i, pid) => i.params.find(p => p.id === pid);
   const isOn = pid => !!(inst && param(inst, pid) && param(inst, pid).value);
   const surfaces = () => inst.mapping.mapping.surfaces || [];
+  const fitted = i => i.mapping.mapping.fit !== false;     // Fit to a surface (#973): the Fit step needs it
   const asked = i => !!(i.mapping.mapping.screen && i.mapping.mapping.screen.window);
   const own = i => (i.output && i.output.projector) || null;
   // the wire feeding a surface of the Mapping (any of its picture inputs, with no surfaces), or undefined
@@ -170,7 +171,9 @@ const mapWizard = (() => {
                  : `Aim the projector. Press Show test card, then move and focus the projector ${until}. Roughly is enough: `
                    + "the next step places the corners.");
       if (!card) v.buttons.push({act: "card", text: "Show test card", tag: wall, primary: true});
-      v.buttons.push({act: "next", text: "Next: fit the corners", tag: SAME, primary: card});
+      // it turns Fit to a surface on: the wall changes only if the patch holds a warp it wasn't drawing
+      const turns = !fitted(inst) && !inst.mapping.locked;
+      v.buttons.push({act: "next", text: "Next: fit the corners", tag: turns && inst.mapping.fit_changes ? wall : SAME, primary: card});
     },
     function fit(v, wall) {
       v.say.push("Drag the round handles at the four corners, in the picture below, until the edges on the wall sit where you "
@@ -179,6 +182,9 @@ const mapWizard = (() => {
       if (inst.mapping.locked) {
         v.warn.push(`${inst.name} is locked, so nothing can be dragged. Press Unlock ${inst.name} first.`);
         v.buttons.push({act: "free", text: `Unlock ${inst.name}`, tag: SAME});
+      } else if (!fitted(inst)) {
+        v.warn.push(`Fit to a surface is off, so there are no corners to drag.`);
+        v.buttons.push({act: "fit", text: "Turn on Fit to a surface", tag: inst.mapping.fit_changes ? wall : SAME});
       } else if (!surfaces().length) v.warn.push(`${inst.name} has no surfaces: press Add under the surface list.`);
       if (pane.view() !== "to") v.warn.push("Press Output above: the corners to drag are there.");
       if (!isOn("test_card")) {
@@ -192,7 +198,7 @@ const mapWizard = (() => {
       v.say.push(aids ? "Finish turns off the test card and outlines, so the wall shows your picture. Another projector turns "
                         + "them off too, then sets up the next one."
                  : "Done: the wall shows your picture. Press Finish, or set up another projector.");
-      if (mappings().length > 1) {
+      if (mappings().length > 1 && fitted(inst)) {
         v.say.push("Do two projectors overlap? The blend helper fades one into the other.");
         v.buttons.push({act: "blend", text: "Show the blend helper", tag: SAME});
       }
@@ -223,6 +229,8 @@ const mapWizard = (() => {
 
   // ---- presses
   const edit = edits => api("/api/edit", {edits});
+  // Fit to a surface on (#973), by hand as the pane's own switch: refused as a corner's drag would be
+  const fit = id => edit([{op: "map_fit", id, fit: true, hand: true}]);
   const set = (id, pid, value) => send(CFG.control.param.replace("{instance}", id).replace("{param}", pid), value);
   function go(n) {
     went.set(key(), n);
@@ -288,7 +296,12 @@ const mapWizard = (() => {
     pattern: () => wire(true),
     unlock: () => api("/api/edit_lock", {locked: false}),
     free: () => edit([{op: "lock", id: inst.id, locked: false}]),
-    next: () => go(step() + 1),
+    next: () => {
+      const to = step() + 1;
+      go(to);
+      if (to === 4 && inst && !fitted(inst) && !inst.mapping.locked) return fit(inst.id);    // the Fit step turns it on
+    },
+    fit: () => fit(inst.id),
     back: () => {
       if (adding) { adding = null; went.set(key(), 5); }
       else go(step() - 1);

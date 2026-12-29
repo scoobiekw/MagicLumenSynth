@@ -50,11 +50,12 @@ const mappingList = (() => {
     return picked;
   }
   // a row per Mapping, in patch order: {id, name, colour, size (its output's, as text), selected,
-  // solo, hidden, locked, edit, test_card, blackout}
+  // solo, hidden, locked, fitted (Fit to a surface, #973), edit, test_card, blackout}
   const rows = s => {
     const now = follow(s);
     return all(s).map(i => ({id: i.id, name: i.name, colour: colour(i), size: i.mapping.size.join(" × "), selected: i.id === now,
                              solo: i.id === soloed, hidden: hidden.has(i.id), locked: !!i.mapping.locked,
+                             fitted: i.mapping.mapping.fit !== false,
                              edit: on(i, "edit"), test_card: on(i, "test_card"), blackout: on(i, "blackout")}));
   };
   async function select(id, surface, front) {
@@ -86,8 +87,8 @@ function canvasScene(s, selected, shown = null, pick = null) {
   const instances = s.instances || [], mappings = instances.filter(i => i.mapping);
   const drawn = mappings.filter(i => !shown || shown.includes(i.id));
   const all = [];
-  for (const inst of mappings)
-    for (const x of inst.mapping.mapping.surfaces)
+  for (const inst of mappings)       // with Fit to a surface off (#973), its first surface alone is drawn
+    for (const x of inst.mapping.mapping.fit === false ? inst.mapping.mapping.surfaces.slice(0, 1) : inst.mapping.mapping.surfaces)
       if (visible(inst, x)) all.push({inst, x, from: source(inst.id, x.input), drawn: drawn.includes(inst)});
   const counts = new Map(), any = all.some(r => r.drawn);   // the default: the drawn Mappings' (none drawn: all of them)
   for (const r of all) if (r.from && (r.drawn || !any)) counts.set(r.from, (counts.get(r.from) || 0) + 1);
@@ -765,7 +766,9 @@ const canvasPane = (() => {
                : "Lock it, so its regions can't be picked on the canvas; the Outputs pane and OSC still edit it (saved in the patch)",
                () => ask(mappingList.lock(r.id, !r.locked))),
         el("span", {className: "gap"}),
-        toggle("E", r.edit, "Edit: draw the outlines and handles on its output (its edit parameter)", param("edit")),
+        Object.assign(toggle("E", r.edit && r.fitted, r.fitted ? "Edit: draw the outlines and handles on its output (its edit parameter)"
+                             : "No outlines to edit: it is drawn straight (Fit to a surface is off, in the Outputs pane)",
+                             param("edit")), {disabled: !r.fitted}),
         toggle("T", r.test_card, "Test card: show the test card on its output in place of the picture (its test_card parameter)", param("test_card")),
         toggle("B", r.blackout, "Blackout: send black on its output (its blackout parameter)", param("blackout")));
       for (const x of [sw, palette, controls]) {      // a control's click isn't the row's (a pick)
