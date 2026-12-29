@@ -581,11 +581,12 @@ class Manifest:
                 params.append(p)
                 continue
             n = sum(1 for o in inputs + outputs if o.row == p.per_port)
-            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port)) for i in range(1, n + 1)]
+            params += [replace(p, id=f"{p.id}{i}", per_port=None, port=(p.id, i, p.per_port),
+                               name=f"{p.name} {i}" if p.name else "") for i in range(1, n + 1)]
         taken = {p.id for p in params}
         for lst in dict.fromkeys(p.per_item for p in per_item):
             for item in (items or {}).get(lst, ()):
-                params += [replace(p, id=f"{item}_{p.id}", per_item=None, item=(p.id, item)) for p in per_item
+                params += [replace(p, id=f"{item}_{p.id}", per_item=None, item=(p.id, item), name="") for p in per_item
                            if p.per_item == lst and f"{item}_{p.id}" not in taken]
         return replace(self, inputs=inputs, outputs=outputs, parameters=tuple(params))
 

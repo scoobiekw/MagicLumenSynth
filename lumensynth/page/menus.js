@@ -1262,7 +1262,7 @@ const menubar = (() => {
         reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
         tr.insertCell().append(reset);
       }
-      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Outputs pane's stage's too."}));
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers work on the Outputs pane's stage too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});

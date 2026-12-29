@@ -177,7 +177,7 @@ def test_the_step_comes_from_the_patch_and_closing_changes_nothing(app):
     with browser(app) as b:
         wizard = Wizard(b, 3)
         assert app.edit([{"op": "add_instance", "instance": {"module": "mapping", "id": "mapping1"}}])["ok"]
-        first = wizard.until(lambda w: "wire it into Mapping 1" in w["say"], "step 1 for the Mapping added")
+        first = wizard.until(lambda w: "wire it into Viewport Out 1" in w["say"], "step 1 for the Mapping added")
         assert first["step"] == 1 and "Video Out's picture is picked for you" in first["say"]
         assert first["options"][:2] == ["Video Out's picture", "Stripes"] and first["picked"] == '["video_out1","picture"]'
         wizard.press("use")
@@ -185,7 +185,7 @@ def test_the_step_comes_from_the_patch_and_closing_changes_nothing(app):
         assert app.host.patch()["wires"][-1] == {"from": ["video_out1", "picture"], "to": ["mapping1", "picture1"]}
         wizard.press("back")                                        # Back, and keeping what is wired
         again = wizard.step(1)
-        assert again["buttons"]["use"][2] and again["say"].startswith("Mapping 1 has Video Out's picture wired in")
+        assert again["buttons"]["use"][2] and again["say"].startswith("Viewport Out 1 has Video Out's picture wired in")
         wizard.pick('["color1","picture"]')
         wizard.until(lambda w: not w["buttons"]["use"][2], "Use this picture for another one")
         wizard.press("next")
@@ -216,7 +216,7 @@ def test_the_step_comes_from_the_patch_and_closing_changes_nothing(app):
         wizard.press("back")
         second = wizard.step(2)
         assert second["buttons"]["shut"][1] == "changes the wall now" and "open" not in second["buttons"]
-        assert second["say"].startswith("Mapping 1 is on screen 2")
+        assert second["say"].startswith("Viewport Out 1 is on screen 2")
         wizard.pick("3")
         moved = wizard.until(lambda w: "open" in w["buttons"], "a Move button")
         assert moved["buttons"]["open"][0] == "Move to screen 3"
@@ -242,14 +242,14 @@ def test_another_projector_obeys_the_edit_lock_and_adds_a_mapping_of_its_own(app
         wizard.press("another")
         eventually(lambda: not shown(app, "mapping1", "test_card"), "the card went off")
         locked = wizard.until(lambda w: w["step"] == 1 and "unlock" in w["buttons"], "step 1, locked")
-        assert locked["buttons"]["use"][2] and "Editing is locked while Mapping 1 is on air" in locked["warn"][0]
+        assert locked["buttons"]["use"][2] and "Editing is locked while Viewport Out 1 is on air" in locked["warn"][0]
         assert len(mappings(app)) == 1
         wizard.press("unlock")
         wizard.press("use")
-        second = wizard.until(lambda w: w["step"] == 2 and w["picked"], "the second Mapping's screen")
+        second = wizard.until(lambda w: w["step"] == 2 and w["picked"], "the second Viewport Out's screen")
         assert [m["id"] for m in mappings(app)] == ["mapping1", "mapping2"]
         assert mappings(app)[1]["params"]["sender"] == "Magic LumenSynth Mapping 2"     # each sends under its own name
-        assert second["picked"] == "3" and second["options"][1].endswith("(Mapping 1 is on it)")
+        assert second["picked"] == "3" and second["options"][1].endswith("(Viewport Out 1 is on it)")
         wizard.press("open")
         wizard.step(3)
         wizard.press("next")
