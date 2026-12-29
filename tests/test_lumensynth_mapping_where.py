@@ -196,7 +196,7 @@ def test_a_blacked_out_wall_is_never_said_to_show_changes(app):
         assert app.edit([{"op": "map_screen", "id": "map1", "screen": SCREEN}])["ok"]
         page.wall("On screen 2: changes show on the wall now")
         switch("/lumensynth/map1/blackout", True)
-        page.wall("On screen 2, but the picture is black: this Mapping's blackout is on")
+        page.wall("On screen 2, but the picture is black: this Viewport Out's blackout is on")
         assert not page.js("document.querySelector('#mapping .map-wall').classList.contains('live')")
         switch("/lumensynth/map1/blackout", False)
         page.wall("On screen 2: changes show on the wall now")

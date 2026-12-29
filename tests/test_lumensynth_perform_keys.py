@@ -1,7 +1,7 @@
 """The Performing keys (scoobiekw/MagicLumenSynth#399, on the table of Actions since #452): Space
 takes on the selected (or last-used) Bus router, 1-9 put an input on its Preview, Shift+1-9 cut one
 to its Program, T taps the tempo, each sending what the page's own buttons (and OSC) send, never
-while typing in a field, in a dialog or with a menu open, and T not while the Mapping view has the
+while typing in a field, in a dialog or with a menu open, and T not while the Outputs pane has the
 focus. Help > Keyboard shortcuts lists them under Performing.
 
 The page's own dispatcher and Performing handlers (keyBindings, performKeys, performSend,
@@ -25,7 +25,7 @@ from lumensynth.bus_router import BUSES  # noqa: E402
 PERFORMING = [["Space", "Take on the selected Bus router (or the last one used)"],
               ["1 – 9", "Put that input on the Bus router's Preview"],
               ["Shift+1 – 9", "Cut that input to the Bus router's Program"],
-              ["T", "Tap tempo (not while the Mapping view has the focus)"]]
+              ["T", "Tap tempo (not while the Outputs pane has the focus)"]]
 
 
 def test_help_lists_the_performing_keys_under_a_heading_of_their_own():
