@@ -718,7 +718,7 @@ def test_the_page_shows_the_grid_in_the_matrix_pane_not_in_the_parameters_pane()
     assert "matrixPane.update(s);" in page                       # a pane of its own, placed by tiles
     assert 'box = el("div", {className: "box", id: "matrix"});' in page
     assert "popover matrix-popout" not in page                   # no longer a panel over the page
-    assert 'api("/api/select", {instance: inst.id});' in page    # Grid: every window's pane shows it
+    assert "selectBox({instance: inst.id});" in page             # Grid: every window's pane shows it
     assert "new ResizeObserver(fit).observe(scroll);" in page    # the cells grow with the pane
 
 

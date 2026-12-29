@@ -156,7 +156,7 @@ function selectedCard(s) {                  // the selected box's id, while it h
 function dropSelection() {                  // sent even with none selected here: a click just before may be on its way
   if (!STATE || !STATE.selection) return;
   paramsPick.dropped = STATE.selection.n;
-  api("/api/select", {instance: null});
+  selectBox({instance: null});
   foldCards(STATE);
 }
 function paramsBar() {                      // one bar, kept as the cards are made again (what is typed in it stays)
@@ -173,7 +173,7 @@ function paramsBar() {                      // one bar, kept as the cards are ma
   p.input.oninput = () => { p.typed = p.input.value; p.listTop = 0; toTop(); if (STATE && selectedCard(STATE)) none(); else if (STATE) foldCards(STATE); };
   p.input.onkeydown = e => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.input.value = p.typed = ""; if (STATE) foldCards(STATE); }
-    if (e.key === "Enter" && p.first) api("/api/select", {instance: p.first, show: false});
+    if (e.key === "Enter" && p.first) selectBox({instance: p.first, show: false});
   };
   p.note = Object.assign(document.createElement("span"), {className: "note", hidden: true, textContent: "Nothing matches"});
   p.bar.append(p.all, p.input, p.note);

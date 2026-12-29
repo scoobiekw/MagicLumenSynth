@@ -1045,7 +1045,7 @@ const graphPane = (() => {
   function choose(id) {                     // a clicked box: the last Preview, its parameters brought into view
     select({box: id});
     clicked = id;
-    api("/api/select", {instance: id});
+    selectBox({instance: id});
   }
   function removeSelected() {               // the selected boxes, or the wire: one edit
     if (selected.size) edit([...selected].flatMap(id => (groupById(id) ? groupById(id).members : [id]))
