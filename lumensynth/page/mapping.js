@@ -465,21 +465,24 @@ const mappingPane = (() => {
     keyRow.append(keyBtns.on, keyBtns.reset);
     projBox = el("div", {className: "map-projector"});
     sects.keystone = section("keystone", "Keystone", true, keyRow);
-    projBox.append(sects.keystone,
-                   section("blend", "Blend helper", true, blendBox, blendRow, overlapRow, feetRow, blendView, blendSays, fitRow),
+    sects.blend = section("blend", "Blend helper", true, blendBox, blendRow, overlapRow, feetRow, blendView, blendSays, fitRow);
+    projBox.append(sects.keystone, sects.blend,
                    section("file", "Mapping file", true, fileRow, saveRow));
     const side = el("div", {className: "map-side"});
     side.append(sideHead, sects.point, surfaceBox, maskBox, projBox);
     const middle = el("div", {className: "map-middle"});
     middle.append(mainWrap, el("div", {className: "map-nomapping", textContent:
-      "No Mapping in this patch. Add one in the node graph: right-click there, then Outputs."}));
+      "No Mapping in this patch. The guide above adds one."}));
     body.append(left, middle, side);
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
     const lines = el("div", {className: "map-where"});
     lines.append(where.wall, where.view, where.moving);
     const foot = el("div", {className: "map-foot"});
     foot.append(msg, hint);
-    box.append(head, lines, buildCamera(), body, foot);
+    const wizard = mapWizard.element({screenOf, boxName, output: () => setView("to"), blend: showBlend,     // #963
+                                      // in Both the output's corners are in sight whichever stage is worked on
+                                      view: () => (other && other.stage.clientWidth ? "to" : view)});
+    box.append(head, lines, wizard, buildCamera(), body, foot);
     box.hint = hint;
     // Filling the window there is no Take button in sight: a tick box or a menu changed with the mouse
     // gives the keys back to the stage, so that Space still Takes
@@ -952,6 +955,7 @@ const mappingPane = (() => {
     const inst = follow(s);
     drawPicker();
     box.classList.toggle("map-empty", !inst);
+    mapWizard.update(s, inst);              // the steps under the lines (mapwizard.js)
     if (!inst) {
       setText(where.wall, "No Mapping in this patch");
       setText(where.view, ""); setText(where.moving, "");
@@ -1067,8 +1071,8 @@ const mappingPane = (() => {
   function moving() {
     if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
-    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];
     if (view === "to" && keyOn && kSel) return [`Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
+    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];    // but for the keystone, above
     const picked = new Map();               // owner id -> its picked points
     for (const k of sel) {
       const [id, n] = parse(k);
@@ -1341,6 +1345,14 @@ const mappingPane = (() => {
     setHidden(maskBox, mode !== "mask");
     setHidden(projBox, mode !== "projector");
     setHidden(sects.keystone, view !== "to");
+  }
+  function showBlend() {                    // the wizard's "Show the blend helper" (#963): in sight, unfolded
+    if (view === "camera") setView("to");
+    picked = false; sel = new Set(); kSel = null;
+    sects.blend.open = true;
+    box.classList.remove("show-left");
+    box.classList.add("show-right");        // a narrow pane's folded column
+    draw();
   }
   function drawSnap() {
     snapBtn.classList.toggle("on", snapOn);
@@ -2011,7 +2023,7 @@ const mappingPane = (() => {
       return;
     }
     let kind = "box";
-    if (mapLocked() && (t.dataset.kcorner || t.dataset.handle)) return;     // locked: nothing to drag
+    if (mapLocked() && t.dataset.handle) return;    // locked: a mask's handle can't move (the keystone can)
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
       picked = false;
