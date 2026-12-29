@@ -36,6 +36,7 @@ log = logging.getLogger("lumensynth.visca")
 PORT = 52381
 COMMAND, INQUIRY, REPLY, CONTROL, CONTROL_REPLY = 0x0100, 0x0110, 0x0111, 0x0200, 0x0201
 RATE = 20.0             # commands a second, at most, per camera (the module's command_rate)
+CROSSED = 200, 4        # raw units a zoom's or focus's answer jumps before it may be the other's, and how many in a row are its own
 POLL = 0.2              # seconds between readbacks: 5 a second
 ACK_TIMEOUT = 0.3       # seconds: a command whose acknowledgement hasn't come by then is let go
 TURN_GAP = 0.05         # seconds from the stop to the zoom drive the other way (_step)
@@ -269,6 +270,7 @@ class Client:
         self._next_poll = 0.0
         self._urgent = []               # commands to send now, ahead of everything (Stop)
         self._once = []                 # readbacks to ask for once (ask)
+        self._crossings = {}            # zoom or focus -> how many answers in a row looked like the other's
         self._asking = []               # readbacks due, each waiting for its turn (_step)
         self._closed = False
         self._sock = None
@@ -456,7 +458,7 @@ class Client:
                 if e[0] == INQUIRY and READBACK[e[1]][2] == len(msg):
                     self._pending = [o for o in self._pending[:n] if o[0] != INQUIRY] + self._pending[n + 1:]
                     found = READBACK[e[1]][1](msg)
-                    if found is not None:
+                    if found is not None and not self._crossed(e[1], found):
                         with self.lock:
                             self.readback.update(found)
                             self.read_at = now
@@ -467,6 +469,22 @@ class Client:
                 with self.lock:
                     (self.unread if e[0] == INQUIRY else self.unsupported).add(e[1])
         # a completion (90 5y FF) is ignored: it may come before the move is done, or long after
+
+    def _crossed(self, name, found):
+        """Whether an answer for the zoom is the focus's, or the other way round: they look alike,
+        and the Tongveo mixes them up when two programs ask it (measured 2026-12-28), as a late one
+        may be. So: one that is nearer to where the other was than to where its own was, a jump away.
+        CROSSED[1] of them in a row are a real jump, to a preset, say."""
+        if name not in ("zoom", "focus"):
+            return False
+        with self.lock:
+            last, other = self.readback.get(name), self.readback.get("focus" if name == "zoom" else "zoom")
+        if last is None or other is None:
+            return False
+        jump, off = (min((found[name] - v) % 0x10000, (v - found[name]) % 0x10000) for v in (last, other))
+        far, most = CROSSED
+        self._crossings[name] = self._crossings.get(name, 0) + 1 if jump > far and off < jump else 0
+        return 0 < self._crossings[name] < most
 
     def _answered(self, entry):
         if entry is not None:

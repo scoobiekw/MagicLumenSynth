@@ -412,7 +412,8 @@ it is and whether it is there:
   value; the wheel, made beside it, moves that value by each move of the finger
   (`WHEEL_SCRIPT`), and two taps on it send the parameter's reset. The generator makes two
   zoom rockers itself, a PTZ camera's zoom and focus positions, the same way (a press moves
-  zoom 2 % and focus 1 %); an edited page's fader or wheel (#865) for one is still that widget (a float's id
+  zoom 2 % and focus 0.5 %, once however long it is held: held steps pile up on a slow lens, which
+  then runs on after the finger lifts); an edited page's fader or wheel (#865) for one is still that widget (a float's id
   says `fader` whichever kind it is) and is drawn as it was left;
 - a choice made a grid or a row has its rows of steps made again from the generator's: a line's
   row for each line (`<row>`, `<row>_line2`, ...), each step's name on its step; made a column
