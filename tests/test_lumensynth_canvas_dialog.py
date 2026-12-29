@@ -116,6 +116,27 @@ def test_the_canvas_wizard_goes_by_the_cards_limit(app, card, monkeypatch):
         assert said["feed"]["native"][0] == min(most, 7680) and said["recommend"]["size"][0] <= most, said
 
 
+def wizard(app, size):
+    """The Canvas wizard for a surface fed whole to one input of `size` (w, h)."""
+    return call(app, f"/api/canvas/wizard?aspect={size[0]}:{size[1]}&feed=controller&input={size[0]}x{size[1]}")
+
+
+def frames_cost(app, monkeypatch, gpu_ms=0.001, gpu_error=None):
+    """Stands in for the frame cost the wizard reads: by default so cheap any size keeps the rate."""
+    monkeypatch.setattr(app.cost, "status", lambda: {"gpu_ms": gpu_ms, "cpu_ms": 0.001, "gpu_error": gpu_error})
+
+
+@pytest.mark.parametrize("gpu_ms, gpu_error", [(0.001, None), (None, "the GPU can't be timed here")])
+def test_the_canvas_wizard_warns_of_a_size_that_wont_fit(app, card, monkeypatch, gpu_ms, gpu_error):
+    frames_cost(app, monkeypatch, gpu_ms, gpu_error)        # measured, or only the surface's own px to offer
+    card(free=0)
+    said = wizard(app, (3840, 2160))
+    assert said["ok"] and "You can still set it" in said["warning"], said
+    assert wizard(app, (320, 180))["warning"] is None       # no bigger than the canvas now
+    card(free=4 << 30)
+    assert wizard(app, (3840, 2160))["warning"] is None
+
+
 def test_the_cost_of_a_size_is_said_over_http(app, card):
     card(free=4 << 30)
     said = call(app, "/api/canvas/cost?width=5760&height=1080")
@@ -215,3 +236,44 @@ def test_a_canvas_warned_of_is_set_from_the_dialog(app, card, request):
     while canvas(app) != [640, 360] and time.monotonic() < end:
         time.sleep(0.2)
     assert canvas(app) == [640, 360]
+
+
+WIZARD = """(() => {
+  const press = e => e.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+  press([...document.querySelectorAll('button.top')].find(b => b.textContent === 'Edit'));
+  for (const name of ['Canvas size', 'Canvas wizard…'])
+    press([...document.querySelectorAll('ul.menu li')].find(li => li.querySelector('.label')?.textContent === name));
+})()"""
+STEP = "document.querySelector('#dialog').open && document.querySelector('#dialog .canvas-fit').textContent.includes('{} of 3')"
+
+
+def next_step(page):
+    page.evaluate("[...document.querySelectorAll('#dialog button')].find(b => b.textContent === 'Next').click()")
+
+
+@on_windows
+@needs_browser
+@pytest.mark.parametrize("free, warns", [(0, True), (4 << 30, False)])
+def test_the_canvas_wizard_shows_the_warning_by_the_size_it_would_set(app, card, monkeypatch, free, warns):
+    frames_cost(app, monkeypatch)
+    card(free=free)
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as page:
+        page_probe.settle(page, 2)
+        until(page, "document.querySelectorAll('button.top').length > 0")
+        page.evaluate(WIZARD)
+        until(page, STEP.format(1))
+        next_step(page)
+        until(page, STEP.format(2))
+        page.evaluate("""(() => {
+          const radio = document.querySelector('#dialog input[value=controller]');
+          radio.click();
+        })()""")
+        next_step(page)
+        until(page, STEP.format(3))
+        shown = page.evaluate("document.querySelector('#dialog .warn')?.textContent || ''")
+        before = page.evaluate("document.querySelector('#dialog .warn')?.previousElementSibling.textContent || ''")
+    if warns:
+        assert "You can still set it" in shown and before.startswith("Set 3840 × 2160"), (shown, before)
+    else:
+        assert shown == ""
+
