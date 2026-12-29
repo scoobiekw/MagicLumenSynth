@@ -1121,7 +1121,7 @@ function matrixGrid(inst) {
   const salvos = salvoRow(inst);
   el.append(top, salvos.el);
   open.onclick = async () => {
-    await api("/api/select", {instance: inst.id});
+    await selectBox({instance: inst.id});
     if (STATE && (STATE.layout.hidden || []).some(h => h.pane === "matrix")) api("/api/layout", {op: "show", pane: "matrix"});
   };
   function update(m) {

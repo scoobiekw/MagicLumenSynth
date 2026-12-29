@@ -94,7 +94,7 @@ const viewerPanes = (() => {
         const instance = head.closest(".instance").dataset.id;      // a card's header: that box, as a click on it in the node graph
         if (e.target.closest("button, input, select, a")) return api("/api/last_preview", {instance});     // a control in it: only the last Preview
         if (head.closest(".folded, .some")) opened = {id: instance, at: performance.now()};
-        api("/api/select", {instance, show: false});
+        selectBox({instance, show: false});
       });
       // A double-click on a line of the Parameters pane's list renames that box. The first click opens its card, so
       // the second one would press whatever stands there by then (a Bypass on air): it is taken here instead

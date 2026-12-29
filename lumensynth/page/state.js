@@ -12,6 +12,10 @@ async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   return r.json();
 }
+// The box picked, sent one at a time: the app takes "none" at once and a box when it has a moment, so
+// side by side a click on the background could overtake the click on a box just before it
+let selecting = Promise.resolve();
+const selectBox = what => selecting = selecting.catch(() => {}).then(() => api("/api/select", what));
 const send = (address, ...args) => api("/api/control", {address, args});
 
 const choiceLabel = c => CFG.choice_labels[c] || c.replace(/_/g, " ");     // the host's label, if it has one
