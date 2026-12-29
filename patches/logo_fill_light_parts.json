@@ -1,0 +1,391 @@
+{
+  "format": 5,
+  "name": "Logo fill 2: only a logo's light parts",
+  "description": "A chiseled gray logo keeps its black outline and its shading while a clip plays in it: a Luma key picks out the light parts, a mask fills them, and multiply lays the clip over the logo. Do Logo fill 1 first.",
+  "category": "Pictures and effects",
+  "stage_white": 5200.0,
+  "layout": {
+    "windows": [
+      {
+        "id": "main",
+        "root": {
+          "split": "column",
+          "sizes": [
+            0.4,
+            0.6
+          ],
+          "children": [
+            {
+              "split": "row",
+              "sizes": [
+                0.25,
+                0.25,
+                0.25,
+                0.25
+              ],
+              "children": [
+                {
+                  "pane": "viewer:view_logo"
+                },
+                {
+                  "pane": "viewer:view_light"
+                },
+                {
+                  "pane": "viewer:view_light_filled"
+                },
+                {
+                  "pane": "viewer:view_result"
+                }
+              ]
+            },
+            {
+              "split": "row",
+              "sizes": [
+                0.8,
+                0.2
+              ],
+              "children": [
+                {
+                  "split": "row",
+                  "sizes": [
+                    0.65,
+                    0.35
+                  ],
+                  "children": [
+                    {
+                      "pane": "graph"
+                    },
+                    {
+                      "pane": "parameters"
+                    }
+                  ]
+                },
+                {
+                  "split": "column",
+                  "sizes": [
+                    0.4,
+                    0.6
+                  ],
+                  "children": [
+                    {
+                      "pane": "clock"
+                    },
+                    {
+                      "pane": "looks"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "instances": [
+    {
+      "id": "logo",
+      "name": "Logo",
+      "module": "media",
+      "params": {
+        "file": "media/lumensynth_logo.png",
+        "fit": "fit"
+      },
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "id": "fill",
+      "name": "Fill",
+      "module": "media",
+      "params": {
+        "file": "media/clip_show_plasma.mp4",
+        "fit": "fill"
+      },
+      "position": [
+        260,
+        500
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background",
+      "module": "solid",
+      "params": {
+        "color": "#4a5876"
+      },
+      "position": [
+        0,
+        -60
+      ]
+    },
+    {
+      "id": "show_logo",
+      "name": "Show the logo",
+      "module": "compositor",
+      "position": [
+        260,
+        -120
+      ]
+    },
+    {
+      "id": "show_light",
+      "name": "Show the light",
+      "module": "compositor",
+      "position": [
+        520,
+        220
+      ]
+    },
+    {
+      "id": "light",
+      "name": "Light parts",
+      "module": "luma_key",
+      "params": {
+        "threshold": 0.2
+      },
+      "position": [
+        260,
+        320
+      ]
+    },
+    {
+      "id": "light_filled",
+      "name": "Fill the light",
+      "module": "compositor",
+      "params": {
+        "mode2": "mask"
+      },
+      "position": [
+        520,
+        420
+      ]
+    },
+    {
+      "id": "result",
+      "name": "Put it back",
+      "module": "compositor",
+      "params": {
+        "mode3": "multiply"
+      },
+      "position": [
+        780,
+        20
+      ]
+    },
+    {
+      "id": "output1",
+      "name": "Video Out",
+      "module": "video_out",
+      "params": {
+        "sender": "Magic LumenSynth"
+      },
+      "position": [
+        1040,
+        -60
+      ]
+    },
+    {
+      "id": "view_logo",
+      "name": "1. The logo",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        520,
+        -120
+      ]
+    },
+    {
+      "id": "view_light",
+      "name": "2. Its light parts",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        780,
+        220
+      ]
+    },
+    {
+      "id": "view_light_filled",
+      "name": "3. Light, filled",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        780,
+        420
+      ]
+    },
+    {
+      "id": "view_result",
+      "name": "4. Put back",
+      "module": "viewer",
+      "params": {
+        "follows": "its_wire"
+      },
+      "position": [
+        1040,
+        130
+      ]
+    }
+  ],
+  "wires": [
+    {
+      "from": [
+        "logo",
+        "picture"
+      ],
+      "to": [
+        "light",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "fill",
+        "picture"
+      ],
+      "to": [
+        "light_filled",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "light",
+        "picture"
+      ],
+      "to": [
+        "light_filled",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "background",
+        "picture"
+      ],
+      "to": [
+        "result",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "logo",
+        "picture"
+      ],
+      "to": [
+        "result",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "light_filled",
+        "picture"
+      ],
+      "to": [
+        "result",
+        "layer3"
+      ]
+    },
+    {
+      "from": [
+        "result",
+        "picture"
+      ],
+      "to": [
+        "output1",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "background",
+        "picture"
+      ],
+      "to": [
+        "show_logo",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "logo",
+        "picture"
+      ],
+      "to": [
+        "show_logo",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "background",
+        "picture"
+      ],
+      "to": [
+        "show_light",
+        "layer1"
+      ]
+    },
+    {
+      "from": [
+        "light",
+        "picture"
+      ],
+      "to": [
+        "show_light",
+        "layer2"
+      ]
+    },
+    {
+      "from": [
+        "show_logo",
+        "picture"
+      ],
+      "to": [
+        "view_logo",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "show_light",
+        "picture"
+      ],
+      "to": [
+        "view_light",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "light_filled",
+        "picture"
+      ],
+      "to": [
+        "view_light_filled",
+        "picture"
+      ]
+    },
+    {
+      "from": [
+        "result",
+        "picture"
+      ],
+      "to": [
+        "view_result",
+        "picture"
+      ]
+    }
+  ]
+}

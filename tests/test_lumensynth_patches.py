@@ -506,7 +506,9 @@ def test_the_bundled_patches_are_the_rig_then_the_named_files():
                               "Fields: wires into parameters", "Geometry: mirrors, tiles and edges",
                               "Interference and polarization", "Kaleidoscope",
                               "Laser speckle: a rough surface in a laser's light",
-                              "Light: thin film, beats and stacked retarders", "Magic Moire Studio",
+                              "Light: thin film, beats and stacked retarders",
+                              "Logo fill 1: a clip inside a solid logo", "Logo fill 2: only a logo's light parts",
+                              "Magic Moire Studio",
                               "Mapping: three projectors through a 4K quad splitter", "Mapping: three projectors, edge-blended",
                               "Mapping: two projectors, edge-blended",
                               "Matrix router: sources to screens", "MIDI and OSC: the TouchOSC layout's tour",
@@ -815,6 +817,52 @@ def test_xor_of_a_pattern_and_its_turned_copy_covers_where_exactly_one_does(ctx)
         lines, turned, moire = frames(host, "lines", "turned", "moire", t=1.0)
     a, b = lines[..., 3], turned[..., 3]
     np.testing.assert_allclose(moire[..., 3], a + b - 2 * a * b, atol=0.02)
+
+
+def logo_fill(ctx, name, one_box, *ids):
+    """Those modules' pictures in a Logo fill patch, once its two files are open, with a Shape mask
+    ("one_box", with these parameters) wired to its Logo and Fill, as its guide's last exercise has it."""
+    patch = bundled.read(name)
+    patch["instances"].append({"id": "one_box", "module": "shape_mask", "params": one_box})
+    patch["wires"] += [{"from": ["logo", "picture"], "to": ["one_box", "picture"]},
+                       {"from": ["fill", "picture"], "to": ["one_box", "fill"]}]
+    with Host((320, 180), ctx=ctx, senders=no_senders) as host:
+        host.load_patch(patch)
+        host.set_time(1.0)
+        ends = time.monotonic() + 20
+        while time.monotonic() < ends:
+            host.run_frame()
+            if host.read_output("logo")[..., 3].max() > 0 and host.read_output("fill")[..., 3].min() > 0:
+                break
+            time.sleep(0.01)
+        return [host.read_output(i) for i in ("logo", "fill", *ids, "one_box")]
+
+
+def test_logo_fill_1_keeps_the_clip_inside_the_logo_as_a_shape_mask_does(ctx):
+    logo, fill, black, masked, result, one_box = logo_fill(
+        ctx, "Logo fill 1: a clip inside a solid logo", {"fills": "whole_shape"}, "black", "masked", "result")
+    solid, clear = logo[..., 3] > 0.99, logo[..., 3] < 0.01
+    assert 0.1 < solid.mean() < 0.6 and clear.mean() > 0.2                          # a logo, not a full frame
+    assert black[solid][:, :3].max() < 0.01 and black[clear][:, :3].min() > 0.04    # step 1 can be seen
+    np.testing.assert_allclose(masked[solid], fill[solid], atol=0.01)
+    np.testing.assert_allclose(masked[clear], 0, atol=0.01)
+    np.testing.assert_allclose(result[solid], fill[solid], atol=0.01)
+    np.testing.assert_allclose(result[clear], black[clear], atol=0.01)
+    np.testing.assert_allclose(one_box, masked, atol=0.01)
+
+
+def test_logo_fill_2_fills_the_light_parts_and_keeps_the_shading_as_a_shape_mask_does(ctx):
+    logo, fill, light, filled, result, one_box = logo_fill(
+        ctx, "Logo fill 2: only a logo's light parts", {}, "light", "light_filled", "result")
+    solid = logo[..., 3] > 0.99
+    lum = logo[..., :3] @ np.array([0.2126, 0.7152, 0.0722])
+    letters, plate = solid & (lum > 0.2), solid & (lum < 0.005)
+    assert letters.mean() > 0.1 and plate.mean() > 0.02
+    assert light[letters][:, 3].min() > 0.99 and light[plate][:, 3].max() < 0.01    # the Luma key tells them apart
+    np.testing.assert_allclose(filled[letters], fill[letters], atol=0.01)           # flat: no shading yet
+    np.testing.assert_allclose(result[letters][:, :3], fill[letters][:, :3] * lum[letters][:, None], atol=0.02)
+    assert result[plate][:, :3].max() < 0.02                                        # the black outline is back
+    np.testing.assert_allclose(one_box[solid], result[solid], atol=0.03)
 
 
 # --- The camera patches, with a stand-in camera (test_lumensynth_sources.Receivers) showing

@@ -44,6 +44,10 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 **shading** is how much of the logo's own gray and white still shows in the light parts: at 0 they fill alike.
 Set **rest** to **clear** to see through the parts that aren't filled.
 
+To see how it works inside, step by step, open
+[Logo fill 1](../patches/logo_fill.md) and [Logo fill 2](../patches/logo_fill_light_parts.md)
+in **File > Open patch > Pictures and effects**.
+
 ## Strobe
 
 A **Strobe** cuts its picture to black in time with the master clock. **Flashing light can trigger seizures in

@@ -222,9 +222,11 @@ def test_the_show_runs_at_most_two_resting_effects_at_once():
 
 
 @pytest.mark.parametrize("script, sep", [("build_lumensynth.bat", ";"), ("build_lumensynth_mac.sh", ":")])
-def test_both_builds_carry_the_bundled_clips(script, sep):
+def test_both_builds_carry_the_bundled_clips_and_pictures(script, sep):
     with open(os.path.join(ROOT, script), encoding="utf-8") as f:
-        assert f'--add-data "patches/media/*.mp4{sep}patches/media"' in f.read()
+        text = f.read()
+    for ext in sorted({p.suffix for p in (bundled.PATCHES_DIR / "media").iterdir()}):
+        assert f'--add-data "patches/media/*{ext}{sep}patches/media"' in text, ext
 
 
 def test_the_zoom_always_fills_the_frame_however_far_geometry_turns():

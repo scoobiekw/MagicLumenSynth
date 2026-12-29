@@ -181,6 +181,23 @@ covers where exactly one of the two has a line, so the beats between them show a
 **Color** duotone grades it, its **Mix** (wet and dry, every Effect has one) swinging on an LFO
 between the plain moire and the graded one.
 
+## `logo_fill.json` and `logo_fill_light_parts.json`: Logo fill 1 and 2
+
+A clip inside a logo, one box per step, the long way round of the Shape mask module, which both
+guides end on. The clip is the clip show's plasma. The logos are `media/lumensynth_mask.png` (solid
+black on nothing) and `media/lumensynth_logo.png` (the same letters chiseled, white to gray, on a
+black plate): LumenSynth in Old English Text MT, each letter stretched to fill a curved band, as on
+1960s posters. The font itself isn't in the repo.
+
+- **Logo fill 1**: the logo cuts the clip in a Compositor's `mask` mode, and a second Compositor lays
+  that over **Background** (Solid).
+- **Logo fill 2**: a Luma key takes the logo's black away first, so the clip fills the light parts
+  only; then the logo goes back beneath the filled parts, which multiply it.
+
+The Compositors named **Show ...** are only for the first Viewers: black can't be seen on a Viewer's
+black. `tests/test_lumensynth_patches.py` checks each step's picture, and that a Shape mask gives the
+same ones.
+
 ## `light_physics.json`: Light: thin film, beats and stacked retarders
 
 | Viewer | What it shows | How |
