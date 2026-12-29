@@ -129,11 +129,13 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         # Esc: not out of a mask being drawn, then back to the panes
         page.press("[...document.querySelectorAll('#mapping .map-left button')].find(b => b.textContent === 'Draw mask')")
         page.click("#mapping .map-frame", at=(0.3, 0.3))
+        page.until("!!document.querySelector('#mapping .drawing-pt')")
         page.key("Escape", "Escape", 27)
         assert page.full()
         # nor with the focus off the stage: the mask is dropped first
         page.press("[...document.querySelectorAll('#mapping .map-left button')].find(b => b.textContent === 'Draw mask')")
         page.click("#mapping .map-frame", at=(0.3, 0.3))
+        page.until("!!document.querySelector('#mapping .drawing-pt')")
         page.js("document.activeElement.blur()")
         page.key("Escape", "Escape", 27)
         assert page.full() and not page.shown("#mapping .drawing-pt")
