@@ -253,3 +253,16 @@ def test_fit_leaves_out_the_handles_the_pane_hides(app):
             until(page, f"{width} > {wide} * 1.2")
     finally:
         corner(*SURFACES[0]["to"][0])
+
+
+def test_another_patch_opened_hides_no_handles(app):
+    reset(app)
+    with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as page:
+        opened(app, page)
+        press(page, 0, "handles")
+        until(page, "mappingReport().surfaces === 5")
+        # the same ids in the patch opened: map1/surface1 there is another surface
+        assert app.post("/api/patch/save", {"name": "hidden handles", "overwrite": True})["ok"]
+        assert app.post("/api/patch/open", {"name": "hidden handles"})["ok"]
+        assert app.post("/api/select", {"instance": "map1"})["ok"]
+        until(page, "mappingReport().surfaces === 6 && mappingReport().hidden.length === 0")

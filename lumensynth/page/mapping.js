@@ -116,6 +116,7 @@ const mappingPane = (() => {
   let live, liveOn = null;                  // the live picture's canvas (#952), and the key of what is on it
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
   const hiddenHandles = new Set();          // "mapping/surface" left out of this pane: the handles switch
+  let patchSeen = null;                     // the state's patches_opened: another patch's ids hide nothing
   let lockNote, listKeys, maskKeysRow;      // the locked Mapping's note; the lists' buttons
   let fw = 1, fh = 1;                       // the frame on screen, px
   // this window's views, one for each picture shown (pictureKey): {box} follows the stage, fitting
@@ -806,6 +807,7 @@ const mappingPane = (() => {
   function update(s) {
     if (!box) build();
     state = s;
+    if (s.patches_opened !== patchSeen) { patchSeen = s.patches_opened; hiddenHandles.clear(); }
     const inst = follow(s);
     drawPicker();
     mapWizard.update(s, inst);              // the steps under the lines (mapwizard.js)
