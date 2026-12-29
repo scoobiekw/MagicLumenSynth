@@ -75,6 +75,9 @@ def _window(inst, screen, found, projectors, statuses):
         if number is not None and not stands_in:
             line = _line(inst, "window", on, stored=stored, screen=number)
         else:
+            there = statuses.get(inst.id, {})
+            if on and there.get("showing"):         # where the open window is, as it was placed
+                number = there["number"]
             instead = f"Showing on screen {number} instead" if number else "Showing in a window"
             line = _line(inst, "window", on, stored=stored, missing=_gone(stored), note=instead if on else "")
     why = projectors.why_not()

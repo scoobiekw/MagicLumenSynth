@@ -11,7 +11,7 @@
 // parameters.js; update(state) redraws both (render.js).
 const projectorList = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
-  let root, state = null;
+  let root, state = null, opened;          // opened: the patch the refusals are of (patches_opened)
   const rows = new Map();                   // id -> its line in the list, with .parts
   const cards = new Map();                  // id -> its line on the module's card, the same
   const refused = new Map();                // id -> why its last change didn't apply
@@ -21,20 +21,29 @@ const projectorList = (() => {
   const fields = ({name, x, y, width, height}) => ({name, x, y, width, height});
   const line = id => state.projectors.find(l => l.id === id);
 
-  // a change's answer: why it didn't apply stays on its line until one does
-  async function said(id, sent) {
+  // a change's answer. One that applied shows on its line at once (`now`, the line's new values),
+  // and the next change goes by it, without waiting for the next poll; why one didn't apply stays
+  // on the line until one does
+  async function said(id, sent, now) {
     const r = await sent;
-    if (r.ok) refused.delete(id); else refused.set(id, r.error || "That can't be done now");
+    if (r.ok) {
+      refused.delete(id);
+      Object.assign(line(id) || {}, now);
+    } else refused.set(id, r.error || "That can't be done now");
     update(state);
   }
-  const windows = (id, ...screens) => said(id, api("/api/edit", {edits: screens.map(screen => ({op: "map_screen", id, screen}))}));
+  const windows = (id, now, ...screens) =>
+    said(id, api("/api/edit", {edits: screens.map(screen => ({op: "map_screen", id, screen}))}), now);
 
   function choose(id, value) {
     const l = line(id), screen = value === "window" ? {} : fields(screenOf(value));
-    return l.on || l.kind === "none" ? windows(id, screen) : windows(id, screen, null);
+    const on = l.on || l.kind === "none";
+    const now = {kind: "window", on, stored: screen, screen: value === "window" ? null : Number(value),
+                 in_window: value === "window", missing: null};
+    return windows(id, now, ...(on ? [screen] : [screen, null]));
   }
-  const turn = (id, on) => windows(id, on ? line(id).stored : null);
-  const dark = (id, on) => said(id, send(param(id, "blackout"), on ? 1 : 0));
+  const turn = (id, on) => windows(id, {on}, on ? line(id).stored : null);
+  const dark = (id, on) => said(id, send(param(id, "blackout"), on ? 1 : 0), {blackout: on});
 
   // a switch with its word; a press leaves the focus where it was, so Space stays Take
   function switched(className, text, fn) {
@@ -95,6 +104,7 @@ const projectorList = (() => {
   function update(s) {
     state = s;
     if (!root || !s) return;
+    if (s.patches_opened !== opened) { opened = s.patches_opened; refused.clear(); }
     const lines = s.projectors || [];
     for (const [id, li] of cards) { const l = line(id); if (l) draw(li, l); else cards.delete(id); }
     for (const [id, li] of rows) if (!lines.some(l => l.id === id)) { li.remove(); rows.delete(id); refused.delete(id); }

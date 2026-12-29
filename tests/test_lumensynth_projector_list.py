@@ -362,3 +362,22 @@ def test_the_list_takes_one_line_for_one_projector_and_scrolls_with_many(app):
         all_of_them = boxes(page)
         assert all_of_them["scrolls"] and all_of_them["list"] <= 4 * one["line"]
         assert all_of_them["stage"] >= 120 and all_of_them["surfaces"] > 0
+
+
+@needs_browser
+def test_a_change_shows_before_the_next_poll_and_the_next_change_goes_by_it(app):
+    load(app, PAGE_PATCH)
+    with page_probe.Browser(app.url, gpu=False) as b:
+        page = Page(b, 6)
+        page.until(lambda r: r.get("map1", {}).get("on"), "the list")
+        page.js("window.render = () => {}")                 # the page hears nothing more from the app
+        page.press("map1", "proj-on")
+        until(app, lambda got: not got["map1"]["on"], "Left off")
+        time.sleep(0.5)                                     # the page has had its answer
+        assert not {r["id"]: r for r in page.rows()}["map1"]["on"]          # the switch stays as pressed
+        page.choose("map1", "3:")                           # and this knows it is off: it stays off
+        until(app, lambda got: got["map1"]["screen"] == 3, "Left's screen chosen")
+        assert screen_of(app, "map1") == {**at(RIGHT), "window": False} and "map1" not in open_on(app)
+        time.sleep(0.5)
+        page.press("map1", "proj-on")                       # on, on the screen just chosen
+        until(app, lambda _: open_on(app).get("map1") == "EPSON 2", "its window on screen 3")
