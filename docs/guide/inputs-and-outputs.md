@@ -250,7 +250,7 @@ To see how the whole blend is shaping up, project a **Test grid** (**Sources** i
 circles over the whole canvas, so blended projectors should show one continuous picture, which the Mapping's own
 **Test card** can't show you.
 
-1. Add a **Test grid** and wire it into every Mapping.
+1. Add a **Test grid**, wire it into every Mapping, and turn each Mapping's **Test card** off.
 2. Drag each Mapping's corners until the lines meet where projectors overlap.
 3. Fade **lines** to 0, leaving the flat ground (the **color** parameter), and judge the blend. A darker band in the
    overlap: raise the **blend gamma** on those Mappings; a lighter one: lower it.

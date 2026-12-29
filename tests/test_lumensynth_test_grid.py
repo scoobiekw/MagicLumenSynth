@@ -4,8 +4,8 @@ wired into Mappings like any picture (the Mapping's own Test card is something e
 
 The design these expect (GLOSSARY "Test grid"): `squares` squares down the canvas's height, the
 grid symmetric about the canvas's center; lines `line_width` px wide on a 1080-line canvas, the
-two center lines twice that; one large circle in the middle, and a row of circles an eighth of the
-height across, touching, along the middle. Black ground and white lines make the picture the lines'
+two center lines twice that; one large circle in the middle, and three rows of circles an eighth of
+the height across, touching, a quarter, half and three quarters of the way down. Black ground and white lines make the picture the lines'
 coverage, so most tests read that."""
 import json
 import os
@@ -60,6 +60,11 @@ def runs(profile):
     return [(float(np.average(g + 0.5, weights=profile[g])), float(profile[g].sum())) for g in groups]
 
 
+def circle_crossing(y, height):
+    """Whether a run at `y` down a column near an edge is a row's circle, not a grid line."""
+    return any(height / 40 < abs(y - height * q / 4) < height / 12 for q in (1, 2, 3))
+
+
 def sample(cov, x, y):
     """`cov` at points (x, y), px from the top left, between pixel centers."""
     x0, y0 = np.floor(x - 0.5).astype(int), np.floor(y - 0.5).astype(int)
@@ -91,8 +96,8 @@ def test_the_grid_is_of_true_squares_centered_on_the_canvas(ctx, size):
     np.testing.assert_allclose(np.diff(inner), cell, atol=0.01)
     assert np.abs(inner - w / 2).min() < 0.01               # a line through the center
     assert inner[0] - cell < 1 and inner[-1] + cell > w - 1  # out to both edges
-    # down a column: the circles' crossings (between h/40 and h/12 from the middle) aside
-    down = [c for c, _ in runs(cov[:, h // 36]) if not h / 40 < abs(c - h / 2) < h / 12]
+    # down a column: the circles' crossings (between h/40 and h/12 from a row's middle) aside
+    down = [c for c, _ in runs(cov[:, h // 36]) if not circle_crossing(c, h)]
     np.testing.assert_allclose(down[1:-1], [k * cell for k in range(1, 8)], atol=0.01)
 
 
@@ -103,8 +108,9 @@ def test_squares_says_how_many_go_down_the_height_and_the_grid_stays_centered(ct
     steps = (across - 960) / cell
     steps = steps[np.abs(steps) > 1e-3]                     # the heavy center line aside
     np.testing.assert_allclose(steps % 1.0, 0.5, atol=1e-3)
-    down = [c for c, _ in runs(cov[:, 30]) if abs(c - 540) > 90]
-    np.testing.assert_allclose(down[1:-1], [216, 432, 648, 864], atol=0.01)
+    # 15 px in from their centers, the rows' circles cross this column 65.8 px above and below
+    down = [c for c, _ in runs(cov[:, 30]) if min(abs(abs(c - y) - 65.8) for y in (270, 540, 810)) > 5]
+    np.testing.assert_allclose(down[1:-1], [216, 432, 540, 648, 864], atol=0.01)     # 540: the center line
 
 
 @pytest.mark.parametrize("height, normal", [(540, 1.0), (1080, 2.0), (2160, 4.0)])
@@ -137,35 +143,50 @@ def test_a_line_is_on_the_canvas_edge_all_round(ctx):
 def test_the_large_circle_in_the_middle_is_round(ctx, size):
     w, h = size
     cov = coverage(ctx, size, squares=2)                    # no grid line inside it but the center ones
-    radii = [radius_along(cov, (w / 2, h / 2), a, 0.2 * h, 0.49 * h) for a in ANGLES]
+    clear = [a + q for q in (0, 180) for a in (15, 20, 55, 65, 75, 105, 115, 125, 160, 165)]     # of the rows
+    radii = [radius_along(cov, (w / 2, h / 2), a, 0.4 * h, 0.475 * h) for a in clear]
     assert max(radii) - min(radii) < 0.5, radii
     assert radii[0] > 0.4 * h                               # large
 
 
 @pytest.mark.parametrize("size", [(1920, 1080), (3240, 540)], ids=["16:9", "6:1"])
-def test_the_row_of_circles_is_round_and_equal(ctx, size):
+def test_the_rows_of_circles_are_round_and_equal(ctx, size):
     w, h = size
     cov = coverage(ctx, size, squares=2)
-    for k in (-3, 0, 2, 5):
-        radii = [radius_along(cov, (w / 2 + k * h / 8, h / 2), a, 0.02 * h, 0.08 * h) for a in ANGLES]
+    for k, y in ((-5, h / 4), (0, h / 2), (2, h / 2), (5, 3 * h / 4)):     # clear of the large circle
+        radii = [radius_along(cov, (w / 2 + k * h / 8, y), a, 0.02 * h, 0.08 * h) for a in ANGLES]
         np.testing.assert_allclose(radii, h / 16, atol=0.5)
 
 
 @pytest.mark.parametrize("size", [(540, 540), (960, 540), (1500, 540), (3240, 540)],
                          ids=["1:1", "16:9", "two projectors", "6:1"])
 def test_every_stretch_a_quarter_of_the_height_wide_has_a_whole_circle(ctx, size):
-    """So every projector, and every overlap at least that wide (the blend helper's 15 % is
-    wider), has one to judge geometry by."""
+    """In each of the three rows: so every projector, and every overlap at least that wide (the
+    blend helper's 15 % between columns is wider), has one to judge geometry by."""
     w, h = size
     cov = coverage(ctx, size, squares=2)
     radius, a = h / 16, np.radians(ANGLES)
-    whole = [c for c in (w / 2 + k * h / 8 for k in range(-60, 61))
-             if radius + 1 <= c <= w - radius - 1
-             and sample(cov, c + radius * np.cos(a), h / 2 + radius * np.sin(a)).min() > 0.4]
-    spans = [(c - radius, c + radius) for c in whole]
-    stretch = h / 4 + 2                                     # +2: the pixel of margin asked for above
-    assert spans[0][1] <= stretch and w - spans[-1][0] <= stretch
-    assert max(b[1] - a_[0] for a_, b in zip(spans, spans[1:])) <= stretch
+    stretch = h / 4 + 2                                     # +2: the pixel of margin asked for below
+    for y in (h / 4, h / 2, 3 * h / 4):
+        whole = [c for c in (w / 2 + k * h / 8 for k in range(-60, 61))
+                 if radius + 1 <= c <= w - radius - 1
+                 and sample(cov, c + radius * np.cos(a), y + radius * np.sin(a)).min() > 0.4]
+        spans = [(c - radius, c + radius) for c in whole]
+        assert spans[0][1] <= stretch and w - spans[-1][0] <= stretch
+        assert max(b[1] - a_[0] for a_, b in zip(spans, spans[1:])) <= stretch
+
+
+@pytest.mark.parametrize("rows", [2, 3])
+def test_stacked_projectors_each_have_a_whole_circle(ctx, rows):
+    """Rows at the blend helper's 15 % overlap: each part is 1 / (n - (n - 1) 0.15) of the height."""
+    cov = coverage(ctx, squares=2)
+    part = 1080 / (rows - (rows - 1) * 0.15)
+    radius, a = 1080 / 16, np.radians(ANGLES)
+    for i in range(rows):
+        top = i * part * 0.85
+        assert any(top <= y - radius and y + radius <= top + part
+                   and sample(cov, 1230 + radius * np.cos(a), y + radius * np.sin(a)).min() > 0.4
+                   for y in (270, 540, 810)), f"row {i} of {rows}"
 
 
 # ------------------------------------------------------------------ the colors
@@ -177,7 +198,7 @@ def test_away_from_the_lines_the_ground_is_one_value_to_the_last_bit(ctx):
     for band in rows:
         for x in range(19, 1800, 135):                      # between the grid's verticals (15, 150, ...)
             assert (band[:, x:x + 127] == ground).all()
-    assert (got[140:265, 19:142] == ground).all() and (got[815:940, 1779:1901] == ground).all()
+    assert (got[140:198, 19:142] == ground).all() and (got[882:940, 1779:1901] == ground).all()
     assert (got[..., :3] == ground[:3]).all(axis=-1).mean() > 0.9
     assert (got[..., :3] >= ground[:3]).all()               # white lines only lighten it: no ringing
     np.testing.assert_array_equal(got[..., 3], 1.0)

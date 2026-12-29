@@ -1,10 +1,11 @@
 // Test grid: a picture to set projectors up with, at the canvas's size, to wire into Mappings like
 // any other. A flat ground, nothing else varying it, so an uneven blend shows as a band; a grid of
 // true squares, `squares` of them down the height, symmetric about the canvas's center, with heavier
-// lines through the center; a line on the canvas's edge; one large circle in the middle, and a row
-// of circles an eighth of the height across, touching, along the middle, so that any stretch of the
-// canvas a quarter of the height wide has a whole one to judge geometry by. Everything is measured
-// in canvas px, so squares and circles are true at any canvas shape.
+// lines through the center; a line on the canvas's edge; one large circle in the middle, and three
+// rows of circles an eighth of the height across, touching, at a quarter, half and three quarters
+// of the way down, so that any stretch of a row a quarter of the height wide has a whole one to
+// judge geometry by, for projectors side by side or stacked up to three high. Everything is
+// measured in canvas px, so squares and circles are true at any canvas shape.
 uniform vec3 color;             // the ground, linear
 uniform vec3 line_color;        // linear
 uniform float squares;
@@ -41,7 +42,9 @@ void main()
     float side = min(resolution.x, resolution.y);
     a = max(a, covered(abs(length(from_center) - 0.4375 * side), width));
     float across = side / 8.0;
-    vec2 nearest = vec2(from_center.x - across * floor(from_center.x / across + 0.5), from_center.y);
+    float apart = 0.25 * resolution.y;          // between the rows
+    float row = clamp(floor(from_center.y / apart + 0.5), -1.0, 1.0);
+    vec2 nearest = vec2(from_center.x - across * floor(from_center.x / across + 0.5), from_center.y - row * apart);
     a = max(a, covered(abs(length(nearest) - 0.5 * across), width));
 
     picture = vec4(mix(color, line_color, a * lines), 1.0);
