@@ -336,6 +336,10 @@ _Avoid_: mapper, warp output
 One region of a Mapping's input placed, warped, on its output; later surfaces draw over earlier ones. Each has its own `opacity` and `visible` parameters, `<surface id>_opacity` and `<surface id>_visible`.
 _Avoid_: slice, layer, quad
 
+**Padlock**:
+A surface's `locked` field, saved in the patch (#957): the Mapping pane's hands can't change that surface (drag, nudge, typed value, Delete, its eye), while OSC, MIDI, the keystone, camera mapping, the blend helper, mapping files, Undo and the Canvas view still can. The **Mapping**'s own lock (#465) holds every surface and mask in the pane the same way, and its regions on the Canvas view.
+_Avoid_: freeze, protect
+
 **Input region**:
 The part of an input picture a surface (and, later, any Output) shows: four corners, frame-relative.
 _Avoid_: crop, input selection

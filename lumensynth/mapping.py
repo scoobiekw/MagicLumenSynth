@@ -44,6 +44,15 @@ its inside, or with `invert` keeps only its inside, ramping over its `feather`; 
 multiply the whole output after the surfaces, so moving a surface never moves a mask. Surface
 and mask ids are one namespace (surface<n>, mask<n>), since both are OSC address parts.
 
+A surface may be `locked` (its padlock in the pane, #957), kept as true and left out where it
+isn't. An edit with `"hand": true` (the Mapping pane's, and only the pane's) leaves a locked
+surface exactly as it is, removing it included, whether it moves it itself or through a weld, and
+the pane's eye is refused for it (Host.apply_control_message). With the Mapping's own lock (#465)
+a hand edit changes no surface, mask or weld at all, adding, removing and reordering included,
+and the pane's undo and redo are refused. Neither lock stops anything else: OSC, MIDI, the
+keystone, camera mapping, the blend helper, mapping files and the Canvas view (which has its own
+rule for the Mapping's lock) change locked surfaces as ever, as undo does a padlocked one.
+
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
 come and go with the surfaces and are ordinary parameters (OSC, MIDI learn, modulators, Presets,
@@ -52,11 +61,12 @@ patches). The service multiplies each surface by its opacity and skips hidden on
 Edits (edits.py's form; the Host applies them in place: nothing compiles):
     {"op": "map", "id": "mapping1", "mapping": {...}}     replace the whole mapping
     {"op": "map_points", "id", "surface", "which": "to" | "from", "points": [[n, x, y], ...],
-     "snap"?: [rx, ry]}
+     "snap"?: [rx, ry], "snap_skip"?: [surface ids]}
         set corners n (1-4) of one surface's corner pin or input region. A corner of the pin
         carries the corners welded to it. With "snap" (radii, frame-relative: the editor's snap
         distance in output px over the output's size), the moved corner nearest another surface's
-        corner, within the radii, lands on it, and the edit's other corners move as far with it
+        corner, within the radii, lands on it, and the edit's other corners move as far with it.
+        "snap_skip": surfaces whose corners it doesn't snap to (the ones the pane hides)
     {"op": "map_points", "id", "surface", "which": "mesh", "points": [[row, col, x, y], ...]}
         move points of its mesh to (x, y) on the output (a corner of the mesh is the pin's own)
     {"op": "map_mesh", "id", "surface", "rows"?, "cols"?, "smooth"?, "reset"?, "remove"?, "bend"?}
@@ -74,7 +84,9 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         (surface<n>) and a name ("Surface <n>", or "<name> copy")
     {"op": "map_remove", "id", "surface"}
     {"op": "map_order", "id", "order": [surface ids]}     every surface, in its new order
-    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?, "soft"?}   its other fields
+    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?, "soft"?, "locked"?}
+        its other fields. "locked" is its padlock, an undo step as any of these; a hand edit may
+        set it on a locked surface, and on a locked Mapping
     {"op": "map_cycle", "id", "surface"}
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
         (its top-left goes where the top-right corner is), for a surface pinned rotated; its
@@ -186,7 +198,9 @@ COLOUR = "colour"               # a Mapping instance's field: its Mapping colour
 COLOUR_OP = "color"             # the edit that sets it: {"op": "color", "id", "color"}
 COLOUR_OPS = (COLOUR_OP, "colour")  # and as 0.3 spelled it, still taken ("colour" the field too)
 LOCKED = "locked"               # a Mapping instance's field: true where it is locked (#465; the
-                                # Canvas view respects it), left out where it isn't
+                                # Canvas view and the Mapping pane respect it), left out where
+                                # it isn't; also a surface's field, its padlock (#957)
+HAND = "hand"                   # an edit's field: true on the Mapping pane's, which respects locks
 LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
 PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
                                 # the colours a new Mapping takes, in order (the scan coverage
@@ -299,6 +313,11 @@ def _surface(raw):
         raise MappingError(f"surface {sid}'s soft edges are [left, right, top, bottom], each 0-{SOFT_MOST} "
                            f"of its input region, not {soft!r}")
     out["soft"] = list(soft)
+    locked = raw.get(LOCKED, False)
+    if not isinstance(locked, bool):
+        raise MappingError(f"surface {sid}'s locked is true or false, not {locked!r}")
+    if not locked:
+        out.pop(LOCKED, None)
     if "mesh" in raw:
         out["mesh"] = _mesh(raw["mesh"], f"surface {sid}'s mesh")
     return out
@@ -795,9 +814,45 @@ def _screen(raw):
     return out
 
 
-def apply(mapping, edit):
+def apply(mapping, edit, locked=False):
     """`mapping` (normalized, or None for the default) with one edit (OPS) applied, as a new
-    normalized mapping. Raises MappingError."""
+    normalized mapping. A hand edit ({"hand": true}) doesn't change a locked surface, or, with
+    `locked` (the Mapping's own lock), any surface or mask. Raises MappingError."""
+    if edit.get(HAND) is not True:
+        return _apply(mapping, edit)
+    before = normalize(mapping)
+    after = _apply(before, edit)
+    _refuse_locked(before, after, locked)
+    return after
+
+
+def _bare(s):
+    """A surface but for its padlock, which a hand edit may set."""
+    return {k: v for k, v in s.items() if k != LOCKED}
+
+
+def _refuse_locked(before, after, whole):
+    """Raise MappingError if `after` changes what is locked in `before` (both normalized): a locked
+    surface, or, with `whole` (the Mapping's lock), any surface or mask, or their order."""
+    if whole and ([_bare(s) for s in before["surfaces"]] != [_bare(s) for s in after["surfaces"]]
+                  or before["masks"] != after["masks"] or before.get("welds", []) != after.get("welds", [])):
+        raise MappingError("this Mapping is locked: unlock it above its surfaces")
+    now = {s["id"]: s for s in after["surfaces"]}
+    for s in before["surfaces"]:
+        if s.get(LOCKED) and (s["id"] not in now or _bare(now[s["id"]]) != _bare(s)):
+            raise MappingError(f"{s['name']} is locked: unlock it (its padlock) to change it")
+
+
+def eye_refusal(fields, sid):
+    """Why the pane's eye may not change surface `sid` of the Mapping instance with the fields
+    `fields` (its padlock, or the Mapping's lock), or "" where it may."""
+    if fields.get(LOCKED) is True:
+        return "this Mapping is locked"
+    s = next((s for s in of(fields)["surfaces"] if s["id"] == sid), None)
+    return f"{s['name']} is locked" if s and s.get(LOCKED) else ""
+
+
+def _apply(mapping, edit):
     op = edit.get("op")
     if op == MAP:                               # the screen stays: only map_screen changes it
         m = normalize(edit.get("mapping"))
@@ -830,6 +885,7 @@ def apply(mapping, edit):
             raise MappingError(f"a new surface's fields are an object, not {fields!r}")
         if edit.get("copy") is not None:
             base = copy.deepcopy(find(m, edit["copy"]))
+            base.pop(LOCKED, None)              # a copy starts unlocked, as a copied Mapping does
             fields = {**base, "name": f"{base['name']} copy", **fields}
         m["surfaces"].append(_surface({**surface(sid), **fields, "id": sid}))
         return m
@@ -856,20 +912,23 @@ def apply(mapping, edit):
             raise MappingError(f"points are a surface's {(*WHICH, MESH)}, not {which!r}")
         if not isinstance(points, list):
             raise MappingError(f"points are a list of [n, x, y] (a mesh's: [row, col, x, y]), not {points!r}")
+        snap, skip = edit.get("snap"), edit.get("snap_skip", [])
+        if not isinstance(skip, list) or not all(isinstance(i, str) for i in skip):
+            raise MappingError(f"snap_skip is a list of surface ids, not {skip!r}")
         if which == MESH:
-            _move_mesh(m, s, points, edit.get("snap"))
+            _move_mesh(m, s, points, snap, skip)
         else:
             moved = {}
             for n, x, y in map(_point, points):
                 moved[n] = _place([x, y], f"surface {s['id']}'s corner {n}")
             if which == "to":
-                _move_corners(m, s, moved, edit.get("snap"))
+                _move_corners(m, s, moved, snap, skip)
             else:
                 s[which] = [moved.get(n, list(p)) for n, p in enumerate(s[which], 1)]
     elif op == MAP_MESH:
         _set_mesh(s, edit)
     elif op == MAP_SURFACE:
-        for key in ("name", "input", "flip", "turn", "soft"):
+        for key in ("name", "input", "flip", "turn", "soft", LOCKED):
             if key in edit:
                 s[key] = edit[key]
     elif op == MAP_CYCLE:
@@ -914,15 +973,15 @@ def _partners(m, sid, n):
     return [ref for group in m.get("welds", []) if [sid, n] in group for ref in group if ref != [sid, n]]
 
 
-def _move_corners(m, s, moved, snap):
-    """Move corners of surface s's pin ({n: [x, y]}, checked), snapping (map_points' "snap")
-    and carrying the corners welded to them (in place)."""
+def _move_corners(m, s, moved, snap, skip=()):
+    """Move corners of surface s's pin ({n: [x, y]}, checked), snapping (map_points' "snap",
+    but not to the surfaces in `skip`) and carrying the corners welded to them (in place)."""
     if snap is not None:
         rx, ry = _pair(snap, "snap")
         if rx <= 0 or ry <= 0:
             raise MappingError(f"a snap is two radii over 0, not {snap!r}")
         own = {(s["id"], n) for n in moved} | {tuple(ref) for n in moved for ref in _partners(m, s["id"], n)}
-        targets = [xy for o in m["surfaces"] if o["id"] != s["id"]
+        targets = [xy for o in m["surfaces"] if o["id"] != s["id"] and o["id"] not in skip
                    for k, xy in enumerate(o["to"], 1) if (o["id"], k) not in own]
         best = None                             # (how near, the corner, where it lands)
         for n, (x, y) in moved.items():
@@ -941,7 +1000,7 @@ def _move_corners(m, s, moved, snap):
             other["to"] = [list(xy) if j == k else p for j, p in enumerate(other["to"], 1)]
 
 
-def _move_mesh(m, s, points, snap):
+def _move_mesh(m, s, points, snap, skip=()):
     """Move mesh points of surface s ([[row, col, x, y]] on the output; in place): a corner is
     the pin's, so it moves first, then the others land where they are told on the new pin."""
     mesh = s.get("mesh")
@@ -960,7 +1019,7 @@ def _move_mesh(m, s, points, snap):
         else:
             inner.append((r, c, xy))
     if corners:
-        _move_corners(m, s, corners, snap)
+        _move_corners(m, s, corners, snap, skip)
     if inner:
         pin = regions.homography(regions.UNIT, s["to"])
         if pin is None:

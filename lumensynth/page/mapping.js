@@ -31,6 +31,11 @@
 // R / C select the row / column of the point last picked. With Snap on, a dragged corner lands on
 // another surface's corner within SNAP_PX (map_points "snap"); Weld joins the selected corners
 // of different surfaces so they move together (map_weld), Unweld parts them.
+// Each row of the surface list has an eye (the surface's `visible`: off the wall), a handles switch
+// (its outline and handles left out of this pane alone; view state) and a padlock (its `locked`,
+// kept in the patch). The pane's edits are sent as a hand's ("hand": true), so the host refuses
+// what would change a locked surface, or anything of a locked Mapping (mapping.py); here a locked
+// surface also has no handles and leaves the selection.
 // Masks (#71) are in the Output view only: Draw mask, then click points and close it with Enter or
 // by clicking the first (Esc cancels, Backspace drops the last). Their points drag, select and
 // nudge as corners do; a rounded point's bezier handles show on the current mask and drag too.
@@ -109,6 +114,8 @@ const mappingPane = (() => {
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
   let shown = {src: null, frame: -1}, loading = false, listSig = "", dragged = null;
   let before = null;                        // the surface ids before an Add or Duplicate: the new one becomes current
+  const hiddenHandles = new Set();          // "mapping/surface" left out of this pane: the handles switch
+  let lockNote, listKeys, maskKeysRow;      // the locked Mapping's note; the lists' buttons
   let fw = 1, fh = 1;                       // the frame on screen, px
   // this window's views, one for each picture shown (pictureKey): {box} follows the stage, fitting
   // it (Fit), until a pan or zoom makes it {s, x, y}; placed: the one on screen; panning: a pan drag
@@ -123,7 +130,7 @@ const mappingPane = (() => {
   let pointFields;                          // the one selected point's place, in px: typed in
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
   let checkSel;                             // the Blend check menu (#304)
-  let flipped = {};                         // pid -> the value last sent by E / T, until the host state shows it
+  let flipped = {};                         // "mapping/pid" -> the value last sent (E, T, an eye), until the state has it
   // the Camera view (#343): the Mapping's kept camera-mapping scan, a surface's corners dragged on it
   let camBar, camSel, ptzSel, lightSel, meshSel, scanBtn, camSays;
   let scanInfo = null, scanAsked = null, scanPoll = 0, scanRun = null;  // the kept scan's info; the running scan's status
@@ -134,7 +141,10 @@ const mappingPane = (() => {
   let projOn = new Set(), covOn = false, covInfo = null, covAsked = null, covStamp = 0;
 
   async function edit(edits) {
-    const r = await api("/api/edit", {edits});
+    const r = await api("/api/edit", {edits: edits.map(e => {
+      const skip = e.snap ? hiddenIn(e.id) : [];              // no snapping to a corner the pane hides
+      return {...e, hand: true, ...(skip.length ? {snap_skip: skip} : {})};
+    })});
     msg.textContent = r.ok ? "" : r.error || "That edit can't apply";
     return r;
   }
@@ -150,9 +160,24 @@ const mappingPane = (() => {
     return m ? m.points : null;
   };
   const maskKeys = m => m.points.map((_, i) => key(m.id, i + 1));
+  const mapLocked = () => !!(info && info.locked);            // the Mapping's own lock: every surface and mask
+  const locked = s => mapLocked() || !!s.locked;
+  const paneHidden = s => hiddenHandles.has(`${mid}/${s.id}`);
+  const hiddenIn = id => [...hiddenHandles].filter(k => k.startsWith(`${id}/`)).map(k => k.slice(id.length + 1));
+  function held(k) {                        // a point a hand can't move: a locked one's, or a corner welded to one
+    const [id, n] = parse(k), s = surface(id);
+    if (!s) return mapLocked();
+    return locked(s) || (view === "to" && !Array.isArray(n) && welded(id, n).some(([o]) => surface(o) && locked(surface(o))));
+  }
+  function prune() {                        // a locked or hidden one's points leave the selection; a corner
+    sel = new Set([...sel].filter(k => {    // only welded to a locked one stays, so a move of its whole surface
+      const s = surface(parse(k)[0]);       // is refused by the host instead of bending it
+      return s ? !locked(s) && !paneHidden(s) : !mapLocked();
+    }));
+  }
   const visible = () => {                   // the surfaces this view draws: in Input, those showing its picture
     const cur = surface(current);
-    return view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input);
+    return (view === "to" || !cur ? surfaces() : surfaces().filter(x => x.input === cur.input)).filter(x => !paneHidden(x));
   };
   // a quad's homography from the unit square (corners TL, TR, BR, BL): (u, v) -> [x, y]
   function fromUnit(q) {
@@ -181,7 +206,8 @@ const mappingPane = (() => {
   function chosen() {                       // the points an edit moves: the selection, or the current surface
     if (sel.size) return [...sel].map(parse).map(([sid, n]) => (Array.isArray(n) ? [sid, ...n] : [sid, n]));
     if (focus === "mask" && view === "to" && mask(curMask)) return maskKeys(mask(curMask)).map(parse);
-    return current ? [1, 2, 3, 4].map(n => [current, n]) : [];
+    const cur = surface(current);
+    return cur && !paneHidden(cur) ? [1, 2, 3, 4].map(n => [current, n]) : [];
   }
   function pinOf(q) {                       // the perspective map of the unit square onto corners q (as mesh.py's pin)
     const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
@@ -276,14 +302,18 @@ const mappingPane = (() => {
       afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });
     }).observe(stage);
     const side = el("div", {className: "map-side"});
-    list = el("ul", {className: "map-list"});
+    list = el("ul", {className: "map-list map-surfaces"});
+    lockNote = el("div", {className: "row map-locknote", hidden: true});
+    lockNote.append(el("span", {textContent: "🔒 This Mapping is locked"}),
+                    button("Unlock", "Unlock this Mapping, here and on the Canvas view (saved in the patch)",
+                           () => mid && edit([{op: "lock", id: mid, locked: false}])));
     const listButtons = el("div", {className: "row"});
-    listButtons.append(
-      button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
-      button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
-      button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeSurface),
-      button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
-      button("↓", "Draw the current surface later (over the others)", () => reorder(1)));
+    listKeys = {add: button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
+                copy: button("Duplicate", "A copy of the current surface", () => current && add({copy: current})),
+                remove: button("Delete", "Remove the current surface (Delete; Ctrl+Z brings it back)", removeSurface),
+                up: button("↑", "Draw the current surface earlier (under the others)", () => reorder(-1)),
+                down: button("↓", "Draw the current surface later (over the others)", () => reorder(1))};
+    listButtons.append(...Object.values(listKeys));
     fields = {name: el("input", {type: "text", size: 12}), input: el("input", {type: "number", min: 1, max: 64, step: 1}),
               flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
               turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
@@ -378,9 +408,10 @@ const mappingPane = (() => {
     bendRow.append(el("span", {className: "dim", textContent: "Bend % L R T B",
                                title: "Bend the surface for a curved screen: each edge bows into an arc, and the mesh follows smoothly. "
                                       + "It sets the mesh's points (fine-tune them by hand after; Bend again replaces them)"}), ...fields.bend);
-    bendPresets.append(button("Cylinder", "Bow the top and bottom out alike: a screen curved left to right", () => bendNow([0, 0, 10, 10])),
-                       button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
-                       button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0])));
+    fields.presets = [button("Cylinder", "Bow the top and bottom out alike: a screen curved left to right", () => bendNow([0, 0, 10, 10])),
+                      button("Barrel", "Bow every edge out", () => bendNow([10, 10, 10, 10])),
+                      button("Straight", "Every edge straight: the regular grid", () => bendNow([0, 0, 0, 0]))];
+    bendPresets.append(...fields.presets);
     const snap = el("input", {type: "checkbox", checked: snapOn});
     snap.onchange = () => { snapOn = snap.checked; localStorage.setItem("lumensynth.mapping.snap", snapOn ? "on" : "off"); };
     const weldRow = el("div", {className: "row"});
@@ -402,7 +433,7 @@ const mappingPane = (() => {
     const pointRow = el("div", {className: "row"});
     pointRow.append(labelled("X", pointFields.x, "The selected point's place across, in px of the view (output or input) from its left edge"),
                     labelled("Y", pointFields.y, "The selected point's place down, in px from the view's top edge"));
-    side.append(list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
+    side.append(lockNote, list, listButtons, el("h3", {textContent: "Point"}), pointFields.what, pointRow, surfaceBox, extras, el("h3", {textContent: "Blend helper"}), blendBox, blendRow,
                 overlapRow, feetRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
@@ -418,11 +449,11 @@ const mappingPane = (() => {
     const part = el("div", {className: "map-fields"});
     maskList = el("ul", {className: "map-list"});
     const buttons = el("div", {className: "row"});
-    buttons.append(
-      button("Draw mask", "Click points on the output; Enter or clicking the first point closes it, Esc cancels", startDrawing),
-      button("Delete", "Remove the current mask (Ctrl+Z brings it back)", removeMask),
-      button("↑", "Earlier in the list", () => reorderMask(-1)),
-      button("↓", "Later in the list", () => reorderMask(1)));
+    maskKeysRow = [button("Draw mask", "Click points on the output; Enter or clicking the first point closes it, Esc cancels", startDrawing),
+                   button("Delete", "Remove the current mask (Ctrl+Z brings it back)", removeMask),
+                   button("↑", "Earlier in the list", () => reorderMask(-1)),
+                   button("↓", "Later in the list", () => reorderMask(1))];
+    buttons.append(...maskKeysRow);
     maskFields = {name: el("input", {type: "text", size: 12}), feather: el("input", {type: "number", min: 0, step: 1}),
                   invert: el("input", {type: "checkbox"}), enabled: el("input", {type: "checkbox"}),
                   round: button("Round", "Round the selected points of the current mask (or all of them) with bezier handles", () => roundPoints(true)),
@@ -1060,12 +1091,23 @@ const mappingPane = (() => {
     const inst = state && state.instances.find(i => i.id === mid);
     return inst && inst.params.find(q => q.id === pid);
   }
-  function flip(pid) {
-    const p = param(pid);
-    if (!p) return;
-    const was = pid in flipped && flipped[pid].at > Date.now() - 1000 ? flipped[pid].value : !!p.value;
-    flipped[pid] = {value: !was, at: Date.now()};       // a second press before the state comes flips it back
-    send(CFG.control.param.replace("{instance}", mid).replace("{param}", pid), was ? 0 : 1);
+  function isOn(pid) {                      // a toggle as it is, or as just pressed (the state not yet back)
+    const sent = flipped[`${mid}/${pid}`], p = param(pid);
+    return sent && sent.at > Date.now() - 1000 ? sent.value : p ? !!p.value : true;
+  }
+  function flip(pid, hand = false) {        // hand: the eye's, refused for a locked surface
+    if (!param(pid)) return null;
+    const value = !isOn(pid);
+    flipped[`${mid}/${pid}`] = {value, at: Date.now()};  // a second press before the state comes flips it back
+    const address = CFG.control.param.replace("{instance}", mid).replace("{param}", pid);
+    return hand ? api("/api/control", {address, args: [value ? 1 : 0], hand}) : send(address, value ? 1 : 0);
+  }
+  async function eye(sid) {
+    const pid = `${sid}_visible`, asked = flip(pid, true);
+    if (!asked) return;
+    drawList();
+    const r = await asked;
+    if (!r.ok) { msg.textContent = "That surface is locked"; delete flipped[`${mid}/${pid}`]; drawList(); }
   }
   function tellWhat() {                    // what tell() sends: [its key, points, keystone]
     const points = view !== "to" || (keyOn && kSel) ? [] : [...sel].map(k => {
@@ -1085,6 +1127,7 @@ const mappingPane = (() => {
   }
   function draw() {
     if (!box || !info || !local) return;
+    prune();
     tell();
     for (const v in viewBtns) viewBtns[v].classList.toggle("on", v === view);
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
@@ -1316,14 +1359,16 @@ const mappingPane = (() => {
     next.src = `/api/preview/${encodeURIComponent(src)}.png?f=${f}`;
   }
   function drawOverlay() {
+    prune();                                // a box drag may have taken in a locked surface's points
     svg.replaceChildren();
     showBars();                             // a drag past the edge brings them as it goes
     const moves = drawWhere();
     const order = visible().filter(x => x.id !== current).concat(visible().filter(x => x.id === current));
     for (const x of order) {
       const drawnBefore = svg.childElementCount;
-      const pts = x[view].map(([px, py]) => [px * fw, py * fh]), cur = x.id === current;
-      const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf" + (cur ? " current" : "")});
+      const pts = x[view].map(([px, py]) => [px * fw, py * fh]), cur = x.id === current, lock = locked(x);
+      const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "),
+                                     class: "surf" + (cur ? " current" : "") + (lock ? " locked" : "")});
       poly.dataset.sid = x.id;
       svg.append(poly);
       const grid = view === "to" ? meshOut(x) : null;
@@ -1331,7 +1376,7 @@ const mappingPane = (() => {
         const m = x.mesh, line = ps => svgEl("polyline", {points: ps.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "meshline"});
         for (let r = 1; r < m.rows; r++) svg.append(line(grid[r]));
         for (let c = 1; c < m.cols; c++) svg.append(line(grid.map(row => row[c])));
-        if (cur && (m.rows + 1) * (m.cols + 1) <= MESH_HANDLES_MOST) {
+        if (cur && !lock && (m.rows + 1) * (m.cols + 1) <= MESH_HANDLES_MOST) {
           grid.forEach((row, r) => row.forEach(([px, py], c) => {
             if (cornerOf(m, r, c)) return;          // a corner: the pin's own handle
             const k = mkey(x.id, r, c);
@@ -1347,11 +1392,12 @@ const mappingPane = (() => {
       for (const q of softZones(x))
         svg.append(svgEl("polygon", {points: q.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "soft"}));
       const label = svgEl("text", {x: pts[0][0] + 8, y: pts[0][1] + 16});
-      label.textContent = x.name;
+      label.textContent = (lock ? "🔒 " : "") + x.name;
       svg.append(label);
-      pts.forEach(([px, py], i) => {
+      if (!lock) pts.forEach(([px, py], i) => {       // a locked surface has no handles to take
         const k = key(x.id, i + 1);
-        const c = svgEl("circle", {cx: px, cy: py, r: 6, class: "handle" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")});
+        const c = svgEl("circle", {cx: px, cy: py, r: 6, class: "handle" + (cur ? " current" : "") + (sel.has(k) ? " selected" : "")
+                                                            + (held(k) ? " held" : "")});
         c.dataset.key = k;
         const weldedHere = view === "to" && welded(x.id, i + 1).length > 0;
         if (weldedHere) svg.append(svgEl("circle", {cx: px, cy: py, r: 10, class: "weld"}));
@@ -1398,13 +1444,14 @@ const mappingPane = (() => {
     const order = masks().filter(x => x.id !== curMask).concat(masks().filter(x => x.id === curMask));
     for (const m of order) {
       const cur = m.id === curMask && focus === "mask";
-      const path = svgEl("path", {d: maskPath(m), class: "maskshape" + (cur ? " current" : "") + (m.invert ? " invert" : "") + (m.enabled ? "" : " off")});
+      const path = svgEl("path", {d: maskPath(m), class: "maskshape" + (cur ? " current" : "") + (m.invert ? " invert" : "") + (m.enabled ? "" : " off")
+                                                        + (mapLocked() ? " locked" : "")});
       path.dataset.mid = m.id;
       svg.append(path);
       const label = svgEl("text", {x: m.points[0][0] * fw + 8, y: m.points[0][1] * fh - 8});
       label.textContent = m.name + (m.enabled ? "" : " (off)");
       svg.append(label);
-      m.points.forEach(([px, py], i) => {
+      if (!mapLocked()) m.points.forEach(([px, py], i) => {
         const k = key(m.id, i + 1), h = m.handles && m.handles[i];
         if (cur && h) {
           for (const [w, [hx, hy]] of [["in", h[0]], ["out", h[1]]]) {
@@ -1429,13 +1476,15 @@ const mappingPane = (() => {
     }
   }
   function drawMaskList() {
-    const sig = JSON.stringify([masks().map(x => [x.id, x.name, x.enabled, x.invert]), curMask, focus]);
+    for (const b of maskKeysRow) b.disabled = mapLocked();
+    const sig = JSON.stringify([masks().map(x => [x.id, x.name, x.enabled, x.invert]), curMask, focus, mapLocked()]);
     if (sig === maskSig) return;
     maskSig = sig;
     maskList.replaceChildren(...masks().map(x => {
-      const li = el("li", {className: x.id === curMask && focus === "mask" ? "current" : "", draggable: true,
+      const li = el("li", {className: x.id === curMask && focus === "mask" ? "current" : "", draggable: !mapLocked(),
                            title: `${x.id}: click to edit, drag to reorder`});
-      const on = el("input", {type: "checkbox", checked: x.enabled, title: "On: the mask hides (or, inverted, keeps) its part"});
+      const on = el("input", {type: "checkbox", checked: x.enabled, disabled: mapLocked(),
+                              title: "On: the mask hides (or, inverted, keeps) its part"});
       on.onclick = e => e.stopPropagation();
       on.onchange = () => edit([{op: "map_mask", id: mid, mask: x.id, enabled: on.checked}]);
       li.append(on, el("span", {textContent: x.name}), el("span", {className: "in", textContent: x.invert ? "keeps inside" : "hides inside"}));
@@ -1458,21 +1507,69 @@ const mappingPane = (() => {
   }
   function drawMaskFields() {
     const m = mask(curMask), idle = e => document.activeElement !== e;
-    for (const f of Object.values(maskFields)) f.disabled = !m;
+    for (const f of Object.values(maskFields)) f.disabled = !m || mapLocked();
     if (!m) return;
     if (idle(maskFields.name)) maskFields.name.value = m.name;
     if (idle(maskFields.feather)) maskFields.feather.value = Math.round(m.feather * info.size[0] * 10) / 10;
     maskFields.invert.checked = m.invert;
     maskFields.enabled.checked = m.enabled;
   }
+  // The row's icons: an eye, the four handles of a corner pin and a padlock; off ones struck through
+  function icon(kind, off) {
+    const svg = svgEl("svg", {viewBox: "0 0 16 16", "aria-hidden": "true"});
+    const add = (tag, attrs) => svg.append(svgEl(tag, attrs));
+    if (kind === "eye") {
+      add("path", {d: "M1.5 8q6.5-7 13 0q-6.5 7-13 0z"});
+      add("circle", {cx: 8, cy: 8, r: 1.8});
+    } else if (kind === "handles") {
+      add("rect", {x: 4, y: 4, width: 8, height: 8, ...(off ? {"stroke-dasharray": "2 2"} : {})});
+      if (!off) for (const [cx, cy] of [[4, 4], [12, 4], [12, 12], [4, 12]]) add("circle", {cx, cy, r: 1.8, class: "pt"});
+    } else {                                // the padlock: its shackle shut when locked
+      add("rect", {x: 3.5, y: 7.5, width: 9, height: 6.5, class: off ? "" : "shut"});
+      add("path", {d: off ? "M5.5 7.5v-2.5a2.5 2.5 0 0 1 5 0" : "M5.5 7.5v-2.5a2.5 2.5 0 0 1 5 0v2.5"});
+    }
+    if (off && kind !== "lock") add("path", {d: "M2 14L14 2"});
+    return svg;
+  }
+  function rowButton(kind, off, pressed, title, fn) {
+    const b = el("button", {type: "button", className: `row-${kind}${off ? " off" : ""}`, title});
+    b.setAttribute("aria-pressed", pressed);
+    b.append(icon(kind, off));
+    b.onmousedown = e => e.preventDefault();         // the focus stays where it was, so no later key presses it again
+    b.onclick = e => { e.stopPropagation(); fn(); };
+    return b;
+  }
+  function toggleHandles(x) {
+    const k = `${mid}/${x.id}`;
+    if (hiddenHandles.has(k)) hiddenHandles.delete(k);
+    else hiddenHandles.add(k);
+    draw();
+  }
   function drawList() {
-    const sig = JSON.stringify([surfaces().map(x => [x.id, x.name, x.input]), current]);
+    for (const k of hiddenHandles)           // a removed surface's id goes to the next one added
+      if (k.startsWith(`${mid}/`) && !surface(k.slice(mid.length + 1))) hiddenHandles.delete(k);
+    const cur = surface(current), all = mapLocked();
+    lockNote.hidden = !all;
+    listKeys.add.disabled = listKeys.copy.disabled = listKeys.up.disabled = listKeys.down.disabled = all;
+    listKeys.remove.disabled = all || !!(cur && cur.locked);
+    const rows = surfaces().map(x => [x.id, x.name, x.input, isOn(`${x.id}_visible`), !!x.locked, paneHidden(x)]);
+    const sig = JSON.stringify([mid, rows, current, all]);
     if (sig === listSig) return;
     listSig = sig;
     list.replaceChildren(...surfaces().map(x => {
-      const li = el("li", {className: x.id === current ? "current" : "", draggable: true,
+      const on = isOn(`${x.id}_visible`), shown = !paneHidden(x), shut = !!x.locked;
+      const li = el("li", {className: (x.id === current ? "current" : "") + (on ? "" : " off"), draggable: !all,
                            title: `${x.id}: click to edit, drag to reorder (later surfaces draw over earlier ones)`});
-      li.append(el("span", {textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
+      const see = rowButton("eye", !on, on, locked(x) ? `${x.name} is locked` : on ? `Turn ${x.name} off on the wall`
+                            : `Turn ${x.name} on on the wall`, () => eye(x.id));
+      see.disabled = locked(x);
+      li.append(see,
+                rowButton("handles", !shown, shown, shown ? `Hide ${x.name}'s outline and handles here (the wall stays as it is)`
+                          : `Show ${x.name}'s outline and handles here`, () => toggleHandles(x)),
+                rowButton("lock", !shut, shut, shut ? `Unlock ${x.name}` : `Lock ${x.name}: no drag, nudge, typed value, delete `
+                          + "or eye in this pane (saved in the patch)",
+                          () => edit([{op: "map_surface", id: mid, surface: x.id, locked: !shut}])),
+                el("span", {className: "name", textContent: x.name}), el("span", {className: "in", textContent: `picture ${x.input}`}));
       li.onclick = () => { current = x.id; focus = "surface"; sel = new Set([1, 2, 3, 4].map(n => key(x.id, n))); draw(); };
       li.ondragstart = e => { dragged = x.id; e.dataTransfer.setData("text/x-surface", x.id); e.dataTransfer.effectAllowed = "move"; };
       li.ondragover = e => { if (dragged && dragged !== x.id) { e.preventDefault(); li.classList.add("over"); } };
@@ -1492,7 +1589,8 @@ const mappingPane = (() => {
   }
   function drawFields() {
     const cur = surface(current), idle = e => document.activeElement !== e;
-    for (const f of Object.values(fields)) f.disabled = !cur;
+    const shut = !cur || locked(cur);
+    for (const f of Object.values(fields).flat()) f.disabled = shut;
     fields.rotate.disabled = fields.scale.disabled = false;
     if (!cur) return;
     if (fields.bend.for !== cur.id) { fields.bend.for = cur.id; fields.bend.forEach(f => { f.value = 0; }); }   // a tool, not its state
@@ -1505,7 +1603,7 @@ const mappingPane = (() => {
     fields.smooth.checked = !!(m && m.smooth);
     if (m && idle(fields.rows)) fields.rows.value = m.rows;
     if (m && idle(fields.cols)) fields.cols.value = m.cols;
-    fields.flatten.disabled = !m;
+    fields.flatten.disabled = !m || shut;
     fields.soft.forEach((f, i) => { if (idle(f)) f.value = Math.round((cur.soft || [0, 0, 0, 0])[i] * 1000) / 10; });
   }
 
@@ -1555,8 +1653,9 @@ const mappingPane = (() => {
 
   // ---- edits
   function transform(how) {
-    const points = chosen();
+    const points = chosen(), cur = surface(current);
     if (points.length && mid) edit([{op: "map_transform", id: mid, which: view, points, ...how}]);
+    else if (cur && paneHidden(cur)) msg.textContent = `${cur.name}'s handles are hidden here`;
   }
   function meshEdit(how) {
     if (current && mid) edit([{op: "map_mesh", id: mid, surface: current, ...how}]);
@@ -1779,7 +1878,7 @@ const mappingPane = (() => {
     for (const [n] of points) for (const [o, k] of welded(sid, n)) own.add(key(o, k));
     let best = null;
     for (const [n, x, y] of points)
-      for (const o of surfaces()) if (o.id !== sid) o.to.forEach(([tx, ty], i) => {
+      for (const o of surfaces()) if (o.id !== sid && !paneHidden(o)) o.to.forEach(([tx, ty], i) => {
         if (own.has(key(o.id, i + 1))) return;
         const d = ((tx - x) / rx) ** 2 + ((ty - y) / ry) ** 2;
         if (d <= 1 && (!best || d < best.d)) best = {d, n, tx, ty, dx: tx - x, dy: ty - y};
@@ -1820,7 +1919,8 @@ const mappingPane = (() => {
 
   // ---- keys, while the view has the focus
   function stepPoint(d) {
-    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n))).concat(view === "to" ? masks().flatMap(maskKeys) : []);
+    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n))).concat(view === "to" ? masks().flatMap(maskKeys) : [])
+      .filter(k => !held(k));
     if (!all.length) return;
     const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
     const next = all[(at + d + all.length) % all.length];
@@ -1893,7 +1993,7 @@ const mappingPane = (() => {
   keyBindings.on("map_zoom_out", viewAction(() => zoomBy(1 / 1.25)));
   addEventListener("resize", () => draw());
   // what a check can read: the Mapping shown, its view, the selection and the surfaces drawn
-  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn,
+  window.mappingReport = () => ({mapping: mid, view, current, selected: [...sel], snap: snapOn, hidden: hiddenIn(mid),
                                  point: pointFields ? {what: pointFields.what.textContent, x: pointFields.x.value, y: pointFields.y.value} : null,
                                  surfaces: svg ? svg.querySelectorAll("polygon.surf").length : 0,
                                  mesh_handles: svg ? svg.querySelectorAll("circle.mhandle").length : 0,

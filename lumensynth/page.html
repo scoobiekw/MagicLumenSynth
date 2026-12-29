@@ -577,7 +577,23 @@
   #mapping .map-list li { display: flex; gap: 6px; padding: 2px 6px; cursor: pointer; }
   #mapping .map-list li.current { background: #22262d; color: var(--accent); }
   #mapping .map-list li.over { outline: 1px dashed var(--accent); }
-  #mapping .map-list .in { margin-left: auto; color: var(--dim); font-size: 11px; }
+  #mapping .map-list .in { margin-left: auto; color: var(--dim); font-size: 11px; white-space: nowrap; }
+  /* the surface list keeps its height, so what is below it scrolls (#953); each row: eye, handles switch, padlock */
+  #mapping .map-surfaces { flex: none; max-height: max(40%, 8.5em); }
+  #mapping .map-surfaces li { align-items: center; gap: 2px; padding: 1px 4px; }
+  #mapping .map-surfaces .name { margin-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping .map-surfaces li.off .name { color: #666; }
+  #mapping .map-surfaces button { flex: none; background: none; border: 1px solid transparent; padding: 1px 2px; line-height: 0; color: var(--text); }
+  #mapping .map-surfaces button:hover:not(:disabled) { border-color: var(--accent); }
+  #mapping .map-surfaces button.off, #mapping .map-surfaces li.off .row-handles { color: #666; }
+  #mapping .map-surfaces button.row-lock:not(.off) { color: #e6d36a; }
+  #mapping .map-surfaces button:disabled { cursor: default; opacity: .45; }
+  #mapping .map-surfaces svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+  #mapping .map-surfaces svg .pt, #mapping .map-surfaces svg .shut { fill: currentColor; }
+  #mapping .map-surfaces svg .pt { stroke: none; }
+  #mapping .map-locknote[hidden] { display: none; }
+  #mapping .surf.locked, #mapping .maskshape.locked { pointer-events: none; stroke-dasharray: 6 3; }
+  #mapping .handle.held { opacity: .35; pointer-events: none; }
   #mapping .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   #mapping label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
   #mapping .map-fields { display: flex; flex-direction: column; gap: 4px; }

@@ -114,7 +114,8 @@ HTTP API (JSON in and out):
                               first Output): that Output at full resolution, read back for
                               FULL_PREVIEW_HOLD seconds after its page last asked; X-Frame: the
                               frame it shows (404 until there is one, and for what isn't an Output)
-  POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
+  POST /api/control           {"address", "args", "hand"? (the Mapping pane's eye: refused for a
+                              locked surface)}: Host.apply_control_message, as OSC does (so
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
@@ -2102,8 +2103,8 @@ class App:
         return answer
 
     @needs_host
-    def control(self, host, address, args):
-        ok = host.apply_control_message(str(address), list(args))
+    def control(self, host, address, args, hand=False):
+        ok = host.apply_control_message(str(address), list(args), hand=hand)
         return {"ok": ok, "frame": self.frame}  # read after: the change is in every frame after this one
 
     def set_canvas(self, width, height):
@@ -3107,7 +3108,8 @@ def _handler(app):
         def _post(self, path, body):
             if path == "/api/control":
                 args = body.get("args", [])
-                return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))
+                return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args],
+                                              body.get("hand") is True))
             if path == "/api/canvas":
                 return self._json(app.set_canvas(body.get("width"), body.get("height")))
             if path == "/api/last_preview":
