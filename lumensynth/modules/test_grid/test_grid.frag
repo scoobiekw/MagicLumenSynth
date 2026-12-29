@@ -94,9 +94,10 @@ bool label(vec2 px, vec2 i, float cell)
     bool a1 = labels == 0;
     int columns = int(ceil(resolution.x / cell - 0.001)), rows = int(squares);
     int longest = a1 ? letters(columns - 1) + digits(rows) : digits(columns) + 1 + digits(rows);
-    // one size for every square: a font px is whole canvas px, a twentieth of the square, less where
-    // the longest name needs it, and there are no names where even one px doesn't fit
-    float s = min(max(floor(cell / 20.0), 1.0), floor((cell - 4.0) / float(6 * longest - 1)));
+    // one size for every square: a font px is whole canvas px, about an eightieth of the square, less
+    // where the longest name needs it, and there are no names where even one px doesn't fit
+    float pad = floor(0.1 * cell + 0.5);                        // in from the left and the bottom
+    float s = min(max(floor(cell / 80.0 + 0.5), 1.0), floor((cell - 2.0 * pad) / float(6 * longest - 1)));
     if (s < 1.0) return false;
 
     int column = int(i.x), row = int(i.y);
@@ -104,7 +105,9 @@ bool label(vec2 px, vec2 i, float cell)
     int dot = a1 ? 0 : 1;
     int count = head + dot + digits(row + 1);
     vec2 size = s * vec2(6 * count - 1, 7);
-    vec2 at = px - floor(i * cell + 0.5) - floor((cell - size) / 2.0);
+    vec2 start = floor(i * cell + 0.5) + vec2(pad, floor(cell - pad - size.y));
+    if (start.x + size.x > resolution.x) return false;          // half a name would read as another
+    vec2 at = px - start;
     if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, size))) return false;
     ivec2 u = ivec2(at) / int(s);                               // font px
     int k = u.x / 6, col = u.x % 6;
@@ -117,7 +120,7 @@ bool label(vec2 px, vec2 i, float cell)
 }
 
 // Squares counted from the top left corner, as an LED wall's panels are, with a line on every
-// square's edge and round the canvas, and each square's name in its middle. No pixel is in between:
+// square's edge and round the canvas, and each square's name in its bottom left. No pixel is in between:
 // a wall shows each one as it is.
 vec3 checkerboard()
 {

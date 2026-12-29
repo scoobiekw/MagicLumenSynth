@@ -15,7 +15,8 @@ so a waveform monitor draws a stepped X. The checkerboard is for LED walls: `squ
 the height in `checker_1` and `checker_2`, counted from the top left corner as panels are, with a
 line on every square's edge in whole pixels. Every square names itself in a 5 x 7 pixel font, as
 `labels` says: "A1", a letter for its column and a number for its row, A1 at the top left, B1 beside
-it and A2 below it; "1.1", its column and row as numbers; or "off"."""
+it and A2 below it; "1.1", its column and row as numbers; or "off". A name sits in the square's bottom left,
+a tenth of the square in from both edges, a font pixel an eightieth of the square and at least 1."""
 import json
 import math
 import os
@@ -325,8 +326,8 @@ def written(text):
 
 
 def label_in(got, column, row, cell):
-    """The label on a square of a checkerboard drawn without lines, as font pixels, and its
-    middle from the square's top left, px."""
+    """The label on a square of a checkerboard drawn without lines, as font pixels, and where it is:
+    its left and bottom edges from the square's top left, and its height, px."""
     top, left = int(row * cell + 0.5), int(column * cell + 0.5)
     square = (got[top:top + int(cell), left:left + int(cell)] == LINE).all(axis=-1)
     ys, xs = np.nonzero(square)
@@ -336,15 +337,22 @@ def label_in(got, column, row, cell):
     assert box.shape[0] == 7 * px and box.shape[1] % px == 0
     small = box[::px, ::px]
     np.testing.assert_array_equal(np.kron(small, np.ones((px, px), bool)), box)     # crisp
-    return small, ((xs.min() + xs.max() + 1) / 2, (ys.min() + ys.max() + 1) / 2)
+    return small, (xs.min(), ys.max() + 1, box.shape[0])
 
 
 @pytest.mark.parametrize("column, row, name", [(0, 0, "A1"), (1, 0, "B1"), (0, 1, "A2"), (1, 1, "B2")])
 def test_each_square_names_its_column_by_a_letter_and_its_row_by_a_number(ctx, column, row, name):
     got = drawn(ctx, pattern="checkerboard", squares=4, lines=0)
-    label, middle = label_in(got, column, row, 270)
-    np.testing.assert_array_equal(label, written(name))
-    np.testing.assert_allclose(middle, (135, 135), atol=15)          # a "1" has empty sides
+    np.testing.assert_array_equal(label_in(got, column, row, 270)[0], written(name))
+
+
+@pytest.mark.parametrize("squares, cell, height, pad", [(4, 270, 21, 27), (8, 135, 14, 14), (16, 67.5, 7, 7)])
+def test_names_are_small_in_the_squares_bottom_left(ctx, squares, cell, height, pad):
+    got = drawn(ctx, pattern="checkerboard", squares=squares, lines=0)
+    for column, row in ((0, 0), (1, 1)):
+        left, bottom, tall = label_in(got, column, row, cell)[1]
+        assert (left, tall) == (pad, height)
+        assert bottom == int(cell - pad)
 
 
 @pytest.mark.parametrize("column, row, name", [(0, 0, "1.1"), (1, 0, "2.1"), (0, 1, "1.2"), (9, 1, "10.2")])
@@ -360,6 +368,13 @@ def test_every_square_has_a_label_and_columns_past_z_have_two_letters(ctx):
             label_in(got, column, row, 33.75)
     np.testing.assert_array_equal(label_in(got, 26, 0, 33.75)[0], written("AA1"))
     np.testing.assert_array_equal(label_in(got, 27, 1, 33.75)[0], written("AB2"))
+
+
+def test_a_square_the_right_edge_cuts_through_its_name_has_none(ctx):
+    """Half a name would read as another one. 1920 px holds 14 squares of 135 px and 30 px of a 15th."""
+    got = drawn(ctx, pattern="checkerboard", squares=8, lines=0, labels="1.1")
+    assert not (got[:, 14 * 135:] == LINE).all(axis=-1).any()
+    label_in(got, 13, 0, 135)                                   # the last whole one still has its
 
 
 def test_labels_off_or_squares_too_small_for_them_leave_the_two_colors(ctx):
