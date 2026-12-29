@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" font-family="system-ui, sans-serif" font-size="13">
+  <title>A corner dragged outside the stage: today, and as proposed</title>
+  <rect width="960" height="300" fill="#15171b"/>
+  <defs>
+    <clipPath id="a"><rect x="20" y="40" width="290" height="200"/></clipPath>
+    <clipPath id="b"><rect x="335" y="40" width="280" height="190"/></clipPath>
+  </defs>
+
+  <!-- 1: today -->
+  <text x="20" y="28" fill="#e8eaed" font-weight="600">1. Today</text>
+  <rect x="20" y="40" width="290" height="200" fill="#0e1013" stroke="#343a43"/>
+  <g clip-path="url(#a)">
+    <rect x="55" y="60" width="220" height="160" fill="#000" stroke="#555"/>
+    <polygon points="75,80 345,25 255,200 75,200" fill="#7fb4ff22" stroke="#7fb4ff" stroke-width="2"/>
+    <g fill="#0b0c0e" stroke="#7fb4ff" stroke-width="2"><circle cx="75" cy="80" r="6"/><circle cx="255" cy="200" r="6"/><circle cx="75" cy="200" r="6"/></g>
+  </g>
+  <text x="20" y="262" fill="#9aa0a8">The dropped corner is cut off:</text>
+  <text x="20" y="280" fill="#9aa0a8">nothing to grab, nothing to scroll.</text>
+
+  <!-- 2: let go, proposed -->
+  <text x="335" y="28" fill="#e8eaed" font-weight="600">2. Proposed: let go</text>
+  <rect x="335" y="40" width="290" height="200" fill="#0e1013" stroke="#343a43"/>
+  <g clip-path="url(#b)">
+    <rect x="370" y="60" width="220" height="160" fill="#000" stroke="#555"/>
+    <polygon points="390,80 660,25 570,200 390,200" fill="#7fb4ff22" stroke="#7fb4ff" stroke-width="2"/>
+    <g fill="#0b0c0e" stroke="#7fb4ff" stroke-width="2"><circle cx="390" cy="80" r="6"/><circle cx="570" cy="200" r="6"/><circle cx="390" cy="200" r="6"/></g>
+  </g>
+  <rect x="335" y="230" width="280" height="10" fill="#22262d"/>
+  <rect x="337" y="232" width="220" height="6" rx="3" fill="#e6d36a"/>
+  <rect x="615" y="40" width="10" height="190" fill="#22262d"/>
+  <rect x="617" y="80" width="6" height="148" rx="3" fill="#e6d36a"/>
+  <text x="335" y="262" fill="#9aa0a8">The view stays put, as in the node graph.</text>
+  <text x="335" y="280" fill="#9aa0a8">Scrollbars show there is more that way.</text>
+
+  <!-- 3: after Fit -->
+  <text x="650" y="28" fill="#e8eaed" font-weight="600">3. F, or Fit</text>
+  <rect x="650" y="40" width="290" height="200" fill="#0e1013" stroke="#343a43"/>
+  <rect x="670" y="92" width="170" height="124" fill="#000" stroke="#555"/>
+  <polygon points="685,108 919,55 825,200 685,200" fill="#7fb4ff22" stroke="#7fb4ff" stroke-width="2"/>
+  <g fill="#0b0c0e" stroke="#7fb4ff" stroke-width="2"><circle cx="685" cy="108" r="6"/><circle cx="825" cy="200" r="6"/><circle cx="685" cy="200" r="6"/></g>
+  <circle cx="919" cy="55" r="6" fill="#e6d36a" stroke="#e6d36a"/>
+  <text x="650" y="262" fill="#9aa0a8">Every handle in view: drag it back.</text>
+  <text x="650" y="280" fill="#9aa0a8">Or pan with a middle or Alt+drag.</text>
+</svg>
