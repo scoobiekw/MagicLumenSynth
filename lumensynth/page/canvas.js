@@ -357,7 +357,7 @@ const canvasPane = (() => {
                            title: "The input picture shown: the surfaces taking another aren't drawn (this page only: not saved)"});
     picker.onchange = () => { chosen = picker.value; draw(); };
     fitBtn = el("button", {className: "small", textContent: "Fit"});
-    fitBtn.onclick = fitView;
+    fitBtn.onclick = () => { stage.focus({preventScroll: true}); fitView(); };     // its keys go on with the view
     const head = el("div", {className: "canvas-head"});
     head.append(picker, fitBtn);
     box.append(head);
@@ -571,7 +571,7 @@ const canvasPane = (() => {
   function update(s) {
     if (!box) build();
     state = s;
-    if (s.patches_opened !== patchSeen) { patchSeen = s.patches_opened; views = {}; placed = null; }   // another patch: fitted
+    if (s.patches_opened !== patchSeen) { patchSeen = s.patches_opened; views = {}; }     // another patch: fitted
     if (live && !press && !canvasEdit.dragging() && (Date.now() > live.until || shows(s, live))) live = null;
     afterLayout("canvas", () => { if (box.offsetParent !== null) draw(); });   // on screen (a layout read, after render's writes): draw
   }

@@ -4,11 +4,14 @@ dragged again. The view's sums are the Mapping stage's (tested in test_lumensynt
 what is the Canvas view's own runs under Node, where it is installed, and the rest drives the real
 page in a headless Edge or Chrome with real pointer and key events."""
 import json
+import os
+import sys
 import time
 
 import pytest
 
 pytest.importorskip("moderngl")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 
 import page_probe  # noqa: E402
 from key_dispatch import node  # noqa: E402
@@ -332,3 +335,37 @@ def test_the_view_holds_still_while_a_region_is_dragged_and_the_stage_changes_si
         time.sleep(0.3)
         assert s.frame()[2:] == pytest.approx(frame[2:], abs=0.5)
         s.mouse("mouseReleased", (x + 20, y + 20))
+
+
+@in_a_browser
+def test_clicking_fit_leaves_the_views_keys_with_the_view(app):
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        frame = s.frame()
+        x, y, w, h = s.rect("#canvas .canvas-head button")
+        s.drag((x + w / 2, y + h / 2), (x + w / 2, y + h / 2))       # a click on Fit
+        s.key("=", "Equal", 187, CTRL)
+        time.sleep(0.3)
+        assert s.frame()[2] == pytest.approx(frame[2] * 1.25, rel=0.01)
+        assert browser.evaluate("devicePixelRatio") == 1
+
+
+@in_a_browser
+def test_another_patch_opened_is_fitted_even_in_the_middle_of_a_pan(app):
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        frame = s.frame()
+        wheel_up(s, browser, s.at(0.5, 0.5), 2)
+        assert s.frame()[2] > frame[2] * 2
+        app.on_frame_thread(lambda: app.host.load_patch(PATCH))
+        app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": "canvas"}))
+        s.until(f"Math.abs(document.querySelector('#canvas .canvas-frame').getBoundingClientRect().width - {frame[2]}) < 1")
+        at = s.at(0.5, 0.5)
+        s.drag(at, (at[0] + 40, at[1]), button="middle", release=False)
+        # another patch's state, and the pointer moving before the next redraw
+        browser.evaluate("window.thrown = []; addEventListener('error', e => window.thrown.push(e.message));"
+                         "canvasPane.update({...STATE, patches_opened: STATE.patches_opened + 1});"
+                         "document.querySelector('#canvas .canvas-stage').dispatchEvent("
+                         f"new PointerEvent('pointermove', {{clientX: {at[0] + 80}, clientY: {at[1]}, bubbles: true}}))")
+        assert browser.evaluate("window.thrown") == []
+        s.mouse("mouseReleased", (at[0] + 80, at[1]), "middle")
