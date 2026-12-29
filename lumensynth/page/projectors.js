@@ -122,7 +122,7 @@ const projectorList = (() => {
   }
   function element() {
     root = el("ul", {className: "proj-list"});
-    root.setAttribute("aria-label", "Projectors");
+    root.setAttribute("aria-label", "Output list");
     return root;
   }
   return {element, card, update};

@@ -219,7 +219,7 @@ MAPPINGS = "mappings"           # the settings folder's folder of mapping files
 EXT = ".lsmap"
 FILE_FORMAT = 1
 NO_SOFT = [0, 0, 0, 0]          # a surface's soft edges, left, right, top, bottom: none
-SOFT_MOST = 0.5                 # a soft edge's widest, as a share of its input region
+SOFT_MOST = 0.5                 # a soft edge's widest, as a share of its viewport
 BLEND_MAP = "blend_map"         # a Mapping's blend map (#365): {"size": [w, h], "png": base64 16-bit grey PNG}
 BLEND_MAP_MOST = 1024           # ... its widest side, px: it spans the whole output, sampled smoothly
 OVERLAP = 0.15                  # the blend helper's overlap, as a share of each Mapping's part
@@ -256,7 +256,7 @@ def is_mapping(inst):
 def colour(value):
     """A Mapping colour, checked: "#rrggbb", lowercase. Raises MappingError."""
     if not isinstance(value, str) or not _COLOUR.match(value.strip().lower()):
-        raise MappingError(f"a Mapping's color is #rrggbb, not {value!r}")
+        raise MappingError(f"a Viewport Out's color is #rrggbb, not {value!r}")
     return value.strip().lower()
 
 
@@ -347,7 +347,7 @@ def _surface(raw):
     if not (isinstance(soft, (list, tuple)) and len(soft) == 4 and all(
             not isinstance(v, bool) and isinstance(v, (int, float)) and 0 <= v <= SOFT_MOST for v in soft)):
         raise MappingError(f"surface {sid}'s soft edges are [left, right, top, bottom], each 0-{SOFT_MOST} "
-                           f"of its input region, not {soft!r}")
+                           f"of its viewport, not {soft!r}")
     out["soft"] = list(soft)
     locked = raw.get(LOCKED, False)
     if not isinstance(locked, bool):
@@ -997,7 +997,7 @@ def _refuse_locked(before, after, whole):
     surface, or, with `whole` (the Mapping's lock), any surface or mask, or their order."""
     if whole and ([_bare(s) for s in before["surfaces"]] != [_bare(s) for s in after["surfaces"]]
                   or before["masks"] != after["masks"] or before.get("welds", []) != after.get("welds", [])):
-        raise MappingError("this Mapping is locked: unlock it above its surfaces")
+        raise MappingError("this Viewport Out is locked: unlock it above its surfaces")
     now = {s["id"]: s for s in after["surfaces"]}
     for s in before["surfaces"]:
         if s.get(LOCKED) and (s["id"] not in now or _bare(now[s["id"]]) != _bare(s)):
@@ -1008,7 +1008,7 @@ def eye_refusal(fields, sid):
     """Why the pane's eye may not change surface `sid` of the Mapping instance with the fields
     `fields` (its padlock, or the Mapping's lock), or "" where it may."""
     if fields.get(LOCKED) is True:
-        return "this Mapping is locked"
+        return "this Viewport Out is locked"
     s = next((s for s in of(fields)["surfaces"] if s["id"] == sid), None)
     return f"{s['name']} is locked" if s and s.get(LOCKED) else ""
 
@@ -1492,7 +1492,7 @@ def blend_shares(sizes, overlap=None, overlap_px=None, columns=2, rows=2):
     if overlap_px is None:
         return _shares(OVERLAP if overlap is None else overlap)
     if len({tuple(s) for s in sizes}) > 1:
-        raise MappingError("the Mappings are different sizes, so an overlap in px means different shares "
+        raise MappingError("the Viewport Outs are different sizes, so an overlap in px means different shares "
                            "of each: give the overlap as a share")
     if (not isinstance(overlap_px, (list, tuple)) or len(overlap_px) != 2
             or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in overlap_px)):
@@ -1501,7 +1501,7 @@ def blend_shares(sizes, overlap=None, overlap_px=None, columns=2, rows=2):
     shares = (overlap_px[0] / w if columns != 1 else 0.0), (overlap_px[1] / h if rows != 1 else 0.0)
     if max(shares) > SOFT_MOST:
         raise MappingError(f"an overlap of {overlap_px[0]:g} x {overlap_px[1]:g} px is more than half of a "
-                           f"{w} x {h} Mapping")
+                           f"{w} x {h} Viewport Out")
     return shares
 
 
@@ -1513,7 +1513,7 @@ def blend(mappings, columns, rows, overlap=OVERLAP):
     _grid(columns, rows)
     across, down = _shares(overlap)
     if len(mappings) != columns * rows:
-        raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {len(mappings)}")
+        raise MappingError(f"{columns} × {rows} is {columns * rows} Viewport Outs, not {len(mappings)}")
     out = []
     for i, m in enumerate(mappings):
         (x0, x1, left, right), (y0, y1, top, bottom) = _spans(columns, across)[i % columns], _spans(rows, down)[i // columns]
@@ -1542,7 +1542,7 @@ def blend_plan(columns, rows, canvas, sizes, overlap=None, overlap_px=None):
     canvas the projectors can't cover square. Raises MappingError."""
     _grid(columns, rows)
     if len(sizes) != columns * rows:
-        raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {len(sizes)}")
+        raise MappingError(f"{columns} × {rows} is {columns * rows} Viewport Outs, not {len(sizes)}")
     across, down = blend_shares(sizes, overlap, overlap_px, columns, rows)
     across, down = across if columns > 1 else 0.0, down if rows > 1 else 0.0     # one part: no overlap
     cw, ch = canvas
@@ -1554,13 +1554,13 @@ def blend_plan(columns, rows, canvas, sizes, overlap=None, overlap_px=None):
     out = {"overlap": [across, down], "overlap_px": [across * sizes[0][0], down * sizes[0][1]], "parts": parts,
            "canvas_fit": None, "overlap_fit": None, "why": None}
     if len({tuple(s) for s in sizes}) > 1:
-        out["why"] = ("the Mappings are different sizes: in a grid the helper can't make every one square, "
+        out["why"] = ("the Viewport Outs are different sizes: in a grid the helper can't make every one square, "
                       "so blend a row or a column at a time")
         return out
     (w, h), (ox, oy) = sizes[0], out["overlap_px"]
     out["canvas_fit"] = [round(columns * w - (columns - 1) * ox), round(rows * h - (rows - 1) * oy)]
     if columns == 1 and rows == 1:
-        out["why"] = "one Mapping has no overlap to fit: set the canvas to its shape"
+        out["why"] = "one Viewport Out has no overlap to fit: set the canvas to its shape"
         return out
     # solve along the side with several parts, holding the other side's scale (canvas px per
     # output px) as it is: n parts of w = 1 / (n − (n − 1)·share) each must span size·scale px
@@ -1592,7 +1592,7 @@ def unmatched(columns, rows, sizes, footprints=None, overlap=None, overlap_px=No
     _grid(columns, rows)
     if columns > 1 and rows > 1:
         if footprints is not None or (overlap_px is not None and len({tuple(s) for s in sizes}) > 1):
-            raise MappingError("Mappings of different sizes, or with footprints, are blended a row or a "
+            raise MappingError("Viewport Outs of different sizes, or with footprints, are blended a row or a "
                                "column at a time")
         return False
     return footprints is not None or len({tuple(s) for s in sizes}) > 1
@@ -1603,7 +1603,7 @@ def _footprints(raw, n):
             isinstance(f, (list, tuple)) and len(f) == 2 and all(
                 not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in f)
             for f in raw)):
-        raise MappingError(f"footprints are one [width, height] per Mapping, each over 0, not {raw!r}")
+        raise MappingError(f"footprints are one [width, height] per Viewport Out, each over 0, not {raw!r}")
     return [(float(w), float(h)) for w, h in raw]
 
 
@@ -1624,7 +1624,7 @@ def layout_unmatched(columns, rows, sizes, footprints=None, overlap=None, overla
     units, "length": [w, h] units the row spans, "scale": the most px per unit}. Raises MappingError."""
     n = len(sizes)
     if columns * rows != n:
-        raise MappingError(f"{columns} × {rows} is {columns * rows} Mappings, not {n}")
+        raise MappingError(f"{columns} × {rows} is {columns * rows} Viewport Outs, not {n}")
     if align not in ALIGNS:
         raise MappingError(f"the blend helper's align is one of {ALIGNS}, not {align!r}")
     down = rows > 1                             # a column: swap across and down, and back at the end
@@ -1693,7 +1693,7 @@ def plan_unmatched(columns, rows, canvas, sizes, **kw):
            "why": None, "unmatched": True}
     n = len(sizes)
     if n == 1:
-        out["why"] = "one Mapping has no overlap to fit: set the canvas to its shape"
+        out["why"] = "one Viewport Out has no overlap to fit: set the canvas to its shape"
         return out
     wide, tall = lay["length"]
     if down:                                    # solve along the column: tall + o = sum of heights

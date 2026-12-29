@@ -150,7 +150,7 @@ function canvasSvg(scene, w, h) {
     placed.push({x: cx, y: cy, w: wide(label)});
     const ids = `data-mapping="${esc(r.mapping)}" data-surface="${esc(r.surface)}"`;
     const cls = (r.locked ? " locked" : "") + (r.selected ? " selected" : "");
-    const tip = r.locked ? `${r.label} (locked: unlock it in the Mappings list to pick it here)` : r.label;
+    const tip = r.locked ? `${r.label} (locked: unlock it in the list to pick it here)` : r.label;
     // the selected Mapping's corners, to drag (#466): not a locked one's
     const handles = !r.selected || r.locked ? "" : pts.map(([x, y], i) =>
       `<circle class="handle" ${ids} data-corner="${i + 1}" cx="${num(x)}" cy="${num(y)}" r="5" stroke="${r.colour}"></circle>`).join("");
@@ -524,7 +524,7 @@ const canvasPane = (() => {
     frame.append(img, none, shade, svg);
     bars.x = makeBar("x"); bars.y = makeBar("y");
     stage.append(frame, bars.x, bars.y);
-    list = el("ul", {className: "canvas-list", title: "The patch's Mappings: click one to pick it, double-click to edit it in the Mapping pane"});
+    list = el("ul", {className: "canvas-list", title: "The patch's Viewport Outs: click one to pick it, double-click to edit it in the Outputs pane"});
     body.append(stage, list);
     box.append(says, body);
     const where = e => {                    // the pointer on the picture, 0..1 (past them outside it)
@@ -758,11 +758,11 @@ const canvasPane = (() => {
       const param = pid => () => ask(mappingList.flip(state, r.id, pid));
       const controls = el("span", {className: "controls"});
       controls.append(
-        toggle("S", r.solo, "Solo: show only this Mapping on the canvas (this page only: not saved)", view(mappingList.solo)),
-        toggle("H", r.hidden, "Hide: leave this Mapping off the canvas and out of its shading; its output is untouched (this page only: not saved)",
+        toggle("S", r.solo, "Solo: show only this output on the canvas (this page only: not saved)", view(mappingList.solo)),
+        toggle("H", r.hidden, "Hide: leave this output off the canvas and out of its shading; its output is untouched (this page only: not saved)",
                view(mappingList.hide)),
         toggle(r.locked ? "🔒" : "🔓", r.locked, r.locked ? "Locked: its regions can't be picked on the canvas. Click to unlock it (saved in the patch)"
-               : "Lock it, so its regions can't be picked on the canvas; the Mapping pane and OSC still edit it (saved in the patch)",
+               : "Lock it, so its regions can't be picked on the canvas; the Outputs pane and OSC still edit it (saved in the patch)",
                () => ask(mappingList.lock(r.id, !r.locked))),
         el("span", {className: "gap"}),
         toggle("E", r.edit, "Edit: draw the outlines and handles on its output (its edit parameter)", param("edit")),
@@ -811,10 +811,10 @@ const canvasPane = (() => {
     const mappings = state.instances.filter(i => i.mapping).length;
     const n = scene.regions.length, locked = scene.regions.filter(r => r.locked).length;
     says.textContent = !mappings ? "" : `${inst ? inst.name : "No picture"} · ${state.canvas.join(" × ")} · `
-      + `${n} input region${n === 1 ? "" : "s"}${locked ? ` (${locked === n ? "all" : locked} locked)` : ""}`
-      + (locked < n ? ": click one to pick its Mapping, drag it or its corners to move them, double-click to edit it" : "");
-    none.textContent = !mappings ? "No Mapping in this patch" : !src ? "Nothing is wired into the Mappings' pictures"
-      : scene.hidden.length === mappings ? "Every Mapping is hidden: H in the list shows one again" : "";
+      + `${n} viewport${n === 1 ? "" : "s"}${locked ? ` (${locked === n ? "all" : locked} locked)` : ""}`
+      + (locked < n ? ": click one to pick its Viewport Out, drag it or its corners to move them, double-click to edit it" : "");
+    none.textContent = !mappings ? "No Viewport Out in this patch" : !src ? "Nothing is wired into any Viewport Out"
+      : scene.hidden.length === mappings ? "Every Viewport Out is hidden: H in the list shows one again" : "";
     overlap(mappings > 0);
     img.hidden = src !== shown.src;         // none, or another just picked: not the last one's frame under its regions
     if (!src) { shown = {src: null, frame: -1}; return; }

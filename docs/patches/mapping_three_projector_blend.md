@@ -42,17 +42,17 @@ Circles (Pattern) ──────────────────┘  (Co
 | **Circles** (Pattern) | circles, Spacing 0.104167 (540 px), Weight 0.04, color #ff40c0 |
 | **Test picture** (Compositor) | the three in alpha, the ramp at the bottom |
 | **Left / Middle / Right match** (Color) | neutral: one per projector, to match its brightness (Value) and color (Gain R G B, Gamma) to the others |
-| **Left / Middle / Right projector** (Mapping) | Width 1920, Height 1080, sender its name; one surface: Input region 0–0.37037, 0.314815–0.685185 and 0.62963–1 of the canvas across, the whole output; Soft right 15 % (left), Soft left and right 15 % (middle), Soft left 15 % (right) |
-| **… on the wall** (Geometry) | Position X -0.314815, 0 and +0.314815: each Mapping's 1920 px picture, centered on the canvas, moved 1632 px to its side |
+| **Left / Middle / Right projector** (Viewport Out) | Width 1920, Height 1080, sender its name; one surface: Viewport 0–0.37037, 0.314815–0.685185 and 0.62963–1 of the canvas across, the whole output; Soft right 15 % (left), Soft left and right 15 % (middle), Soft left 15 % (right) |
+| **… on the wall** (Geometry) | Position X -0.314815, 0 and +0.314815: each Viewport Out's 1920 px picture, centered on the canvas, moved 1632 px to its side |
 | **Left + middle**, **Wall** (Mixer) | Mode add, Crossfade 0.5 (both at full) |
 
 The numbers: each projector takes 1920 ÷ 5184 = 0.37037 of the canvas, and starts 1632 px
 (1920 − 288) after the last. The overlap, 288 px, is 15 % of a projector, and a soft edge is a
-share of the surface's input region: 288 ÷ 1920 = 15 %.
+share of the surface's viewport: 288 ÷ 1920 = 15 %.
 
 ## Why it's built that way
 
-- **The blend helper made it.** In the Mapping pane, **Blend helper** with the three Mappings
+- **The blend helper made it.** In the Outputs pane, **Blend helper** with the three Viewport Outs
   checked, **Across** 3, **Down** 1, **Overlap px ↔** 288 and **Blend** gives these surfaces.
   On this canvas **Fit overlap** finds 288 px, and at 288 px **Fit canvas** finds 5184 × 1080:
   the preview shows no stretch. On a real rig, measure the overlap the projectors actually
@@ -60,7 +60,7 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
 - **15 %, not the two-projector patch's 44 %.** 10 to 20 % is usual. A wider overlap hides
   differences between projectors better; a narrower one keeps more of each projector's pixels.
   Here the canvas was picked to fit the overlap, not the overlap to fit the canvas.
-- **A ramp, not only flat fields.** **Blend check** (Check in the Mapping pane head) gives the
+- **A ramp, not only flat fields.** **Blend check** (Check in the Outputs pane head) gives the
   flat white, gray and black a blend is set on. The ramp shows every gray at once, for the
   case Blend check's one gray can miss: **Blend gamma** set for white but wrong for the grays.
 - **Color lines.** Cyan and magenta lines in an overlap come from two projectors at once. If
@@ -68,7 +68,7 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
 - **A match Color per projector.** Real projectors differ in brightness and color, unmatched
   ones most of all. Match them in each projector's own menu first (picture mode, color
   temperature, brightness), then fine-tune here: lower the brighter projectors' **Value** to
-  the dimmest one's, and trim **Gain R G B** for a color cast. A Color before the Mapping
+  the dimmest one's, and trim **Gain R G B** for a color cast. A Color before the Viewport Out
   changes only that projector's picture, so the soft edges still add up.
 - **Nothing passes white.** Each layer is drawn over the last (alpha), so no pixel is brighter
   than white, and each projector's half of the overlap adds back to the canvas exactly.
@@ -85,10 +85,10 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   **Right projector (1920 x 1080)** (the Viewer). In the blend helper, check Left and Middle,
   set Across 2, and type your overlap. Press **Fit canvas**, then **Blend**. The Wall no
   longer lines up (ignore it, or delete it).
-- **Another resolution, all three the same**: set every Mapping's **Width** and **Height** to
+- **Another resolution, all three the same**: set every Viewport Out's **Width** and **Height** to
   the projectors' native size, then redo the blend helper with your overlap: **Fit canvas**,
   then **Blend**.
-- **Unmatched projectors** (different resolutions): set each Mapping's Width and Height to its
+- **Unmatched projectors** (different resolutions): set each Viewport Out's Width and Height to its
   own projector's. In a single row or column, the blend helper then sizes each projector's part of
   the canvas by its own pixels, so the picture keeps its shape. If their pixels aren't the same size
   on the wall, type each picture's measured size in **On the wall**, in one unit such as cm; the
@@ -99,7 +99,7 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
 
 ## Try this
 
-- Turn on **Test card** (T in the Mapping pane) on each Mapping: each shows a grid, circles and
+- Turn on **Test card** (T in the Outputs pane) on each Viewport Out: each shows a grid, circles and
   its own name and size, to tell the three apart on the wall.
 - Set **Blend check** to gray on all three: the Wall is one even gray. Select **Middle
   projector** and raise **Blend luminance** to 0.6: two bright bands, one at each of its edges,
@@ -109,19 +109,19 @@ share of the surface's input region: 288 ÷ 1920 = 15 %.
   the patch's imaginary projectors follow sRGB exactly, so the band is the same share at every
   gray. Real projectors often don't, and then a band shows at some grays and not at others.
   That's what the ramp is for. Put it back to 1.
-- In the blend helper, type an overlap of 384 px (20 %): the preview says each Mapping now
+- In the blend helper, type an overlap of 384 px (20 %): the preview says each Viewport Out now
   stretches its part, and reads **Fit canvas: 4992 × 1080**. Don't press Fit canvas or Blend
   here: Fit canvas would resize the canvas at once, and the Wall only lines up at 5184 × 1080.
   Type 288 again (or press **Fit overlap**) to go back.
 - Select **Right projector**, press **Keystone** in the Output view, and drag a corner as if the
   projector were knocked: the Wall shows the seam it makes at the right overlap. **Reset frame**
   and Ctrl+Z put it back.
-- With projectors connected, open **View > Projector window** for each Mapping on its own screen
+- With projectors connected, open **View > Projector window** for each Viewport Out on its own screen
   (**Identify screens** numbers them), and follow [the run sheet](../projector-test-plan.md).
 
 ## With what's new
 
 - **A Group for the Wall.** The three Geometries and two Mixers could be one Group, "Wall preview
   (three)", in the Group library.
-- **The Canvas view** (**Window > Canvas**) draws every Mapping's part of the canvas and each overlap in
+- **The Canvas view** (**Window > Canvas**) draws every Viewport Out's part of the canvas and each overlap in
   one pane, with no extra modules.

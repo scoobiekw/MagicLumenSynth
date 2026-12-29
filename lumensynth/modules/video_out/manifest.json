@@ -2,6 +2,7 @@
   "id": "video_out",
   "version": "0.1.0",
   "name": "Video Out",
+  "tip": "All of the canvas, to other software over Spout (Windows) or Syphon (macOS). For part of it, use Viewport Out.",
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],

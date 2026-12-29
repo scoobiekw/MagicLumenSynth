@@ -48,7 +48,7 @@ from dataclasses import dataclass
 
 GLOBAL, PERFORMING, NODE_GRAPH, MAPPING, CANVAS = "global", "performing", "node_graph", "mapping", "canvas"
 SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING, CANVAS)
-SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Mapping",
+SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Outputs",
                CANVAS: "Canvas"}
 PANES = (NODE_GRAPH, MAPPING, CANVAS)               # a pane's keys win over Global and Performing ones while it has the focus
 # the Scopes whose keys can't share one: Global and Performing both act page-wide (Global first), so
@@ -94,7 +94,7 @@ ACTIONS = (
     Action("take", "Take on the selected Bus router (or the last one used)", PERFORMING, ("Space",)),
     Action("preview_input", "Put that input on the Bus router's Preview", PERFORMING, ("1-9",), family=True),
     Action("program_input", "Cut that input to the Bus router's Program", PERFORMING, ("Shift+1-9",), family=True),
-    Action("tap_tempo", "Tap tempo (not while the Mapping view has the focus)", PERFORMING, ("T",)),
+    Action("tap_tempo", "Tap tempo (not while the Outputs pane has the focus)", PERFORMING, ("T",)),
     # Node graph: while the focus is inside its pane
     Action("graph_open", "Open the selected Group; else the add menu at the pointer: typing searches it, "
                          "Enter adds the best match", NODE_GRAPH, ("Tab",)),
@@ -112,42 +112,42 @@ ACTIONS = (
     Action("graph_ungroup", "Ungroup the selected Group", NODE_GRAPH, ("Mod+Shift+G",)),
     Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace"), repeats=True),
     Action("graph_bypass", "Bypass the node graph's selected boxes, or bring them back", NODE_GRAPH, ("B",)),
-    # the Mapping pane's, while the focus is inside its stage (its view), and Duplicate, Undo and Redo
+    # the Outputs pane's, while the focus is inside its stage (its view), and Duplicate, Undo and Redo
     # anywhere in the pane; in the Camera view none of the stage's but Undo and Redo, and none while
     # drawing a mask (its Enter, Esc and Backspace are Fixed keys)
-    Action("map_undo", "Undo the Mapping pane's Mapping (while the pane has the focus)", MAPPING, ("Mod+Z",), True),
-    Action("map_redo", "Redo the Mapping pane's Mapping", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
-    *(Action(f"map_nudge_{way}{size}", f"Nudge the Mapping pane's selected points (or the picked keystone corner) "
+    Action("map_undo", "Undo in the Outputs pane: the last change to its Viewport Out (while the pane has the focus)", MAPPING, ("Mod+Z",), True),
+    Action("map_redo", "Redo in the Outputs pane", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
+    *(Action(f"map_nudge_{way}{size}", f"Nudge the Outputs pane's selected points (or the picked keystone corner) "
                                        f"{way}{says}", MAPPING, (mod + key,), True)
       for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
       for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
-    Action("map_next_point", "The Mapping pane's next point", MAPPING, ("Tab",), True),
-    Action("map_previous_point", "The Mapping pane's point before", MAPPING, ("Shift+Tab",), True),
-    *(Action(f"map_beside_{way.lower()}", f"Pick the Mapping pane's point beside the one picked: {says}", MAPPING,
+    Action("map_next_point", "The Outputs pane's next point", MAPPING, ("Tab",), True),
+    Action("map_previous_point", "The Outputs pane's point before", MAPPING, ("Shift+Tab",), True),
+    *(Action(f"map_beside_{way.lower()}", f"Pick the Outputs pane's point beside the one picked: {says}", MAPPING,
              (f"Mod+Arrow{way}",), True)
       for way, says in (("Left", "to its left"), ("Right", "to its right"), ("Up", "above it"), ("Down", "below it"))),
-    Action("map_row", "Select the row of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("R",)),
-    Action("map_column", "Select the column of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("C",)),
-    Action("map_remove", "Remove the Mapping pane's current surface or mask, or the mesh row or column picked whole "
+    Action("map_row", "Select the row of the Outputs pane's mesh point (or corner) last picked", MAPPING, ("R",)),
+    Action("map_column", "Select the column of the Outputs pane's mesh point (or corner) last picked", MAPPING, ("C",)),
+    Action("map_remove", "Remove the Outputs pane's current surface or mask, or the mesh row or column picked whole "
                          "(Ctrl+Z brings it back)", MAPPING,
            ("Delete", "Backspace")),
-    Action("map_duplicate", "Duplicate the Mapping pane's current surface", MAPPING, ("Mod+D",)),
-    Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
-    Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
+    Action("map_duplicate", "Duplicate the Outputs pane's current surface", MAPPING, ("Mod+D",)),
+    Action("map_edit", "The Outputs pane's Viewport Out: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
+    Action("map_test_card", "The Outputs pane's Viewport Out: its test card, on or off (test_card; over Tap tempo there)",
            MAPPING, ("T",)),
     # its view's (#955), in the Camera view and while drawing a mask too
-    Action("map_fit", "Fit the Mapping pane's view to the picture and every handle", MAPPING, ("F", "Mod+0")),
-    Action("map_zoom_in", "Zoom the Mapping pane's view in", MAPPING, ("Mod+Equal", "Mod+Shift+Equal"), True),
-    Action("map_zoom_out", "Zoom the Mapping pane's view out", MAPPING, ("Mod+Minus",), True),
+    Action("map_fit", "Fit the Outputs pane's view to the picture and every handle", MAPPING, ("F", "Mod+0")),
+    Action("map_zoom_in", "Zoom the Outputs pane's view in", MAPPING, ("Mod+Equal", "Mod+Shift+Equal"), True),
+    Action("map_zoom_out", "Zoom the Outputs pane's view out", MAPPING, ("Mod+Minus",), True),
     # the Canvas view's (#466), while the focus is inside its picture: one Mapping per edit
-    Action("canvas_undo", "Undo the last Mapping the Canvas view edited (while its picture has the focus)", CANVAS,
+    Action("canvas_undo", "Undo the Canvas view's last change to a Viewport Out (while its picture has the focus)", CANVAS,
            ("Mod+Z",), True),
-    Action("canvas_redo", "Redo the last Mapping the Canvas view edited", CANVAS, ("Mod+Y", "Mod+Shift+Z"), True),
-    *(Action(f"canvas_nudge_{way}{size}", f"Nudge the Canvas view's selected input region {way}{says}", CANVAS,
+    Action("canvas_redo", "Redo the Canvas view's last change to a Viewport Out", CANVAS, ("Mod+Y", "Mod+Shift+Z"), True),
+    *(Action(f"canvas_nudge_{way}{size}", f"Nudge the Canvas view's selected viewport {way}{says}", CANVAS,
              (mod + key,), True)
       for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
       for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
-    # its view's (#958), as the Mapping pane's
+    # its view's (#958), as the Outputs pane's
     Action("canvas_fit", "Fit the Canvas view to the picture and every region", CANVAS, ("F", "Mod+0")),
     Action("canvas_zoom_in", "Zoom the Canvas view in", CANVAS, ("Mod+Equal", "Mod+Shift+Equal"), True),
     Action("canvas_zoom_out", "Zoom the Canvas view out", CANVAS, ("Mod+Minus",), True),
@@ -175,7 +175,7 @@ def check(binding, family=False):
 FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
          ("Esc", "Cancel a MIDI Learn (and still does what it does where the focus is)"),
          ("Enter / Esc", "OK / Cancel in a dialog; keep / drop a rename"),
-         ("Enter, Esc, Backspace", "Drawing a mask in the Mapping pane: finish it, drop it, take back its last point"),
+         ("Enter, Esc, Backspace", "Drawing a mask in the Outputs pane: finish it, drop it, take back its last point"),
          ("Up, Down, Enter, Ctrl+A", "In the Shader manager's list: the shader before or after, add the chosen one "
                                      "if it is marked, mark every one"),
          ("Esc", "Leave Fullscreen, every window of the app's together, when nothing else here wants it"),
@@ -278,17 +278,17 @@ def mouse_help(choices=None, mac=None):
     adds, removes = ("Shift", mod) if m["selection"] == "shift_adds" else (mod, "Shift")
     pans = "Middle-drag / Right-drag" if m["pan"] == "middle_right" else "Middle-drag / Alt+drag"
     # the Mapping stage and the Canvas view pan and zoom as the graph does (#955, #958)
-    views = "the node graph, the Mapping stage or the Canvas view"
+    views = "the node graph, the Outputs pane's stage or the Canvas view"
     rows = [("Drag the background", f"Pan {views}; a click in the first two selects none" if m["background_drag"] == "pan"
-             else "Draw a box in the node graph or on the Mapping stage: what it touches is selected; a click there "
+             else "Draw a box in the node graph or on the Outputs pane's stage: what it touches is selected; a click there "
                   "selects none"),
             (f"{adds}+drag / {removes}+drag", "Add the boxes it touches to the node graph's selection / take them out"),
             (f"{adds}+click / {removes}+click", "Add a box to the node graph's selection, or take it out / take it out; "
-                                               "a point or surface on the Mapping stage too"),
+                                               "a point or surface on the Outputs pane's stage too"),
             ("Drag a selected box", "Move every selected box with it (one undo step)"),
             (pans, f"Pan {views}" + ("; a right click in the node graph still opens the add menu"
                                      if m["pan"] == "middle_right" else "")),
-            (f"Shift / {mod} during a drag", "On the Mapping stage, pressed once the drag is under way: keep it to one "
+            (f"Shift / {mod} during a drag", "On the Outputs pane's stage, pressed once the drag is under way: keep it to one "
                                              "axis / stop it snapping")]
     if m["wheel"] == "pan":
         rows += [("Wheel / Shift+wheel", f"Pan {views} up and down / sideways"),
@@ -390,7 +390,7 @@ def fixed(scope, binding, mac=None):
         if any(_chord(t, mac) == (mods, key) for t in TEXT_EDITING):
             return f"{shown} is text editing's (a Fixed key)"
     if scope == MAPPING and not mods and key in ("Enter", "Escape"):
-        return f"{shown} finishes or drops a mask being drawn in the Mapping pane (a Fixed key)"
+        return f"{shown} finishes or drops a mask being drawn in the Outputs pane (a Fixed key)"
     return None
 
 

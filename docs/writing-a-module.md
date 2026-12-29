@@ -534,6 +534,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `id` | Lowercase letters, digits and `_`, starting with a letter (`_ID` in `manifest.py`). Patches and OSC use it, so it is for good. |
 | `version` | `"MAJOR.MINOR.PATCH"` (`_VERSION` in `manifest.py`). See [Versions](#versions-and-old-patches). |
 | `name` | What the performer sees. Without it, the id. |
+| `search` | Other words the add menu's search finds the module by, such as Geometry's `["crop"]`. Matches by name are listed first (`menuSearch` in `page/menus.js`). |
 | `inputs`, `outputs` | Lists of ports. The first of each is the **main** one (but see an input's `main`, [below](#ports)). |
 | `parameters` | A list of parameters. |
 | `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`load_manifest` in `manifest.py`). |
@@ -585,12 +586,13 @@ Keys any type can have:
 |---|---|
 | `group` | The heading it sits under in the Parameters pane. (This has nothing to do with a Group.) |
 | `tip` | A sentence or two for the performer, shown on the label and in OSCQuery. |
+| `name` | Its label, where that isn't its id read as words. Its address stays its id's. |
 | `unit` | A label, such as `"nm"`, `"s"` or `"°"`. The host doesn't convert anything. |
 | `perform` | `true` marks it for performance. Mark a few: a test holds the modules it lists to 14 at most (`tests/test_lumensynth_performance_marks.py`). |
 | `shown_by` | Show it only while a toggle is on (`"<toggle id>"`), or a choice is one of some (`{"parameter": "<choice id>", "in": [...]}`). |
 | `quantize` | Its changes wait for the master clock: `"immediate"`, `"next_beat"`, `"next_bar"`, `"global"` (the global Quantize, #903), or the id of a choice whose choices are those. Not on `text`. |
 | `per_port` | The id of a growing row: one copy of the parameter for each port. Not on a trigger, text or a field-driven float. |
-| `per_item` | `"surfaces"`: one copy for each of a Mapping's surfaces. Value parameters only, and not with `field`, `rate`, `follows` or `per_port`. |
+| `per_item` | `"surfaces"`: one copy for each of a Viewport Out's surfaces. Value parameters only, and not with `field`, `rate`, `follows` or `per_port`. |
 
 Keys for a float:
 
@@ -958,7 +960,7 @@ Two more things keep old patches working:
 - Start each shader with a comment that says what it draws, how, in which units, and what happens
   unplugged. `lumensynth/modules/twirl/twirl.frag` is a good model.
 - Take names from [GLOSSARY.md](../GLOSSARY.md), for parameters too. Some words already mean something else in the app: a **warp**
-  is a Mapping's mesh and a **fringe** is one cycle of a pattern. If another module has the same control, use its name.
+  is a Viewport Out's mesh and a **fringe** is one cycle of a pattern. If another module has the same control, use its name.
 - Write tips for a performer: what they will see, and what the ends of the range do.
 - In Python, import one name per line. Ruff checks it.
 - Write issue numbers as `#N` for this repo, and `scoobiekw/MagicMoireStudio#N` for the old one.

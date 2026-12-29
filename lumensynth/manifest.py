@@ -5,6 +5,8 @@ the host reads the manifest and runs the passes. A manifest says:
 
   id, version       "pattern", "0.1.0" (a patch pins the version it was made with)
   name              shown to the performer
+  tip               a sentence or two on when to use the module, above its name and id in the
+                    add menu's tooltip (the Outputs': all of the canvas, or part of it)
   inputs, outputs   ports: [{"id", "kind", "name"}]; the first output is the main output.
                     A phase output may carry a pair (phases in R and G, as crossed gratings):
                     "pair": true, or {"parameter": "<choice id>", "in": [choices]} when that
@@ -166,6 +168,8 @@ the host reads the manifest and runs the passes. A manifest says:
   renamed           {"<old parameter id>": "<its id now>"}: a parameter that was renamed still
                     answers to its old id, in patches, Presets, modulators, OSC and MIDI maps
                     (Color's amount became mix).
+  search            ["<word>", ...], other words the node graph's add menu finds the module by,
+                    besides its name (Geometry's "crop"). Matches by name come first.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]: the last is the
                     module's own pass, drawing its outputs. Any before it (scoobiekw/MagicLumenSynth#291)
                     each draw into a named picture of the canvas's size, "target" (an id, not
@@ -423,6 +427,7 @@ class Manifest:
     plugin: object = field(default=None, compare=False)     # an FFGL plugin's (ffgl_sources.Plugin or Missing)
     folder: tuple = field(default=(), compare=False)        # a shader's or plugin's submenus (shader_folders.place)
     file: str = field(default=None, compare=False)          # the file a shader's or plugin's module was read from
+    tip: str = ""               # when to use it: the add menu's tooltip
     history: tuple = ()         # (history.History, ...): the past frames its shader reads
     prepasses: tuple = ()       # (PrePass, ...): the passes before its own, in order
     vertex: str = ""            # its own pass's vertex stage, includes resolved (none: the host's)
@@ -431,6 +436,7 @@ class Manifest:
     cuts: tuple = None          # ((parameter or per-port declaration's id, (values, ...)), ...): what must hold
                                 # for it to cut to the one input its picture is ("cuts"); None: it never cuts
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
+    search: tuple = ()          # other words the add menu's search finds it by ("search")
 
     def __post_init__(self):
         own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
@@ -801,7 +807,8 @@ def _parameter(raw, where):
                      raw.get("group", ""), choices, bool(rate),
                      float(glide) if ptype == "float" else 0.0, field, follows, quantize,
                      whole=whole, swaps=swaps, takes=takes, fade=fade, per_port=per_port, per_item=per_item, per_bar=rate == "per_bar",
-                     absorbs=absorbs, weighs=tuple(weighs), down=down, around=around, bend=bend, tip=str(raw.get("tip", "")), shown_by=_shown_by(raw.get("shown_by")),
+                     absorbs=absorbs, weighs=tuple(weighs), down=down, around=around, bend=bend, tip=str(raw.get("tip", "")), name=str(raw.get("name", "")),
+                     shown_by=_shown_by(raw.get("shown_by")),
                      renamed_choices=tuple(sorted(renamed_choices.items())),
                      retired_choices=tuple(retired_choices), perform=perform, multiline=multiline)
 
@@ -1027,6 +1034,14 @@ def _renamed(raw, params, where):
     return tuple(sorted(renamed.items()))
 
 
+def _search(raw, where):
+    """A manifest's other search words ("search"), as a tuple."""
+    words = raw.get("search", [])
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+        raise ManifestError(f"{where}: search is a list of words the add menu finds it by, not {words!r}")
+    return tuple(words)
+
+
 def _history(raw, inputs, outputs, params, where):
     """A manifest's histories ("history"), checked against its ports and parameters."""
     found = raw.get("history", [])
@@ -1242,10 +1257,10 @@ def load_manifest(folder):
     if unknown:
         raise ManifestError(f"{where}: unknown host service {unknown[0]!r}")
     return Manifest(raw["id"], raw["version"], raw.get("name", raw["id"]), inputs,
-                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
+                    outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex, tip=str(raw.get("tip", "")),
                     rests=_rests(raw, mix, params, where),
                     neutral=_neutral(raw, mix, params, histories, prepasses, where),
-                    cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where))
+                    cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where), search=_search(raw, where))
 
 
 class Registry:

@@ -5,8 +5,9 @@
 // closes. Items marked app_window need the app window (pywebview): a plain browser hides them.
 // window.menuReport() is what the self-test reads.
 // A searchable menu's type-to-search (#435): every item that does something (fn), at any depth, whose
-// label has each word typed, flat, best match first: the label itself, then one starting with it,
-// then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
+// label (or its search words: Geometry's "crop") has each word typed, flat, best match first: the
+// label itself, then one starting with it, then one with a word starting with it, then the rest of
+// the labels that have them, then those found by a search word; shorter, then A-Z, among equals. Each
 // keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
 // Favourites (#473: favorite, marked by the Shader manager) come first; the ★ Favourites submenu
 // (favourites) only repeats them, so it isn't searched: each is found where it lives.
@@ -18,9 +19,10 @@ function menuSearch(items, query) {
     for (const it of list || []) {
       if (it.items) { if (it.enabled !== false && !it.favourites) walk(it.items, path.concat(it.label)); }
       else if (it.fn && it.enabled !== false && it.label) {
-        const l = it.label.toLowerCase();
-        if (!words.every(w => l.includes(w))) continue;
-        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
+        const l = it.label.toLowerCase(), also = [l, ...(it.search || [])].join(" ").toLowerCase();
+        if (!words.every(w => also.includes(w))) continue;
+        const rank = !words.every(w => l.includes(w)) ? 4
+                   : l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
         found.push({rank, it: {...it, shortcut: path.join(" › ")}});
       }
     }
@@ -331,7 +333,7 @@ const menubar = (() => {
         wizardField("Each", "projector", "1920x1080", "7em"), wizardField("Overlap px", "overlap", "0", "4em"));
       controller.append(wizardField("Its input", "input", "3840x2160", "7em"));
       const show = () => { projectors.hidden = wizardAnswers.feed !== "projectors"; controller.hidden = wizardAnswers.feed !== "controller"; };
-      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Mapping)"), projectors,
+      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Viewport Out)"), projectors,
         choice("controller", "One wall controller or processor input (Video Out, NDI Out, Full Screen or a Combine feeds it)"), controller,
         choice("", "Neither: only what this computer can draw"));
       show();
@@ -402,7 +404,7 @@ const menubar = (() => {
       t.innerHTML = `<tr><th>Output</th><th>Sends</th><th>From the canvas now</th>${rec.size ? `<th>At ${size(rec.size)}</th>` : ""}</tr>`;
       for (const o of r.outputs) {
         const tr = t.insertRow();
-        const other = o.kind === "combine" ? "its Mappings' own" : "the canvas as it is";
+        const other = o.kind === "combine" ? "its Viewport Outs' own" : "the canvas as it is";
         tr.insertCell().textContent = o.name || o.id;
         tr.insertCell().textContent = size(o.size);
         tr.insertCell().textContent = o.kind === "mapping" ? scalePair(o.scale) : other;
@@ -412,7 +414,7 @@ const menubar = (() => {
     } else {
       wizardPara(box, "No Outputs in this patch yet.", "dim");
     }
-    wizardPara(box, "Mappings scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
+    wizardPara(box, "Viewport Outs scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
     const target = rec.size || fallback;
     const set = async () => {
       const done = await api("/api/canvas", {width: target[0], height: target[1]});
@@ -1260,7 +1262,7 @@ const menubar = (() => {
         reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
         tr.insertCell().append(reset);
       }
-      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Mapping stage's too."}));
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Outputs pane's stage's too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});

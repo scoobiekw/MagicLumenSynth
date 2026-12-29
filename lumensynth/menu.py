@@ -235,10 +235,10 @@ def _view(window, ctx):
             _item("Projector window", items=projector_items(mappings, ctx.get("projector_screens") or []),
                   enabled=bool(mappings) and not ctx.get("projector_error"),
                   title=(ctx.get("projector_error") or None) if mappings
-                  else "The patch has no Mappings: add one (Outputs) to show it on a projector"),
+                  else "The patch has no Viewport Out: add one (under Outputs) to put it on a screen"),
             # checked: the page's own (each window fills itself), with or without a Mapping (#964)
-            _item("Mapping", "mapping_full", checked=False,
-                  title="The Mapping pane alone on the whole window; again, or Esc: back to the panes"),
+            _item("Outputs", "mapping_full", checked=False,
+                  title="The Outputs pane alone on the whole window; again, or Esc: back to the panes"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),

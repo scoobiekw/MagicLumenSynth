@@ -247,17 +247,18 @@ def modules(registry):
     for mid in registry.ids():
         m = registry.get(mid)
         main_input, main_output = main_ports(m)
-        out.append({"id": m.id, "name": m.name, "version": m.version,
+        out.append({"id": m.id, "name": m.name, "version": m.version, **({"search": list(m.search)} if m.search else {}),
                     "main_input": main_input, "main_output": main_output, "category": category(m),
                     "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id)),
                     "height": box_height({"inputs": m.inputs, "outputs": m.outputs,
-                                          "fields": [p for p in m.parameters if p.field]})})
+                                          "fields": [p for p in m.parameters if p.field]}), **({"tip": m.tip} if m.tip else {})})
     return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 
 def add_menu(offered, where=None, library=None, marks=None):
     """The canvas's right-click menu: a submenu per category (CATEGORIES, those with modules; Shaders
-    always), each module an item {"label", "title", "module"}; Shaders' a submenu per kind with
+    always), each module an item {"label", "title", "module"} (and "search", the other words it is
+    found by); Shaders' a submenu per kind with
     its folders nested (shader_folders.menu); then, given the Group library's items (library:
     GroupLibrary.menu), a Groups heading, each {"label", "title", "library_group"}, sub-folders as
     submenus. offered: modules(); where: shader_folders.folders; marks: the Shaders folder's
@@ -267,10 +268,16 @@ def add_menu(offered, where=None, library=None, marks=None):
         if g == "Shaders":
             out.append({"label": g, "items": shader_folders.menu([m for m in offered if m["category"] == g], where, marks)})
             continue
-        items = [{"label": m["name"], "title": f"{m['name']} ({m['id']} {m['version']})", "module": m["id"]}
+        items = [{"label": m["name"], "title": f"{m['name']} ({m['id']} {m['version']})", "module": m["id"],
+                  **({"search": m["search"]} if "search" in m else {})}
                  for m in offered if m["category"] == g]
         if items:
             out.append({"label": g, "items": items})
+    tips = {m["id"]: m["tip"] for m in offered if "tip" in m}      # above the name and id
+    for heading in out:
+        for item in heading["items"]:
+            if item.get("module") in tips:
+                item["title"] = f"{tips[item['module']]}\n{item['title']}"
     if library is not None:
         out.append({"label": LIBRARY_HEADING, "items": library})
     return out

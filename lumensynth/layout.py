@@ -56,7 +56,7 @@ OPTIONAL = ("mapping", "canvas", "matrix", "perform")    # panes only some patch
                                                 # picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
-              "mapping": "Mapping", "canvas": "Canvas", "matrix": "Matrix", "perform": "Perform",
+              "mapping": "Outputs", "canvas": "Canvas", "matrix": "Matrix", "perform": "Perform",
               "shaders": "Shader manager", "monitor": "OSC monitor", "now_playing": "Now playing"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right"),
                  "monitor": ("graph", "bottom"), "now_playing": ("parameters", "bottom")}    # a layout gains these hidden, shown beside

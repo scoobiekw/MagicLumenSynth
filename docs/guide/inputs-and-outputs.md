@@ -67,13 +67,21 @@ of it there is, as Measurements that a [Follower](performing.md#movement-modulat
 | **Video Out** | Other apps on this computer, over Spout (Windows) or Syphon (Mac) |
 | **NDI Out** | The network, as NDI |
 | **OMT Out** | The network, as OMT |
-| **Mapping** | One projector, warped to fit |
-| **Combine** | Several Mappings in one picture, for a splitter or wall controller |
+| **Viewport Out** | Part of the canvas: to one projector, LED wall processor or screen, or over Spout or Syphon |
+| **Combine** | Several Viewport Outs in one picture, for a splitter or wall controller |
+
+**Which to use?** For all of the canvas, use **Full Screen**, **Video Out**, **NDI Out** or **OMT Out**. For part of
+it, use **Viewport Out**: you choose the part, its [viewport](#place-a-viewport), and it can be warped to fit a surface
+(projection mapping). To send part of the canvas over NDI or OMT, wire a **Viewport Out** into an **NDI Out** or
+**OMT Out**.
+
+**Viewport Out** used to be called **Mapping**. Boxes already in a patch keep their names, and their OSC addresses and
+mapping files are as they were. The add menu still finds it by *mapping*, *projector*, *LED* or *wall*.
 
 A patch can have several Outputs. **View > Full preview** shows exactly what one of them sends.
 
 A very large frame may not go out. Spout (**Video Out** and **Full Screen** on Windows) takes up to 16384 px a side,
-and OMT up to 7680 × 4320 px. A larger frame isn't sent, and the Output's card says why. A **Mapping** sends its own
+and OMT up to 7680 × 4320 px. A larger frame isn't sent, and the Output's card says why. A **Viewport Out** sends its own
 size, whatever the canvas.
 
 ## The canvas
@@ -93,32 +101,32 @@ what feeds it, measures this computer, and suggests a size. [The Canvas wizard](
 
 ## Map to projectors
 
-Add one **Mapping** for each projector. The **Mapping** pane's guide takes you through it. By hand: wire the
-picture into the Mapping, then **View > Projector window** puts it on a screen, and **Identify screens** there
+Add one **Viewport Out** for each projector. The **Outputs** pane's guide takes you through it. By hand: wire the
+picture into the Viewport Out, then **View > Projector window** puts it on a screen, and **Identify screens** there
 shows each screen's number.
 
-The top of the **Mapping** pane says where you are:
+The top of the **Outputs** pane says where you are:
 
-- **The picker** names the Mapping you are editing and its screen ("Mapping 2, screen 3"). Pick another to switch to
-  it; clicking a Mapping in the node graph or the Canvas pane switches too.
+- **The picker** names the Viewport Out you are editing and its screen ("Viewport Out 2, screen 3"). Pick another to switch to
+  it; clicking a Viewport Out in the node graph or the Canvas pane switches too.
 - **Whether a drag shows**: "On screen 2: changes show on the wall now", or "On no screen". Spout or Syphon receivers
   get your changes even then, so a wall fed by one can still show them. While a blackout keeps the picture black, the
-  app's or the Mapping's own, the line says that in place of this.
+  app's or the Viewport Out's own, the line says that in place of this.
 - **What you are looking at** (Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
 ### Turn projectors on and off
 
-At the very top of the **Mapping** pane is a list of the patch's projectors: one line for each **Mapping** and
+At the very top of the **Outputs** pane is the **Output list**: one line for each **Viewport Out** and
 **Combine**, whether or not it has a screen yet. With more than three, the list scrolls.
 
 - **The screen menu** lists the screens by the numbers **Identify screens** shows. **In a window** shows a projector
   window as an ordinary window. A chosen screen that isn't connected stays listed and says so. Choosing a screen for a
   projector that is off doesn't turn it on; on one with no screen yet, it opens there.
 - **On**: off closes the projector window and keeps its screen for next time.
-- **Blackout**: the Mapping's or the Combine's own.
+- **Blackout**: the Viewport Out's or the Combine's own.
 
-The screen menu and **On** are on the Mapping's or Combine's own card in **Parameters** too.
+The screen menu and **On** are on the Viewport Out's or Combine's own card in **Parameters** too.
 
 A line also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
 the list: set it in **Parameters**.
@@ -133,14 +141,14 @@ pane, the list is hidden while **Surfaces** or **Settings** is unfolded.
 
 ### The guide
 
-Under those lines, five steps set up a projector, the test card first. The guide shows by itself while the Mapping
+Under those lines, five steps set up a projector, the test card first. The guide shows by itself while the Viewport Out
 has no picture or no screen; after that, its **Guide** button brings it back. Nothing changes until you press a
 button, and each button says under its name whether it changes the wall.
 
-1. **Picture**: what the projector shows. Video Out's picture is picked for you. Where there is no Mapping yet, this
+1. **Picture**: what the projector shows. Video Out's picture is picked for you. Where there is no Viewport Out yet, this
    adds one.
 2. **Screen**: which screen is the projector. **Identify screens** puts each screen's number on it; **Open on
-   screen N** fills that screen with the Mapping. On a Mac there are no projector windows: send the picture to the
+   screen N** fills that screen with the Viewport Out. On a Mac there are no projector windows: send the picture to the
    projector with other software, over Syphon, and go on.
 3. **Aim**: **Show test card**, then move and focus the projector.
 4. **Fit**: drag the four corners until the edges on the wall sit where you want them. The test card on the wall follows
@@ -154,9 +162,9 @@ the patch has reached.
 
 ### Give it the whole window
 
-**View > Mapping**, or **Fill window** on the pane, gives the whole window to it:
+**View > Outputs**, or **Fill window** on the pane, gives the whole window to it:
 
-- **Top**: the projector list, then the Mapping, the view (Input, Output, Both, Camera), Edit, Test card, Blend check,
+- **Top**: the Output list, then the Viewport Out, the view (Input, Output, Both, Camera), Edit, Test card, Blend check,
   Snap, Fit, Undo and Redo. **Both** puts the input above the output, each with its own zoom: press or scroll one to work
   on it.
 - **Left**: the screen it is on, the surfaces and the masks.
@@ -170,7 +178,7 @@ away, and **Surfaces** and **Settings** unfold them.
 
 ### Fit by hand
 
-In the **Mapping** pane:
+In the **Outputs** pane:
 
 1. Press <kbd>T</kbd> for a test card, then move and focus the projector.
 2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it. While
@@ -199,13 +207,13 @@ Held down as you press the button, they add to and take from the selection inste
 
 ### Place a viewport
 
-The part of the picture a surface shows is its **viewport** on the canvas. The **Canvas** pane, and the Mapping pane
+The part of the picture a surface shows is its **viewport** on the canvas. The **Canvas** pane, and the Outputs pane
 under **Viewport**, show it as **X**, **Y**, **W** and **H** in canvas pixels. Type a number, or drag the region. In
-the Canvas pane, its edges land on the canvas's edges and on other viewports' edges, while the Mapping pane's **Snap**
+the Canvas pane, its edges land on the canvas's edges and on other viewports' edges, while the Outputs pane's **Snap**
 is on; <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) pressed during a drag stops that.
 
 Tick **1:1** to send that part of the canvas pixel for pixel, for a projector or an LED wall processor. Set the
-Mapping's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied
+Viewport Out's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied
 from one canvas pixel and not resampled, and it stays on those pixels when the canvas or the output changes size.
 Soft edges, opacity and masks still apply on top. A part past the canvas's edge repeats the last pixels.
 
@@ -239,7 +247,7 @@ Click the pane's picture first, so that it has the focus.
 - <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) and an arrow key pick the next point that way on the same surface or mask.
 - The arrow keys alone move what you picked.
 
-### Move around the Mapping pane
+### Move around the Outputs pane
 
 The pane's view moves as the node graph's does:
 
@@ -248,18 +256,18 @@ The pane's view moves as the node graph's does:
   Performing > Change keys…** has the mouse choices: a right drag to pan, a background drag that pans, and a wheel
   that pans.
 - A corner may go past the edge of the view. The view stays where it is, and scrollbars show there is more.
-- **Fit** (<kbd>F</kbd>) brings the whole picture and every handle back into view. Opening a Mapping does the same.
+- **Fit** (<kbd>F</kbd>) brings the whole picture and every handle back into view. Opening a Viewport Out does the same.
 
 ### Name, copy and reset a surface
 
 - **Rename:** double-click a surface's name in the list, type, and press <kbd>Enter</kbd>. <kbd>Esc</kbd>, or a click
   elsewhere, keeps the old name. Its OSC address stays as it was.
 - **Duplicate:** <kbd>Ctrl</kbd>+<kbd>D</kbd> (<kbd>Cmd</kbd>+<kbd>D</kbd> on a Mac) copies the current surface while
-  the Mapping pane has the focus.
+  the Outputs pane has the focus.
 - **Reset corners**, under **Corners**, puts the current surface back over the whole output, in one step of **Undo**.
   Its mesh, flips and turn stay, and a corner welded to it comes with it.
 
-A locked surface is not renamed or reset, and nothing is duplicated on a locked Mapping.
+A locked surface is not renamed or reset, and nothing is duplicated on a locked Viewport Out.
 
 ### Hide and lock surfaces
 
@@ -275,37 +283,37 @@ A padlock is saved with the patch. It protects against slips in the pane only: O
 mapping, the blend helper, a mapping file and the Canvas pane can still move a locked surface, and Undo can take those
 moves back.
 
-The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
+The pane also respects the Viewport Out's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
 changes by hand until you press **Unlock** above the surface list (in a small pane, under **Surfaces**). The
-**keystone** is the exception: it still moves everything on a locked Mapping, so a knocked projector can be put right
+**keystone** is the exception: it still moves everything on a locked Viewport Out, so a knocked projector can be put right
 without unlocking. **Lock keystone**, in the Keystone section, stops that too: while it is on, nothing in the pane moves
 or resets the keystone. OSC and controllers still move it.
 
-Turning any of these locks on or off is a step of the Mapping's **Undo**. After a stray keystone drag on a locked
-Mapping, one Undo puts it back with the lock still on, and a second takes the lock off. Nothing done before a lock is
+Turning any of these locks on or off is a step of the Viewport Out's **Undo**. After a stray keystone drag on a locked
+Viewport Out, one Undo puts it back with the lock still on, and a second takes the lock off. Nothing done before a lock is
 taken back while it is on.
 
 ### Blend projectors
 
-Where two projectors overlap, a **soft edge** on each makes the light even. The Mapping pane's **blend helper** sets
+Where two projectors overlap, a **soft edge** on each makes the light even. The Outputs pane's **blend helper** sets
 up a row or grid of projectors for you. **Blend check** shows a flat white or gray, so you can judge the overlap with
 no picture in the way.
 
 The **Canvas** pane shows one picture with every projector's part drawn over it. Drag a part, or a corner of the one
-you picked, to move it, or [type where it goes](#place-a-viewport). The view moves as the Mapping pane's does, with the same mouse choices: the wheel, or
+you picked, to move it, or [type where it goes](#place-a-viewport). The view moves as the Outputs pane's does, with the same mouse choices: the wheel, or
 <kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>, zooms, and a middle or <kbd>Alt</kbd> drag pans. A
 part may go past the edge of the view, and scrollbars show there is more. **Fit** (<kbd>F</kbd>) brings the picture
 and every part back. Zoomed in, the picture gets soft, as it is a small copy of the one playing; the outlines stay
 sharp.
 
 To see how the whole blend is shaping up, project a **Test grid** (**Sources** in the add menu). It draws over the
-whole canvas, so blended projectors should show one continuous picture, which the Mapping's own **Test card** can't
+whole canvas, so blended projectors should show one continuous picture, which the Viewport Out's own **Test card** can't
 show you.
 
-1. Add a **Test grid**, wire it into every Mapping, and turn each Mapping's **Test card** off.
-2. Drag each Mapping's corners until the lines meet where projectors overlap.
+1. Add a **Test grid**, wire it into every Viewport Out, and turn each Viewport Out's **Test card** off.
+2. Drag each Viewport Out's corners until the lines meet where projectors overlap.
 3. Fade **lines** to 0, leaving the flat **background** color, and judge the blend. A darker band in the overlap:
-   raise the **blend gamma** on those Mappings; a lighter one: lower it.
+   raise the **blend gamma** on those Viewport Outs; a lighter one: lower it.
 
 **squares** sets how many grid squares go down the canvas, and **circles** turns the circles off.
 **pattern** switches the whole canvas to something else:
@@ -330,5 +338,5 @@ These patches are ready to start from: [two projectors](../patches/mapping_two_p
 
 ### Align with a camera
 
-The app can project patterns, watch them with a camera, and work out the mapping. Start a scan from the Mapping pane.
+The app can project patterns, watch them with a camera, and work out the mapping. Start a scan from the Outputs pane.
 Keep the camera still until it finishes.

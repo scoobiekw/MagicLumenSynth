@@ -1488,7 +1488,7 @@ class CombineService(SendService):
             warnings.append(f"No tile for {', '.join(unshown)}: the layout has {len(sources)} tiles.")
         if misfits:
             warnings.append("Not the size of its tile, so fitted into it: " + "; ".join(misfits)
-                            + ". Fit Mappings sets them to their tiles.")
+                            + ". Fit Viewport Outs sets them to their tiles.")
         warning = " ".join(warnings) or None
         if params["identify"] and not params["blackout"]:     # a blackout is black, setup aids too
             self._identify(size, tiles)

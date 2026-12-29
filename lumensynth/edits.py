@@ -169,6 +169,18 @@ def readable(iid):
     return f"{words} {m.group(2)}".strip() if words else iid
 
 
+# modules whose new boxes are named for the module, not for its id's words: the Mapping module shows
+# as Viewport Out (#971), while its id, and so its boxes' ids and OSC addresses, stay "mapping"
+SHOWN = {mapping.MODULE: "Viewport Out"}
+
+
+def default_name(iid, module):
+    """What a new box with no name of its own is called: its id's words (readable), or for a module
+    in SHOWN, with an id of its own numbering, that name and the number: "mapping2" -> "Viewport Out 2"."""
+    own = re.fullmatch(re.escape(str(module)) + r"(\d*)", str(iid), re.IGNORECASE)
+    return f"{SHOWN[module]} {own.group(1)}".strip() if own and module in SHOWN else readable(str(iid))
+
+
 def renumber(instances, taken):
     """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
     the instances `taken` and of those numbered before them."""
@@ -200,7 +212,7 @@ def _add(patch, inst, base_name=None):
         base = base_name(inst) if base_name else None
         iid, module = str(inst["id"]), inst["module"]
         number = iid[len(module):] if iid.lower().startswith(module.lower()) else re.match(r"^.*?(\d*)$", iid).group(1)
-        inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
+        inst["name"] = f"{base} {number}".strip() if base else default_name(iid, module)
     low = str(inst["id"]).lower()
     if any(str(i.get("id", "")).lower() == low for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
@@ -291,7 +303,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
         elif op in mapping.COLOUR_OPS:
             inst = _own(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a color")
+                raise ManifestError(f"{inst['id']} isn't a Viewport Out: only a Viewport Out has a color")
             try:
                 inst[mapping.COLOUR] = mapping.colour(edit.get("color", edit.get("colour")))
             except mapping.MappingError as e:
@@ -299,7 +311,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
         elif op == mapping.LOCK_OP:
             inst = _own(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a lock")
+                raise ManifestError(f"{inst['id']} isn't a Viewport Out: only a Viewport Out has a lock")
             if not isinstance(edit.get("locked"), bool):
                 raise ManifestError(f"a lock edit has locked true or false, not {edit.get('locked')!r}")
             part = edit.get("part")
@@ -359,7 +371,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
             inst = _own(patch, edit.get("id"))
             iid = inst["id"]
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{iid} isn't a Mapping")
+                raise ManifestError(f"{iid} isn't a Viewport Out")
             try:
                 inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit,
                                                     locked=inst.get(mapping.LOCKED) is True,

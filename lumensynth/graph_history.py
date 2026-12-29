@@ -33,7 +33,8 @@ from . import mapping
 from . import perform
 from . import performance_marks
 from . import short_labels
-from .edits import readable
+from .edits import SHOWN
+from .edits import default_name
 from .manifest import ManifestError
 from .plain_copy import plain_copy
 
@@ -104,7 +105,8 @@ def _added_name(inst):
     inst = inst if isinstance(inst, dict) else {}
     if inst.get("name"):
         return str(inst["name"])
-    return readable(str(inst["id"])) if inst.get("id") else str(inst.get("module", "a box"))
+    module = inst.get("module")
+    return default_name(inst["id"], module) if inst.get("id") else SHOWN.get(module, str(module or "a box"))
 
 
 def label(before, edits, after=None):

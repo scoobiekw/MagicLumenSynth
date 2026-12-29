@@ -1,7 +1,9 @@
 {
   "id": "mapping",
   "version": "0.1.0",
-  "name": "Mapping",
+  "name": "Viewport Out",
+  "tip": "Part of the canvas: pick what this output shows (its viewport), and put it on a screen or send it over Spout or Syphon. For all of the canvas, use Full Screen, Video Out, NDI Out or OMT Out.",
+  "search": ["mapping", "projector", "LED", "wall"],
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture", "grows": true}
   ],
@@ -17,9 +19,9 @@
      "follows": "canvas_height", "group": "Output", "tip": "The output's height: your projector's (the canvas's until set)"},
     {"id": "blackout", "type": "toggle", "default": false, "group": "Output", "tip": "Send black"},
     {"id": "edit", "type": "toggle", "default": false, "group": "Output",
-     "tip": "Draw every surface's outline and corner handles, the selected one highlighted, into the output (E in the Mapping pane)"},
+     "tip": "Draw every surface's outline and corner handles, the selected one highlighted, into the output (E in the Outputs pane)"},
     {"id": "test_card", "type": "toggle", "default": false, "group": "Output",
-     "tip": "Show a test card on every surface in place of its picture: grid, circles, color bars, name and size. It follows the corners as you move them (T in the Mapping pane)"},
+     "tip": "Show a test card on every surface in place of its picture: grid, circles, color bars, name and size. It follows the corners as you move them (T in the Outputs pane)"},
     {"id": "highlights", "type": "choice", "choices": ["clip", "roll_off"], "default": "clip", "group": "Output"},
     {"id": "blend_power", "type": "float", "range": [0.1, 8], "default": 1, "group": "Blend",
      "tip": "The soft edges' curve: 1 is a straight ramp, more keeps the middle of the overlap nearer its center luminance"},

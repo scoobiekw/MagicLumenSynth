@@ -335,14 +335,14 @@ const mappingPane = (() => {
   }
   function build() {
     box = el("div", {className: "box", id: "mapping"});
-    box.append(el("h2", {textContent: "Mapping"}));
+    box.append(el("h2", {textContent: "Outputs"}));
     const head = el("div", {className: "map-head map-top"});
-    picker = el("select", {className: "map-pick", ariaLabel: "Mapping", title: "The Mapping this pane edits, and where it shows"});
+    picker = el("select", {className: "map-pick", ariaLabel: "Viewport Out", title: "The Viewport Out this pane edits, and where it shows"});
     picker.onchange = () => pick(picker.value);
-    swatchEl = el("span", {className: "swatch", title: "This Mapping's color, as the Canvas view draws it"});
+    swatchEl = el("span", {className: "swatch", title: "This Viewport Out's color, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
     const choose = v => () => { setBoth(false); setView(v); };
-    viewBtns = {from: button("Input", "The current surface's input picture, with the input regions on it", choose("from")),
+    viewBtns = {from: button("Input", "The current surface's input picture, with the viewports on it", choose("from")),
                 to: button("Output", "The output, with each surface's corner pin", choose("to")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
                                + "on the camera's picture and Apply: its corner pin and mesh follow the wall", choose("camera"))};
@@ -356,7 +356,7 @@ const mappingPane = (() => {
                reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
                              () => mid && edit([{op: "map_keystone", id: mid, reset: true}])),
                lock: button("Lock keystone", "Nothing in this pane moves or resets the keystone while this is on; Undo takes the lock "
-                          + "off before it reaches an earlier move. The Mapping's own lock leaves the keystone free; OSC "
+                          + "off before it reaches an earlier move. The Viewport Out's own lock leaves the keystone free; OSC "
                           + "and controllers still move it",
                           () => mid && edit([{op: "lock", id: mid, locked: !keyLocked(), part: "keystone"}]))};
     checkSel = el("select", {ariaLabel: "Blend check",
@@ -372,7 +372,7 @@ const mappingPane = (() => {
       drawSnap();
     });
     drawSnap();
-    fullBtn = button("Fill window", "The Mapping pane alone on the whole window (View > Mapping); again, or Esc: back to the panes",
+    fullBtn = button("Fill window", "The Outputs pane alone on the whole window (View > Outputs); again, or Esc: back to the panes",
                      () => setFull(!full));
     fullBtn.classList.add("map-fill");
     fullBtn.onmousedown = e => e.preventDefault();    // no focus: Space never presses it again
@@ -400,8 +400,8 @@ const mappingPane = (() => {
       if (name) rename(name.closest("li").dataset.sid);
     };
     lockNote = el("div", {className: "row map-locknote", hidden: true});
-    lockNote.append(el("span", {textContent: "🔒 This Mapping is locked"}),
-                    button("Unlock", "Unlock this Mapping, here and on the Canvas view (saved in the patch)",
+    lockNote.append(el("span", {textContent: "🔒 This Viewport Out is locked"}),
+                    button("Unlock", "Unlock this Viewport Out, here and on the Canvas view (saved in the patch)",
                            () => mid && edit([{op: "lock", id: mid, locked: false}])));
     const listButtons = el("div", {className: "row"});
     listKeys = {add: button("Add", "A new surface: all of picture 1 over the whole output", () => add({})),
@@ -416,7 +416,7 @@ const mappingPane = (() => {
               flipH: el("input", {type: "checkbox"}), flipV: el("input", {type: "checkbox"}),
               turn: button("Cycle corners", "Turn the picture a quarter turn clockwise inside its corners", () => current && edit([{op: "map_cycle", id: mid, surface: current}])),
               rotate: el("input", {type: "number", value: 90, step: 1}), scale: el("input", {type: "number", value: 110, min: 1, step: 1}),
-              soft: ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: 0, max: 50, step: 1, title: `${side} soft edge, % of the input region`}))};
+              soft: ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: 0, max: 50, step: 1, title: `${side} soft edge, % of the viewport`}))};
     fields.soft.forEach(f => {
       f.onchange = () => current && edit([{op: "map_surface", id: mid, surface: current,
                                            soft: fields.soft.map(g => Math.min(Math.max(Number(g.value) || 0, 0), 50) / 100)}]);
@@ -437,8 +437,8 @@ const mappingPane = (() => {
                    button("Scale", "Scale the selection by this much", () => transform({scale: Number(fields.scale.value) / 100})));
     const softRow = el("div", {className: "row"});
     softRow.append(el("span", {className: "dim", textContent: "Soft % L R T B",
-                               title: "Soft edges: how far in from each side of its input region the picture fades out, "
-                                      + "through the Mapping's blend curve (its Blend parameters). Overlapping projectors' soft edges add up to even light"}),
+                               title: "Soft edges: how far in from each side of its viewport the picture fades out, "
+                                      + "through the Viewport Out's blend curve (its Blend parameters). Overlapping projectors' soft edges add up to even light"}),
                    ...fields.soft);
     blendBox = el("div", {className: "blend-list"});
     blendFields = {columns: el("input", {type: "number", min: 1, max: 16, step: 1, value: 2}),
@@ -464,15 +464,15 @@ const mappingPane = (() => {
                             + "width x height in one unit (cm, say), in order. Then the overlap is in that unit. Without them, "
                             + "projectors of different sizes are laid out with their px the same size on the wall"),
                    labelled("Align", blendFields.align, "Where projectors of different heights (in a column: widths) line up"));
-    blendRow.append(labelled("Across", blendFields.columns, "How many Mappings side by side"),
+    blendRow.append(labelled("Across", blendFields.columns, "How many Viewport Outs side by side"),
                     labelled("Down", blendFields.rows, "How many rows of them"));
     overlapRow.append(el("span", {className: "dim", textContent: "Overlap px",
                                   title: "How far neighboring projectors overlap, in projector px: across (side by side) and down (rows). 10-20 % of a projector suits most rigs"}),
                       labelled("↔", blendFields.ox, "Overlap across, projector px"), labelled("↕", blendFields.oy, "Overlap down, projector px"));
     fitRow.append(button("Fit overlap", "Set the overlap so the picture keeps its shape on this canvas (square pixels)", () => blendFit("overlap")),
                   button("Fit canvas", "Set the canvas size so the picture keeps its shape at this overlap: one canvas px per projector px", () => blendFit("canvas")),
-                  button("Blend", "Set the checked Mappings' input regions and soft edges, in reading order: across, then down. "
-                         + "Every surface of each takes its part (Ctrl+Z on a Mapping brings its own back)", blendSet));
+                  button("Blend", "Set the checked Viewport Outs' viewports and soft edges, in reading order: across, then down. "
+                         + "Every surface of each takes its part (Ctrl+Z on a Viewport Out brings its own back)", blendSet));
     blendView = svgEl("svg", {class: "blend-preview", viewBox: "0 0 160 60"});
     blendSays = el("div", {className: "blend-says"});
     fields.mesh = el("input", {type: "checkbox"});
@@ -516,8 +516,8 @@ const mappingPane = (() => {
     files = el("select", {title: "Mapping files: a calibration kept on its own, for any patch"});
     fileName = el("input", {type: "text", size: 10, placeholder: "name"});
     const fileRow = el("div", {className: "row"}), saveRow = el("div", {className: "row"});
-    fileRow.append(files, button("Load", "Replace this Mapping's surfaces, size and blend parameters with the file's (Ctrl+Z undoes the surfaces)", loadFile));
-    saveRow.append(fileName, button("Save", "Keep this Mapping's surfaces and size as a mapping file", saveFile));
+    fileRow.append(files, button("Load", "Replace this Viewport Out's surfaces, size and blend parameters with the file's (Ctrl+Z undoes the surfaces)", loadFile));
+    saveRow.append(fileName, button("Save", "Keep this Viewport Out's surfaces and size as a mapping file", saveFile));
     msg = el("div", {className: "bad"});
     const hint = el("div", {className: "hint"});                          // its steps: from CFG, in update
     pointFields = {x: el("input", {type: "number", className: "pt-in", step: 0.1}),
@@ -545,7 +545,7 @@ const mappingPane = (() => {
     viewport = viewportControls(viewportEdit);
     surfaceBox.append(section("viewport", "Viewport", true, viewport.el),
                       section("input", "Input", true,
-                              labelled("Picture", fields.input, "Which of the Mapping's input pictures it shows (picture n)"), flips, turning, scaling),
+                              labelled("Picture", fields.input, "Which of the Viewport Out's input pictures it shows (picture n)"), flips, turning, scaling),
                       section("soft", "Soft edge", false, softRow),
                       section("mesh", "Mesh", false, meshRow, meshSize, bendRow, bendPresets),
                       section("corners", "Corners", false, weldRow));
@@ -562,7 +562,7 @@ const mappingPane = (() => {
     side.append(sideHead, sects.point, surfaceBox, maskBox, projBox);
     const middle = el("div", {className: "map-middle"});
     middle.append(mainWrap, el("div", {className: "map-nomapping", textContent:
-      "No Mapping in this patch. The guide above adds one."}));
+      "No Viewport Out in this patch. The guide above adds one."}));
     body.append(left, middle, side);
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
     const lines = el("div", {className: "map-where"});
@@ -730,9 +730,9 @@ const mappingPane = (() => {
     camSel = el("select", {title: "The Camera In that sees the projector's picture (its format set to uncompressed)"});
     ptzSel = el("select", {title: "The PTZ module of that camera: it holds focus, exposure and white balance still while the scan runs, "
                                     + "and puts them back after. None: hold them on the camera yourself"});
-    scanBtn = button("Scan", "Show the scan's patterns on this Mapping's output and read them through the camera "
+    scanBtn = button("Scan", "Show the scan's patterns on this Viewport Out's output and read them through the camera "
                      + "(a minute or so; keep the room dark and still)", () => (scanning() ? scanCancel() : scanStart()));
-    lightSel = el("select", {title: "What the scan lights: all of this Mapping's output, or only the box round the current surface's "
+    lightSel = el("select", {title: "What the scan lights: all of this Viewport Out's output, or only the box round the current surface's "
                                       + "corner pin (one projector's tile of an output a splitter shares), the rest black"});
     lightSel.append(new Option("Light: all", "all"), new Option("Light: this surface", "surface"));
     meshSel = el("select", {title: "The mesh Apply makes: how many rows and columns of points follow the wall"});
@@ -761,14 +761,14 @@ const mappingPane = (() => {
     targetIn.onchange = () => { covFor = ""; draw(); };
     allBtn = button("Apply to all", "Drag the four corners onto the target on the Coverage picture, then: each ticked projector gets a "
                     + "surface showing its share of the picture, aimed at its part of the target, with soft edges where projectors "
-                    + "overlap (one undo step per Mapping)", applyAll);
+                    + "overlap (one undo step per Viewport Out)", applyAll);
     blendSel = el("select", {title: "How Apply to all blends the overlaps: soft edges where each is a straight band, else blend maps "
                                     + "(auto); or always soft edges; or always blend maps"});
     for (const [v, t] of [["auto", "auto"], ["soft", "soft edges"], ["map", "blend map"]]) blendSel.append(el("option", {value: v, textContent: t}));
     blendBtn = button("Blend map", "Make a blend map for the ticked projectors' overlaps from their scans and their surfaces as they "
                       + "are now, however the surfaces were made: each projector fades across every overlap so the light there adds up "
-                      + "(one undo step per Mapping)", blendMaps);
-    clearBlendBtn = button("Clear blend map", "Take the blend map off the ticked projectors' Mappings (one undo step each)", clearBlend);
+                      + "(one undo step per Viewport Out)", blendMaps);
+    clearBlendBtn = button("Clear blend map", "Take the blend map off the ticked projectors' Viewport Outs (one undo step each)", clearBlend);
     projBar.append(el("span", {className: "dim", textContent: "Projectors:"}), projList, setBtn, resumeBtn,
                    labelled("Faster: scan non-overlapping projectors together", togetherBox,
                             "Projectors whose light doesn't overlap on the camera picture show their patterns at the same time "
@@ -841,11 +841,11 @@ const mappingPane = (() => {
     camSays.textContent = Object.entries(r.surfaces).map(([k, x]) => `${names[k] || k}: ${pc(x.span[0])}-${pc(x.span[2])} % across`
       + (x.soft.some(v => v > 0) ? `, soft ${x.soft.map(pc).join("/")} %` : "")).join("; ")
       + (r.outside.length ? `; not on the target: ${r.outside.map(k => names[k] || k).join(", ")}` : "")
-      + how + (r.warnings.length ? `; ${r.warnings.join("; ")}` : "") + ". Ctrl+Z on a Mapping undoes its part";
+      + how + (r.warnings.length ? `; ${r.warnings.join("; ")}` : "") + ". Ctrl+Z on a Viewport Out undoes its part";
   }
   async function blendMaps() {
     const r = await api("/api/scan", {action: "blend", projectors: [...projOn]});
-    camSays.textContent = r.ok ? `A blend map for ${blendNames(r.mappings)}. Ctrl+Z on a Mapping undoes it` : r.error || "No blend map";
+    camSays.textContent = r.ok ? `A blend map for ${blendNames(r.mappings)}. Ctrl+Z on a Viewport Out undoes it` : r.error || "No blend map";
   }
   const blendNames = ids => ids.map(id => (state.instances.find(i => i.id === id) || {}).name || id).join(", ");
   const blendOwners = () => [...new Set([...projOn].map(k => k.split("/")[0]))];
@@ -959,7 +959,7 @@ const mappingPane = (() => {
     sizeEl.textContent = scanInfo ? `Camera ${w} × ${h}, ${Math.round(scanInfo.coverage * 1000) / 10} % decoded`
       + (scanInfo.surface ? `: ${surface(scanInfo.surface) ? surface(scanInfo.surface).name : scanInfo.surface}'s part` : "") : "No scan yet";
     placeFrame(w, h);
-    none.textContent = scanInfo ? "" : "No scan of this Mapping yet: pick the camera that sees it, then Scan";
+    none.textContent = scanInfo ? "" : "No scan of this Viewport Out yet: pick the camera that sees it, then Scan";
     img.hidden = !scanInfo;
     if (scanInfo) {
       Object.assign(img.style, {width: fw + "px", height: fh + "px", left: "0px", top: "0px"});
@@ -1057,7 +1057,7 @@ const mappingPane = (() => {
     box.classList.toggle("map-empty", !inst);
     mapWizard.update(s, inst);              // the steps under the lines (mapwizard.js)
     if (!inst) {
-      setText(where.wall, "No Mapping in this patch");
+      setText(where.wall, "No Viewport Out in this patch");
       setText(where.view, ""); setText(where.moving, "");
       where.wall.classList.remove("live");
       swatchEl.hidden = true;
@@ -1215,7 +1215,7 @@ const mappingPane = (() => {
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
     if (view === "to" && keyOn && kSel) return [keyLocked() ? "Nothing moves: the keystone is locked"
       : `Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
-    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];    // but for the keystone, above
+    if (mapLocked()) return ["Nothing moves: this Viewport Out is locked", null];    // but for the keystone, above
     const picked = new Map();               // owner id -> its picked points
     for (const k of sel) {
       const [id, n] = parse(k);
@@ -1224,7 +1224,7 @@ const mappingPane = (() => {
     if (!picked.size) {                     // nothing selected: the arrows move the current mask or surface
       if (focus === "mask" && view === "to" && mask(curMask)) return [`Moving: ${mask(curMask).name}, the whole mask`, new Set()];
       const cur = surface(current);
-      if (!cur) return ["Nothing to move: this Mapping has no surfaces", null];
+      if (!cur) return ["Nothing to move: this Viewport Out has no surfaces", null];
       if (locked(cur)) return [`Nothing moves: ${cur.name} is locked`, null];
       if (paneHidden(cur)) return [`Nothing moves: ${cur.name}'s handles are hidden`, null];
       picked.set(current, [1, 2, 3, 4]);
@@ -1271,7 +1271,7 @@ const mappingPane = (() => {
     if (!inst || !local) return null;
     const on = screenOf(inst);
     const mine = param("blackout"), dark = state.blackout && state.blackout.on ? "black: Blackout is on"
-      : mine && mine.value ? "the picture is black: this Mapping's blackout is on" : "";
+      : mine && mine.value ? "the picture is black: this Viewport Out's blackout is on" : "";
     setText(where.wall, dark ? `${on.live ? `${on.at}, but` : "On no screen, and"} ${dark}`
       : !on.live ? on.at
       : `${on.at}: ${view === "camera" ? "dragging these corners changes nothing until you press Apply" : on.does}`);
@@ -1307,9 +1307,9 @@ const mappingPane = (() => {
   function blendAsk() {
     const ids = state.instances.filter(i => i.mapping && blendIds && blendIds.has(i.id)).map(i => i.id);
     const columns = Math.round(Number(blendFields.columns.value)) || 1, rows = Math.round(Number(blendFields.rows.value)) || 1;
-    if (!ids.length) return {why: "Check the Mappings to blend"};
+    if (!ids.length) return {why: "Check the Viewport Outs to blend"};
     if (columns * rows !== ids.length)
-      return {why: `${columns} across × ${rows} down is ${columns * rows} Mappings, but ${ids.length} ${ids.length === 1 ? "is" : "are"} checked`};
+      return {why: `${columns} across × ${rows} down is ${columns * rows} Viewport Outs, but ${ids.length} ${ids.length === 1 ? "is" : "are"} checked`};
     const ask = {ids, columns, rows};
     if (blendFields.ox.value !== "" || blendFields.oy.value !== "")
       ask.overlap_px = [Math.max(Number(blendFields.ox.value) || 0, 0), Math.max(Number(blendFields.oy.value) || 0, 0)];
@@ -1969,7 +1969,7 @@ const mappingPane = (() => {
   function rename(id) {
     const s = surface(id), li = list.querySelector(`li[data-sid="${CSS.escape(id)}"]`);
     if (!s || !li || renaming) return;
-    if (locked(s)) { msg.textContent = mapLocked() ? "This Mapping is locked" : `${s.name} is locked`; return; }
+    if (locked(s)) { msg.textContent = mapLocked() ? "This Viewport Out is locked" : `${s.name} is locked`; return; }
     const input = el("input", {type: "text", className: "rename", value: s.name, ariaLabel: "New name",
                                title: `Its id, ${id}, stays its OSC address`});
     const shown = li.querySelector(".name"), at = mid, draggable = li.draggable;
@@ -2091,7 +2091,7 @@ const mappingPane = (() => {
       return xy ? {what: `${s.name}: mesh row ${n[0]}, col ${n[1]}`, xy,
                    set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: "mesh", points: [[n[0], n[1], x, y]]}])} : null;
     }
-    return {what: `${s.name}: ${CORNERS[n - 1]}${view === "from" ? " (input region)" : ""}`, xy: s[view][n - 1],
+    return {what: `${s.name}: ${CORNERS[n - 1]}${view === "from" ? " (viewport)" : ""}`, xy: s[view][n - 1],
             set: (x, y) => edit([{op: "map_points", id: mid, surface: sid, which: view, points: [[n, x, y]]}])};
   }
   const pxText = v => String(Math.round(v * 100) / 100);
@@ -2136,7 +2136,7 @@ const mappingPane = (() => {
   }
   function duplicate(e) {                   // Ctrl or Cmd+D (#959): a copy of the current surface
     if (!mid || drag || camDrag || drawing || /^(text|number)$/.test(e.target.type)) return;
-    if (mapLocked()) msg.textContent = "This Mapping is locked: nothing is duplicated";
+    if (mapLocked()) msg.textContent = "This Viewport Out is locked: nothing is duplicated";
     else if (focus === "mask" && view === "to") msg.textContent = "A mask is picked: pick a surface to duplicate";
     else if (current) add({copy: current});
   }

@@ -60,12 +60,12 @@ measured at each canvas the patch ran at.
 
 ## Scaling to the projectors
 
-- **Mappings** draw at their projector's own resolution, sampling the part of the canvas their
-  surfaces show: on three 1920 × 1080 projectors side by side, a Mapping showing a third of a
+- **Viewport Outs** draw at their projector's own resolution, sampling the part of the canvas their
+  surfaces show: on three 1920 × 1080 projectors side by side, a Viewport Out showing a third of a
   2880 × 540 canvas (960 × 540) draws it ×2 each way, and the warp shapes it to the wall. Nothing
-  to set: the wizard lists each factor (two factors when a Mapping stretches the picture).
-- **Combine** tiles Mappings for a splitter or wall controller, each at its own size: the
-  scaling is its Mappings'.
+  to set: the wizard lists each factor (two factors when a Viewport Out stretches the picture).
+- **Combine** tiles Viewport Outs for a splitter or wall controller, each at its own size: the
+  scaling is its Viewport Outs'.
 - **Video Out, NDI Out and Full Screen** send the canvas as it is; a wall controller or
   processor scales it to its input. A 3:1 surface in a UHD input is 3840 × 1280, with black
   above and below.
