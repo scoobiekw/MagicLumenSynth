@@ -303,8 +303,9 @@ HTTP API (JSON in and out):
                               as a click in the Canvas view sends: no tab changes); state's
                               "selection" ({"instance", "n"}) tells every window, whose Parameters
                               pane shows that box alone; "instance": null, none selected
-  GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
-                              messages); the panes a page shows go in Host.watch, so they run
+  GET  /api/viewers           a WebSocket: the Viewer panes' pictures and the Mapping pane's
+                              (viewer_feed.py has its messages); what a page shows goes in
+                              Host.watch, so it runs
   GET  /api/update            the update check (updater.Updater.status): what it found, whether
                               one has finished ("checked") and "check_on_start"
   POST /api/gpu_apps/dismiss  {}: hide state's "gpu_apps" note until the app starts again; {"ok"}
@@ -595,6 +596,7 @@ from .version import APP_VERSION
 from .viewer_feed import GpuReadback
 from .viewer_feed import ViewerFeed
 from .viewer_feed import accept_key
+from .viewer_feed import mapping_pictures
 from .viewers import FOLLOWS_LABELS
 from .viewers import is_viewer
 from .web_controller import PORT as CONTROLLER_PORT
@@ -1192,11 +1194,16 @@ class App:
         return [o for o, until in list(self._full_until.items()) if until > now]
 
     def _viewers(self, host, readback, n):
-        """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows and
-        the Outputs in a full preview), and the Viewer feed asks for the pictures that are due
-        (it sends them before the next frame is drawn: before_frame)."""
-        host.watch(list(self.viewer_feed.shown()) + self._full_shown() + self.controller_feed.watched())
-        self.viewer_feed.request(readback, host.graph, host.viewers(), n)
+        """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows, the
+        Mappings whose pane shows a picture and the Outputs in a full preview), and the Viewer feed
+        asks for the pictures that are due (it sends them before the next frame is drawn:
+        before_frame)."""
+        shown = self.viewer_feed.shown()
+        with host.lock:
+            maps = mapping_pictures(shown, host.graph.instances if host.graph is not None else {})
+        host.watch([k for k in shown if k not in maps] + [m["mapping"] for m in maps.values() if m["shows"]]
+                   + self._full_shown() + self.controller_feed.watched())
+        self.viewer_feed.request(readback, host.graph, {**host.viewers(), **maps}, n)
 
     def _preview_sizes(self, host):
         """{key: (instance id, box)} of the previews to read back now: the thumbnails due and the

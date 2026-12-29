@@ -6,9 +6,11 @@
 // picture: its key colour)
 // (the host's pick address, x y, -1..+1 across the picture, +y down; the picture is drawn
 // whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
+// The Mapping pane's live picture (#952) comes the same way, onto a canvas of its own (viewerPanes.own).
 const viewerPanes = (() => {
   const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
   let ws = null, root = null, sig = "", sentShow = "";
+  let own = null;           // another pane's own picture (#952): {canvas, key() (null: none now), drew(key or null)}
   function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker or Key
     if (!p.tracker || !p.canvas.width) return;
     const r = p.canvas.getBoundingClientRect(), cw = p.canvas.width, ch = p.canvas.height;
@@ -38,10 +40,13 @@ const viewerPanes = (() => {
   function showing() {
     const out = {};
     if (document.visibilityState === "hidden") return out;
-    for (const [id, p] of Object.entries(panes)) {
-      const r = p.box.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    const size = (id, el) => {
+      const r = el.getBoundingClientRect(), d = window.devicePixelRatio || 1;
       if (r.width > 0 && r.height > 0) out[id] = [Math.round(r.width * d), Math.round(r.height * d)];
-    }
+    };
+    for (const [id, p] of Object.entries(panes)) size(id, p.box);
+    const asked = own && own.key();
+    if (asked) size(asked, own.canvas);
     return out;
   }
   function tell(force) {
@@ -50,12 +55,15 @@ const viewerPanes = (() => {
   }
   function draw(data) {
     const v = new DataView(data), w = v.getUint32(0, true), h = v.getUint32(4, true), n = v.getUint32(12, true);
-    const id = new TextDecoder().decode(new Uint8Array(data, 16, n)), p = panes[id];
+    const id = new TextDecoder().decode(new Uint8Array(data, 16, n));
+    const mine = !!own && id === own.key(), p = mine ? own : panes[id];
     if (!p) return;
-    const gl = p.gl;
+    if (mine && !w) return own.drew(null);      // no picture there now (viewer_feed.py)
+    const gl = p.gl || (p.gl = glFor(p.canvas));
     if (p.canvas.width !== w || p.canvas.height !== h) { p.canvas.width = w; p.canvas.height = h; gl.viewport(0, 0, w, h); }
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(data, 16 + n));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (mine) return own.drew(id);
     p.draws.push(performance.now()); p.count++;
     if (p.draws.length > 400) p.draws.splice(0, 200);
   }
@@ -137,5 +145,6 @@ const viewerPanes = (() => {
     return {id, cap: p.cap, frames: p.count, seconds: span / 1000,
             fps: span >= 1000 ? recent.length / (span / 1000) : 0};
   });
-  return {update, box: id => panes[id] ? panes[id].box : null, caption: id => panes[id] ? panes[id].label : null};
+  function ownPicture(pane) { own = pane; resized.observe(pane.canvas); }     // told as its size changes
+  return {update, own: ownPicture, box: id => panes[id] ? panes[id].box : null, caption: id => panes[id] ? panes[id].label : null};
 })();
