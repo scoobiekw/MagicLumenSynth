@@ -558,7 +558,7 @@ An Effect that makes part of its picture transparent: by a screen's color (a chr
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
 
 **Luma key**:
-An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads brightness as the Key does, and is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
+An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads black as the Key does, by the picture's brightness over black, and white by the pixel's own color, so a white picture that was cropped, turned, scaled or faded is keyed out whole, with no gray line at its edge. It is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
 _Avoid_: luma keyer, black key
 
 **Shape mask**:

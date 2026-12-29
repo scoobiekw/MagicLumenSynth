@@ -83,10 +83,6 @@ to fill the frame first, and position and turn work on that, so the pan stays ne
   of the Media, ahead of any Luma key.
 - To cut the finished picture, shadow and all, crop after the **Drop shadow**.
 
-If you crop ahead of a Luma key that takes white out, and the Shape mask's **rest** is **keep**, a faint line
-can show along the cut: the Luma key reads a white pixel that is half cut as gray, and keeps it. Set **rest** to
-**clear**, or crop after the Drop shadow.
-
 To play a side from a controller, right-click it and put it on its Group or in the Perform view.
 
 ## Strobe
