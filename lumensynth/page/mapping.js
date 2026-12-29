@@ -106,11 +106,11 @@ function mapSees({x, y}, fw, fh, sw, sh, points) {
 }
 // Where dragged corners land with Snap on (#960), as mapping.py's snap() has the host do it: the one
 // nearest one of `targets` within radii [rx, ry] (frame fractions) lands on it, else across and down
-// each take the nearest of the frame's edges and centre; the others move as far with it. `axis` ("x"
+// each take the nearest of `lines` (the frame's edges and centre); the others move as far. `axis` ("x"
 // or "y"): the drag is held to it, so only that one moves. {points: the corners' places, dx, dy: how
 // far the snap moved them, x, y: where it took them across and down (or null), corner: the corner it
 // took (or null), axis}
-function mapSnap(moved, targets, [rx, ry], axis = null) {
+function mapSnap(moved, targets, [rx, ry], lines, axis = null) {
   const out = {points: moved.map(p => p.slice()), dx: 0, dy: 0, x: null, y: null, corner: null, axis};
   let best = null;
   moved.forEach(([x, y], i) => {
@@ -124,7 +124,7 @@ function mapSnap(moved, targets, [rx, ry], axis = null) {
     if (axis && axis !== name) return;
     let hit = best && {i: best.i, where: best.at[a]};
     if (!hit) moved.forEach((p, i) => {
-      for (const line of [0, 0.5, 1]) {
+      for (const line of lines) {
         const far = Math.abs(line - p[a]);
         if (far <= r && (!hit || far < hit.far)) hit = {i, where: line, far};
       }
@@ -2199,7 +2199,7 @@ const mappingPane = (() => {
     for (const [k, [px, py]] of Object.entries(drag.from)) moves[k] = [px + dx, py + dy];
     const corners = Object.keys(moves).filter(k => { const [id, n] = parse(k); return surface(id) && !Array.isArray(n); });
     const radii = snapOn && !drag.mod && corners.length ? [SNAP_PX / fw, SNAP_PX / fh] : null;
-    drag.guides = radii && mapSnap(corners.map(k => moves[k]), snapTargets(corners), radii, axis);
+    drag.guides = radii && mapSnap(corners.map(k => moves[k]), snapTargets(corners), radii, CFG.mapping.snap_lines, axis);
     if (!drag.guides) return [moves, moves, {}];
     const shown = {};
     for (const [k, [x, y]] of Object.entries(moves)) shown[k] = [x + drag.guides.dx, y + drag.guides.dy];

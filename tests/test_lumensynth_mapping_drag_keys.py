@@ -122,7 +122,7 @@ SNAPS = [  # moved corners, target corners, radii, axis
 
 def test_the_panes_preview_snaps_as_the_host_does():
     got = node(f"{page_code('mapSnap')}\nconsole.log(JSON.stringify({json.dumps(SNAPS)}"
-               ".map(([m, t, r, a]) => mapSnap(m, t, r, a).points)));")
+               f".map(([m, t, r, a]) => mapSnap(m, t, r, {json.dumps(mapping.SNAP_LINES)}, a).points)));")
     for (moved, targets, radii, axis), page in zip(SNAPS, got):
         host = mapping.snap(dict(enumerate(moved)), targets, radii, axis)
         assert page == [pytest.approx(host[i]) for i in range(len(moved))], (moved, targets, axis)
