@@ -279,10 +279,23 @@ function canvasShade(count, w, h) {
     }
   return out;
 }
+// What Fit takes into the Canvas view (#958): the picture and every point of every region drawn,
+// [x0, y0, x1, y1] in picture fractions. A point thrown far off counts no further than 10 pictures
+// out, so the picture never shrinks to nothing (as the Mapping pane's contentBox does)
+function canvasBox(regions) {
+  const box = [0, 0, 1, 1];
+  for (const region of regions)
+    for (const p of region.points)
+      for (let i = 0; i < 2; i++) {
+        const v = Math.min(Math.max(p[i] || 0, -10), 11);
+        box[i] = Math.min(box[i], v); box[i + 2] = Math.max(box[i + 2], v);
+      }
+  return box;
+}
 // ---------------------------------------------------------------- Canvas view (#463)
 // The Canvas pane (docs/adr/0011; GLOSSARY "Canvas view"): the input
 // picture most surfaces take (its box's thumbnail, /api/preview, retaken after an edit),
-// fitted to the pane at the canvas's shape, shaded from the host's Overlap picture (gaps dimmed,
+// at the canvas's shape, shaded from the host's Overlap picture (gaps dimmed,
 // Overlaps striped: canvasShade, #464), with every Mapping's input regions outlined on top
 // (canvasScene) and the Mappings list beside it (mappingList). With two or more input pictures wired
 // into the Mappings, a picker at the top shows another (#467: the page's own, not saved); the
@@ -294,12 +307,20 @@ function canvasShade(count, w, h) {
 // edit, one undo step a drag); while its picture has the focus the arrows nudge the picked region
 // and Ctrl+Z / Ctrl+Y undo and redo the last Mapping edited here (keys.py's Canvas scope). It
 // follows the host's state, so changes from the Mapping pane, OSC or another window show.
+// The picture moves as the Mapping pane's stage does (#958, #955, with its sums: mapping.js's
+// MAP_VIEW, mapFit, mapZoom, mapReach and mapSees): panned and zoomed as Mouse navigation says,
+// with scrollbars while something is out of view, and Fit (the button, F, Ctrl/Cmd+0) for the
+// picture and every region. The view is this window's, not saved.
 const canvasPane = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   let box, says, stage, frame, img, shade, svg, list, none, state = null, scene = null, listSig = "";
   let picker, chosen = null, pickerSig = "";   // the picture picker (#467) and its pick: this page's only, not saved
   let shaded = null, shading = false;       // the Overlap picture's URL drawn in shade, and one loading
   let shown = {src: null, frame: -1}, loading = false, fw = 1, fh = 1;
+  // the views, one for each canvas size and picture shown: {box} follows the stage, fitting it
+  // (Fit), until a pan or zoom makes it {s, x, y}; placed: the one on screen; panning: a pan drag
+  let views = {}, placed = null, panning = null, zooming = null, fitBtn, patchSeen = null;
+  const bars = {}, reach = {};              // the scrollbars "x" and "y", and how far each goes (mapReach)
   const NARROW = 480;                       // px: a pane narrower than this has the list below the picture
   const HANDLE_PX = 8, MOVE_PX = 3;         // on screen: how near a corner picks it; how far before a press is a drag
   // a drag's points as last sent {mapping, surface, points: [[n, x, y]], until}, drawn till the host
@@ -323,13 +344,23 @@ const canvasPane = (() => {
       });
     }
   }
+  // its view's (#958): taken during a drag too, where they do nothing, so that Ctrl+- never zooms
+  // the page and moves the stage under the pointer
+  const viewKey = fn => () => { if (!placed) return false; fn(); };
+  keyBindings.on("canvas_fit", viewKey(fitView));
+  keyBindings.on("canvas_zoom_in", viewKey(() => zoomBy(1.25)));
+  keyBindings.on("canvas_zoom_out", viewKey(() => zoomBy(1 / 1.25)));
   function build() {
     box = el("div", {className: "box", id: "canvas"});
     box.append(el("h2", {textContent: "Canvas"}));
     picker = el("select", {className: "picture-pick", hidden: true,
                            title: "The input picture shown: the surfaces taking another aren't drawn (this page only: not saved)"});
     picker.onchange = () => { chosen = picker.value; draw(); };
-    box.append(picker);
+    fitBtn = el("button", {className: "small", textContent: "Fit"});
+    fitBtn.onclick = fitView;
+    const head = el("div", {className: "canvas-head"});
+    head.append(picker, fitBtn);
+    box.append(head);
     says = el("div", {className: "hint"});
     const body = el("div", {className: "canvas-body"});
     stage = el("div", {className: "canvas-stage", tabIndex: 0});
@@ -339,45 +370,199 @@ const canvasPane = (() => {
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     shade = el("canvas", {className: "shade"});
     frame.append(img, none, shade, svg);
-    stage.append(frame);
+    bars.x = makeBar("x"); bars.y = makeBar("y");
+    stage.append(frame, bars.x, bars.y);
     list = el("ul", {className: "canvas-list", title: "The patch's Mappings: click one to pick it, double-click to edit it in the Mapping pane"});
     body.append(stage, list);
     box.append(says, body);
-    const where = e => {                    // the pointer on the picture, 0..1
+    const where = e => {                    // the pointer on the picture, 0..1 (past them outside it)
       const r = frame.getBoundingClientRect();
       return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
     };
-    // a press on a region (or a corner of the picked one) picks it and may drag it; a double-
-    // click's second press only brings the Mapping pane forward (ondblclick)
-    svg.onpointerdown = e => {
-      if (e.button !== 0 || !scene) return;
-      stage.focus();
-      const p = where(e), r = e.detail < 2 && canvasEdit.down(scene, p, [HANDLE_PX / fw, HANDLE_PX / fh]);
-      if (!r) return;
-      e.preventDefault();
-      press = {x: e.clientX, y: e.clientY, moved: false};
-      svg.setPointerCapture(e.pointerId);
-      pick(r.mapping, r.surface, false);
+    // a press: a pan drag (Mouse navigation's, #455) from anywhere on the stage; else on a region (or
+    // a corner of the picked one) it picks it and may drag it, a double-click's second press only
+    // bringing the Mapping pane forward (ondblclick); else, where a drag on the background pans, that
+    stage.onpointerdown = e => {
+      if (!scene || !placed || press || panning) return;
+      const pans = graphDrag(e, false, mouseNav) === "pan";
+      if (!pans && e.button !== 0) return;
+      stage.focus({preventScroll: true});
+      if (!pans) {
+        const r = e.detail < 2 && canvasEdit.down(scene, where(e), [HANDLE_PX / fw, HANDLE_PX / fh]);
+        if (r) {
+          press = {x: e.clientX, y: e.clientY, moved: false};
+          svg.setPointerCapture(e.pointerId);
+          pick(r.mapping, r.surface, false);
+          return;
+        }
+        if (graphDrag(e, true, mouseNav) !== "pan") return;
+      }
+      panning = {x: e.clientX, y: e.clientY, from: {s: placed.s, x: placed.x, y: placed.y}, moved: false};
+      stage.setPointerCapture(e.pointerId);
     };
-    svg.onpointermove = e => {
-      if (!press) return;
-      if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < MOVE_PX) return;
-      press.moved = true;
+    stage.onpointermove = e => {
+      const from = panning || press;
+      if (!from || (!from.moved && Math.hypot(e.clientX - from.x, e.clientY - from.y) < MOVE_PX)) return;
+      from.moved = true;
+      if (panning) {
+        const {s, x, y} = panning.from;
+        stage.classList.add("panning");
+        moveView({s, x: x + unzoom(e.clientX - panning.x), y: y + unzoom(e.clientY - panning.y)});
+        return;
+      }
       live = canvasEdit.move(where(e));
       if (live) draw();
     };
-    svg.onpointerup = svg.onpointercancel = () => {
+    stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = () => {
+      if (panning) { panning = null; stage.classList.remove("panning"); return; }
       if (!press) return;
       press = null;
       if (live) live.until = Date.now() + 1000;
       canvasEdit.up();
     };
-    svg.ondblclick = e => { const r = scene && canvasHit(scene, where(e)); if (r) pick(r.mapping, r.surface, true); };
-    new ResizeObserver(() => {
+    stage.ondblclick = e => {
+      const r = scene && !e.target.closest(".canvas-scroll") && canvasHit(scene, where(e));
+      if (r) pick(r.mapping, r.surface, true);
+    };
+    // the press's own default (a text selection, the middle button's autoscroll) is stopped here, not
+    // at pointerdown: that would keep mousedown from the menu bar, and letting go of Alt would open it
+    stage.addEventListener("mousedown", e => e.preventDefault());
+    stage.addEventListener("contextmenu", e => {          // a right drag pans (#455); a Mac's Ctrl+click
+      if (mouseNav.pan === "middle_right" || (e.button === 0 && e.ctrlKey)) e.preventDefault();
+    });
+    stage.addEventListener("wheel", onWheel, {passive: false});
+    const watch = new ResizeObserver(() => {          // moved to another tile or window, or resized
       body.classList.toggle("narrow", body.clientWidth < NARROW);
-      if (state) draw();
-    }).observe(body);
+      if (placed && stage.clientWidth && stage.clientHeight) placed.seen = true;    // nothing left in view: Fit
+      if (state && stage.clientWidth) draw();       // hidden: the view is left alone
+    });
+    watch.observe(body);
+    watch.observe(stage);
     $("parked").append(box);                // a pane: tiles places it
+  }
+  // ---- the view (#958)
+  // The picture, placed as its view has it. A view follows the stage (Fit) until panned or zoomed,
+  // then stays; while a region is dragged it holds still, whatever the stage does
+  function placeFrame() {
+    const [w, h] = scene.size, sw = stage.clientWidth, sh = stage.clientHeight, key = `${w}x${h} ${scene.picture}`;
+    const same = !!placed && placed.key === key, held = same && !!press, points = scene.regions.flatMap(r => r.points);
+    const fitted = () => { views[key] = {box: canvasBox(scene.regions)}; return mapFit(w, h, sw, sh, views[key].box); };
+    let v = placed;
+    if (!held) v = !views[key] ? fitted() : views[key].box ? mapFit(w, h, sw, sh, views[key].box) : views[key];
+    let seen = !same || placed.seen;
+    if (!held && sw && sh) {                // an undo or a resize left nothing in view: Fit
+      const sees = mapSees(v, w * v.s, h * v.s, sw, sh, points);
+      if (!sees && seen) v = fitted();
+      else seen = sees;
+    }
+    placed = {key, s: v.s, x: v.x, y: v.y, w, h, sw, sh, seen};
+    fw = Math.max(1, Math.round(w * v.s)); fh = Math.max(1, Math.round(h * v.s));
+    Object.assign(frame.style, {left: v.x + "px", top: v.y + "px", width: fw + "px", height: fh + "px"});
+    const pans = mouseNav.pan === "middle_right" ? "right-drag" : "Alt+drag";
+    const tip = `Show the whole picture and every region (F); middle-drag or ${pans} pans, the wheel `
+      + `${mouseNav.wheel === "pan" ? "pans" : "zooms"}, ${MAC ? "Cmd" : "Ctrl"} + and - zoom`;
+    if (fitBtn.title !== tip) fitBtn.title = tip;
+  }
+  function moveView(v) {                    // a pan, zoom or scroll: the view stays where it is put
+    views[placed.key] = {s: v.s, x: v.x, y: v.y};
+    placed.seen = false;                    // moved away on purpose: no Fit for that
+    draw();
+  }
+  function fitView() {                      // F, Ctrl+0, the Fit button: the picture and every region
+    if (!placed || press || panning) return;
+    views[placed.key] = {box: canvasBox(scene.regions)};
+    draw();
+  }
+  function zoomAt(clientX, clientY, factor) {     // about that point of the window
+    if (!placed || !stage.clientWidth || press || panning) return;
+    const r = stage.getBoundingClientRect(), {w, h, sw, sh} = placed;
+    moveView(mapZoom(placed, [unzoom(clientX - r.left), unzoom(clientY - r.top)], factor,
+                     mapScale(w, h, sw, sh), mapFit(w, h, sw, sh, canvasBox(scene.regions)).s));
+  }
+  function zoomBy(factor) {                 // Ctrl/Cmd + and -: about the stage's middle
+    const r = stage.getBoundingClientRect();
+    zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
+  }
+  function onWheel(e) {                     // zooms about the pointer, or pans, as Mouse navigation says (#455)
+    e.preventDefault();
+    if (!placed || press || panning) return;          // the view holds still under a drag
+    if (wheelDoes(e, mouseNav) === "pan") {
+      const [dx, dy] = wheelPan(e);
+      return moveView({s: placed.s, x: placed.x + unzoom(dx), y: placed.y + unzoom(dy)});
+    }
+    const factor = Math.exp(-e.deltaY * 0.0015);
+    if (zooming) { zooming.factor *= factor; zooming.e = e; return; }   // a trackpad's many: one a frame
+    zooming = {e, factor};
+    requestAnimationFrame(() => {
+      const z = zooming;
+      zooming = null;
+      zoomAt(z.e.clientX, z.e.clientY, z.factor);
+    });
+  }
+  // the scrollbars, as the Mapping pane's: there while the picture or a region is out of view
+  function showBars() {
+    const HANDLE = 8;                       // half a handle, px: one at the very edge still counts
+    const points = scene.regions.flatMap(r => r.points);
+    const span = (i, at, length) => {
+      let lo = at, hi = at + length;
+      for (const p of points) {
+        const v = at + p[i] * length;
+        if (p[i] < 0 || p[i] > 1) { lo = Math.min(lo, v - HANDLE); hi = Math.max(hi, v + HANDLE); }
+      }
+      return [lo, hi];
+    };
+    reach.x = mapReach(...span(0, placed.x, fw), placed.sw);
+    reach.y = mapReach(...span(1, placed.y, fh), placed.sh);
+    for (const [bar, r, at, len] of [[bars.x, reach.x, "left", "width"], [bars.y, reach.y, "top", "height"]]) {
+      if (bar.hidden !== !r) bar.hidden = !r;
+      if (r) Object.assign(bar.firstChild.style, {[at]: r.at + 2 + "px", [len]: r.thumb - 4 + "px",
+                                                  [at === "left" ? "right" : "bottom"]: "auto"});
+    }
+  }
+  // a scrollbar (axis "x" or "y"): its thumb dragged moves the view; a press on its track pages that
+  // way; the wheel over it scrolls it
+  function makeBar(axis) {
+    const across = axis === "x";
+    const bar = el("div", {className: `canvas-scroll ${across ? "h" : "v"}`, hidden: true,
+                           title: "Scroll to the rest (the wheel zooms over the picture and scrolls here)"});
+    const thumb = el("div", {className: "thumb"});
+    bar.append(thumb);
+    const along = e => (across ? e.clientX : e.clientY);
+    const length = () => (across ? placed.sw : placed.sh), now = () => (across ? placed.x : placed.y);
+    const moveTo = (v, [lo, hi]) => {
+      const to = Math.min(hi, Math.max(lo, v));
+      moveView({s: placed.s, x: across ? to : placed.x, y: across ? placed.y : to});
+    };
+    // how far the view may go: the content's far edge to its near one, margin past each, or where it is
+    const limits = r => [now() - (r.b - length()), now() - r.a];
+    let thumbDrag = null;
+    bar.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation();
+      stage.focus({preventScroll: true});
+      const r = reach[axis];
+      if (e.button !== 0 || !r || press || panning) return;
+      if (e.target !== thumb) {             // the track: a view's length that way
+        const t = thumb.getBoundingClientRect(), before = along(e) < (across ? t.left : t.top);
+        return moveTo(now() + (before ? 1 : -1) * length() * 0.9, limits(r));
+      }
+      thumbDrag = {from: along(e), at: now(), limits: limits(r),
+                   per: (r.span - length()) / Math.max(1, r.track - r.thumb)};        // view px a thumb px
+      bar.setPointerCapture(e.pointerId);
+      thumb.classList.add("held");
+    });
+    bar.addEventListener("pointermove", e => {
+      if (thumbDrag) moveTo(thumbDrag.at - unzoom(along(e) - thumbDrag.from) * thumbDrag.per, thumbDrag.limits);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      bar.addEventListener(type, () => { thumbDrag = null; thumb.classList.remove("held"); });
+    }
+    bar.addEventListener("wheel", e => {
+      if (e.ctrlKey) return;                // a trackpad's pinch: the stage's zoom
+      e.preventDefault(); e.stopPropagation();
+      const r = reach[axis];
+      if (r && !press && !panning) moveTo(now() - (e.deltaY || e.deltaX), limits(r));
+    }, {passive: false});
+    return bar;
   }
   function pick(mid, surface, front) {
     mappingList.select(mid, surface, front).catch(() => { /* stopping */ });
@@ -386,6 +571,7 @@ const canvasPane = (() => {
   function update(s) {
     if (!box) build();
     state = s;
+    if (s.patches_opened !== patchSeen) { patchSeen = s.patches_opened; views = {}; placed = null; }   // another patch: fitted
     if (live && !press && !canvasEdit.dragging() && (Date.now() > live.until || shows(s, live))) live = null;
     afterLayout("canvas", () => { if (box.offsetParent !== null) draw(); });   // on screen (a layout read, after render's writes): draw
   }
@@ -455,13 +641,11 @@ const canvasPane = (() => {
     fill();
     const moving = live && scene.regions.find(r => r.mapping === live.mapping && r.surface === live.surface);
     if (moving) for (const [n, x, y] of live.points) moving.points[n - 1] = [x, y];   // a drag: ahead of the host
-    const [w, h] = scene.size, sw = stage.clientWidth, sh = stage.clientHeight;
-    const k = Math.min(sw / w, sh / h) || 1;
-    fw = Math.max(1, Math.round(w * k)); fh = Math.max(1, Math.round(h * k));
-    Object.assign(frame.style, {width: fw + "px", height: fh + "px"});
+    placeFrame();
     svg.setAttribute("width", fw); svg.setAttribute("height", fh);
     svg.setAttribute("viewBox", `0 0 ${fw} ${fh}`);
     svg.innerHTML = canvasSvg(scene, fw, fh);
+    showBars();
     const src = scene.picture, inst = src && state.instances.find(i => i.id === src);
     const mappings = state.instances.filter(i => i.mapping).length;
     const n = scene.regions.length, locked = scene.regions.filter(r => r.locked).length;

@@ -257,13 +257,15 @@ def test_handles_are_drawn_on_the_selected_unlocked_regions_corners(app):
 CANVAS = {"canvas_undo": ("Mod+Z",), "canvas_redo": ("Mod+Y", "Mod+Shift+Z"),
           **{f"canvas_nudge_{way}{size}": (mod + key,)
              for size, mod in (("", ""), ("_more", "Shift+"), ("_less", "Alt+"))
-             for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))}}
+             for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))},
+          # its view's (#958; test_lumensynth_canvas_stage.py drives them)
+          "canvas_fit": ("F", "Mod+0"), "canvas_zoom_in": ("Mod+Equal", "Mod+Shift+Equal"), "canvas_zoom_out": ("Mod+Minus",)}
 
 
 def test_the_canvas_scope_holds_the_canvas_views_keys_and_each_has_a_handler():
     assert keys.CANVAS in keys.SCOPES and keys.CANVAS in keys.PANES
     assert {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.CANVAS} == CANVAS
-    assert all(a.repeats for a in keys.ACTIONS if a.scope == keys.CANVAS)
+    assert {a.id for a in keys.ACTIONS if a.scope == keys.CANVAS and not a.repeats} == {"canvas_fit"}
     assert mapping.NUDGE.keys() == {"step", "shift", "alt"}
     text = page()
     assert 'keyBindings.pane("canvas",' in text
