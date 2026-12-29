@@ -399,3 +399,17 @@ def test_an_output_far_larger_than_the_canvas_still_reads(ctx):  # noqa: F811
         assert np.array_equal(output_picture(host)[:, :64], canvas_picture(host))
         host.load_patch(host.patch())
         host.run_frame()
+
+
+def test_a_copy_given_a_region_of_its_own_takes_that_region(ctx):  # noqa: F811
+    canvas = (600, 120)
+    with make_host(ctx) as host:
+        host.load_patch(patch(canvas, (192, 108), pixels=[30, 4], spacing=0.01))
+        host.run_frame()
+        here = rect(300, 8, 96, 54, canvas)
+        edit(host, {"op": "map_add", "id": "map1", "copy": "surface1", "surface": {"from": here}},
+             {"op": "map_add", "id": "map1", "copy": "surface1"})
+        host.run_frame()
+        given, plain = surface(host, n=1), surface(host, n=2)
+        assert given["from"] == here and "pixels" not in given
+        assert plain["pixels"] == [30, 4]                   # a plain copy is the same viewport

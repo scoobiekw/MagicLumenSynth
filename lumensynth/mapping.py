@@ -1047,6 +1047,8 @@ def _apply(mapping, edit):
         if edit.get("copy") is not None:
             base = copy.deepcopy(find(m, edit["copy"]))
             base.pop(LOCKED, None)              # a copy starts unlocked, as a copied Mapping does
+            if "from" in fields:                # a region of its own, not the source's 1:1 place
+                base.pop(PIXELS, None)
             fields = {**base, "name": f"{base['name']} copy", **fields}
         m["surfaces"].append(_surface({**surface(sid), **fields, "id": sid}))
         return m

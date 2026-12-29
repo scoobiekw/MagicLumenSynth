@@ -23,6 +23,7 @@ from key_dispatch import page_code  # noqa: E402
 from test_lumensynth_canvas_stage import CanvasStage  # noqa: E402
 from test_lumensynth_canvas_view import run_js  # noqa: E402
 from test_lumensynth_mapping_stage import CTRL  # noqa: E402
+from test_lumensynth_mapping_stage import Stage  # noqa: E402
 from test_lumensynth_mapping_stage import in_a_browser  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
@@ -122,6 +123,15 @@ def test_a_typed_place_moves_every_point_and_a_typed_size_scales_from_the_left_o
     assert [v for p in wide for v in p] == pytest.approx([0.1, 0.2, 0.3, 0.2, 0.35, 0.6, 0.1, 0.6])
     tall = viewport(f"viewportSet({skew}, [1000, 500], 3, 400)")
     assert [v for p in tall for v in p] == pytest.approx([0.1, 0.2, 0.5, 0.2, 0.6, 1.0, 0.1, 1.0])
+
+
+def test_a_typed_size_opens_a_region_that_has_none():
+    line = [[0.1, 0.2], [0.1, 0.2], [0.1, 0.6], [0.1, 0.6]]                 # no width, 200 px high
+    wide = viewport(f"viewportSet({line}, [1000, 500], 2, 250)")
+    assert [v for p in wide for v in p] == pytest.approx([0.1, 0.2, 0.35, 0.2, 0.35, 0.6, 0.1, 0.6])
+    flat = [[0.1, 0.2], [0.5, 0.2], [0.5, 0.2], [0.1, 0.2]]
+    tall = viewport(f"viewportSet({flat}, [1000, 500], 3, 100)")
+    assert [v for p in tall for v in p] == pytest.approx([0.1, 0.2, 0.5, 0.2, 0.5, 0.4, 0.1, 0.4])
 
 
 def test_the_mapping_panes_snap_takes_lines_for_each_way():
@@ -289,3 +299,42 @@ def test_the_switch_is_off_and_says_why_for_a_surface_that_isnt_straight(app):
         fields.shows(64, 36, 192, 108)
         stage.until(f"document.querySelector({json.dumps(fields.box())}).disabled")
         assert stage.page.evaluate("document.querySelector('#canvas .viewport .why').textContent") == "No 1:1: it is turned"
+
+
+def input_view(app, browser):
+    """The Mapping pane on map1's Input view: (stage, window point of a canvas px)."""
+    ok, got = app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": "mapping"}))
+    assert ok, got
+    stage = Stage(app, CanvasStage(app, browser).page)
+    page_probe.settle(browser, 2)
+    stage.until("!!document.querySelector('#mapping .map-frame')")
+    stage.page.evaluate("[...document.querySelectorAll('#mapping button')].find(b => b.textContent === 'Input').click()")
+    stage.until("!!document.querySelector('#mapping circle[data-key]')")
+    time.sleep(0.5)
+    return stage, lambda x, y: stage.at(x / SIZE[0], y / SIZE[1])
+
+
+@in_a_browser
+@pytest.mark.parametrize("off", [False, True])
+def test_a_drag_in_the_input_view_snaps_to_the_other_viewports_of_its_picture(app, off):
+    # off: the dragged surface is switched off and takes a picture no other surface does
+    second = surface(400, 220, pixels=[400, 220])
+    made = patch(surface(64, 36), second)
+    if off:
+        made["instances"].append({"id": "pattern2", "module": "pattern"})
+        made["instances"][1]["params"]["surface1_visible"] = False
+        made["wires"][0] = {"from": ["pattern2", "picture"], "to": ["map1", "picture1"]}
+    app.on_frame_thread(lambda: app.host.load_patch(made))
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        stage, at = input_view(app, browser)
+        stage.drag(at(160, 90), at(160 + 142, 90))          # its right side 2 px short of map2's left
+        left = 206 if off else 208
+        end = time.monotonic() + 10
+        while True:
+            ok, got = app.on_frame_thread(lambda: app.host.mapping("map1"))
+            assert ok, got
+            x = got["mapping"]["surfaces"][0]["from"][0][0] * SIZE[0]
+            if x == pytest.approx(left, abs=0.6) or time.monotonic() > end:
+                break
+            time.sleep(0.05)
+        assert x == pytest.approx(left, abs=0.6 if off else 1e-6)

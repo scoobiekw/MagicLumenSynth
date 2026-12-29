@@ -113,6 +113,8 @@ function mapSees({x, y}, fw, fh, sw, sh, points) {
   return (x < sw && x + fw > 0 && y < sh && y + fh > 0)
     || points.some(([u, v]) => x + u * fw > 0 && x + u * fw < sw && y + v * fh > 0 && y + v * fh < sh);
 }
+// whether Snap is on: the Mapping pane's button, and the Canvas view's drags go by it too (#972)
+function mapSnaps() { return localStorage.getItem("lumensynth.mapping.snap") !== "off"; }
 // Where dragged corners land with Snap on (#960), as mapping.py's snap() has the host do it: the one
 // nearest one of `targets` within radii [rx, ry] (frame fractions) lands on it, else across and down
 // each take the nearest of `lines` (the frame's edges and centre; or [across's, down's], with other
@@ -199,7 +201,7 @@ const mappingPane = (() => {
   let presses = [];                         // the last two presses on the stage: {sid (the surface under it), was
                                             //  (the one worked on before it), x, y, alt, mod, moved, count} or null
   let adding = null;                        // a row or column asked for: {mid, sid, line, at (where they stood), other}
-  let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
+  let snapOn = mapSnaps();
   let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
@@ -2416,7 +2418,9 @@ const mappingPane = (() => {
     const moving = new Set(corners.map(k => parse(k)[0])), first = surface([...moving][0]);
     const wire = first && ((state.graph && state.graph.wires) || []).find(w => w.to[0] === mid && w.to[1] === `picture${first.input}`);
     if (!wire) return [];
-    return canvasScene(state, mid, null, wire.from[0]).regions.filter(r => r.mapping !== mid
+    // canvasScene keeps to another picture when no switched-on surface takes the one asked for
+    const scene = canvasScene(state, mid, null, wire.from[0]);
+    return scene.picture !== wire.from[0] ? [] : scene.regions.filter(r => r.mapping !== mid
       || (!moving.has(r.surface) && surface(r.surface) && !paneHidden(surface(r.surface))));
   }
   // The dragged points (drag.from) moved and snapped. The whole selection takes one snap, so that it

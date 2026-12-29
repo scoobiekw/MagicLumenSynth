@@ -192,12 +192,14 @@ function viewportBox(points, [w, h]) {      // its bounding box, canvas px: [x, 
   return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 }
 // `points` with number i of viewportBox (0 x, 1 y, 2 width, 3 height) made `value` px: a place moves
-// them all as far, a size scales them from the left or top edge
+// them all as far, a size scales them from the left or top edge (one with no size opens there, its
+// corners to the side their number says)
 function viewportSet(points, size, i, value) {
   const box = viewportBox(points, size), a = i % 2;
-  return points.map(p => {
-    const q = p.slice();
-    q[a] = i < 2 ? p[a] + (value - box[a]) / size[a] : (box[a] + (p[a] * size[a] - box[a]) * value / box[i]) / size[a];
+  return points.map((p, n) => {
+    const q = p.slice(), far = a ? n > 1 : n === 1 || n === 2;   // on the bottom (down), the right (across)
+    q[a] = i < 2 ? p[a] + (value - box[a]) / size[a]
+      : (box[a] + (box[i] > 1e-6 ? (p[a] * size[a] - box[a]) * value / box[i] : far ? value : 0)) / size[a];
     return q;
   });
 }
@@ -561,7 +563,7 @@ const canvasPane = (() => {
         return;
       }
       // Snap is the Mapping pane's button, and Ctrl/Cmd stops it during a drag as there
-      const snaps = localStorage.getItem("lumensynth.mapping.snap") !== "off" && !e.ctrlKey && !e.metaKey;
+      const snaps = mapSnaps() && !e.ctrlKey && !e.metaKey;
       live = canvasEdit.move(where(e), snaps ? [SNAP_PX / fw, SNAP_PX / fh] : null);
       if (live) draw();
     };
