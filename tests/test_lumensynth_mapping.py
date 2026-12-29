@@ -127,7 +127,7 @@ def test_a_new_mapping_sends_its_input_unchanged(ctx):
         frame, direct = host.sent_frame("map1"), host.sent_frame("out1")
     assert frame.shape == (H, W, 4)
     assert np.abs(frame.astype(int) - direct.astype(int)).max() <= 1
-    assert "mapping" not in host_patch_instance(ctx, mapped(), "map1")      # and adds nothing to the patch
+    assert host_patch_instance(ctx, mapped(), "map1")["mapping"] == mapping.default()   # as a new one is
 
 
 def host_patch_instance(ctx, patch, iid):
@@ -379,7 +379,7 @@ def test_osc_nudges_a_whole_surface_by_output_pixels(ctx):
 def test_a_saved_patch_reopens_identical_and_one_without_a_mapping_loads_unchanged(ctx):
     with make_host(ctx) as host:
         host.load_patch(mapped(width=96))
-        assert "mapping" not in next(i for i in host.patch()["instances"] if i["id"] == "map1")
+        assert next(i for i in host.patch()["instances"] if i["id"] == "map1")["mapping"] == mapping.default()
         host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "points": [[2, 0.8, 0.1]]},
                           {"op": "map_add", "id": "map1", "surface": {"name": "Floor", "input": 2}}])
         saved = host.patch()

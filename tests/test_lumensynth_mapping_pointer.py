@@ -58,7 +58,7 @@ def patch(colour=BLACK, maps=("map1",), **params):
     wires = []
     for mid in maps:
         instances.append({"id": mid, "module": "mapping", "params": {"sender": mid, "edit": True, **params},
-                          "mapping": {"surfaces": [{"id": "surface1", "from": FULL, "to": FULL}]}})
+                          "mapping": {"surfaces": [{"id": "surface1", "from": FULL, "to": FULL}], "fit": True}})
         wires.append({"from": ["src1", "picture"], "to": [mid, "picture1"]})
     return {"format": 1, "instances": instances, "wires": wires}
 

@@ -8,7 +8,7 @@ the node graph's `position`) and its service (services.MappingService) draws it.
          "from": [[0, 0], [0.5, 0], [0.5, 1], [0, 1]],
          "to":   [[0.02, 0.05], [0.97, 0.0], [1.0, 0.96], [0.0, 1.0]],
          "flip": [false, false], "turn": 0, "soft": [0, 0.15, 0, 0]}],
-      "masks": [], "screen": {...}}
+      "masks": [], "screen": {...}, "fit": true}
 
 Every point is frame-relative 0..1, origin top-left, +y down (regions.py); corners run top-left,
 top-right, bottom-right, bottom-left. `from` is the surface's input region in its input picture
@@ -65,9 +65,18 @@ A surface may be 1:1 (#972, the Mapping as a **Viewport**): `pixels` [x, y], the
 input region in whole px of its input picture (the canvas's size). Its region is then the output's
 size from there, worked out in one place (placed()) whenever the output's size, the picture's or
 `pixels` changes, and the service copies those pixels in place of sampling them. Only a surface
-that fills its output straight can be (not_straight()): one that stops being loses `pixels`, and
-keeps the region it had. A move of its region keeps it, on whole px; any other change of the
-region drops it, as the blend helper does.
+that is drawn straight can be (unstraight()): one that stops being loses `pixels`, and keeps the
+region it had. A move of its region keeps it, on whole px; any other change of the region drops
+it, as the blend helper does.
+
+**Fit to a surface** (#973) is `fit`. On, everything here is drawn. Off, the first surface alone is
+drawn, straight over the whole output, with none of what fits a picture to a surface (drawn(): the
+one place that says so), and black past the picture's edge. Nothing is taken out of the patch, so
+on again gives back the same picture. A new Mapping starts with it off. A mapping from before the
+switch has none: it opens with it off only where that draws the same (plain(), and of() for what
+the instance's parameters hold), so every old patch sends what it did. An edit that fits the
+picture while it is off (a corner from OSC, a surface added, camera mapping, the blend helper)
+turns it on, so that nothing set goes unseen.
 
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
@@ -115,6 +124,7 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         its other fields. "pixels": [x, y] turns 1:1 on (refused where it can't be: not_straight()),
         null off, leaving the region where it is. "locked" is its padlock, an undo step as any of these; a hand edit may
         set it on a locked surface, and on a locked Mapping
+    {"op": "map_fit", "id", "fit": true | false}     Fit to a surface, on or off (an undo step)
     {"op": "map_cycle", "id", "surface"}
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
         (its top-left goes where the top-right corner is), for a surface pinned rotated; its
@@ -197,14 +207,19 @@ MAP_SELECT = "map_select"
 MAP_BLEND = "map_blend"
 MAP_KEYSTONE = "map_keystone"
 MAP_FRAME = "map_frame"         # the keystone frame alone (#314)
+MAP_FIT = "map_fit"             # Fit to a surface, on or off (#973)
+FIT = "fit"                     # the mapping's field for it
 KEYSTONE = "keystone"           # the mapping's field for its keystone frame
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
-       MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD, MAP_FRAME)                       # edits.py applies
+       MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD, MAP_FRAME, MAP_FIT)              # edits.py applies
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND,
             MAP_KEYSTONE)                                                       # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
+# the edits that can fit a picture to a surface: one that changes what is only drawn with Fit to a
+# surface on turns it on (apply())
+FITS = (MAP_POINTS, MAP_MESH, MAP_WELD, MAP_CYCLE, MAP_SURFACE, MAP_ADD, MAP_MASK)
 SNAP_LINES = (0.0, 0.5, 1.0)    # the frame's edges and centre, across and down, that corners snap to (#960)
 PIXELS = "pixels"               # a 1:1 surface's top-left in whole px of its input picture (#972)
 PIXELS_MOST = 1 << 20           # how far from the picture's top-left that may be, px
@@ -306,7 +321,7 @@ def surface(sid, name=None, **fields):
 
 def default():
     """The mapping of a Mapping that has none: it passes picture1 through."""
-    return {"surfaces": [surface("surface1")], "masks": []}
+    return {"surfaces": [surface("surface1")], "masks": [], FIT: False}
 
 
 def _readable(sid):
@@ -358,8 +373,8 @@ def _surface(raw):
         out["mesh"] = _mesh(raw["mesh"], f"surface {sid}'s mesh")
     if raw.get(PIXELS) is not None:
         out[PIXELS] = _pixels(raw[PIXELS], f"surface {sid}'s pixels")
-    if raw.get(PIXELS) is None or not_straight(out):
-        out.pop(PIXELS, None)
+    else:
+        out.pop(PIXELS, None)       # whether it may keep it is the whole mapping's (unstraight())
     return out
 
 
@@ -378,6 +393,46 @@ def not_straight(s):
     why = ("it has a mesh" if "mesh" in s else "it is turned" if s["turn"] else
            "it is flipped" if any(s["flip"]) else "its corners on the output are moved" if moved else None)
     return f"1:1 is for a surface that fills its output straight: {why}" if why else None
+
+
+def plain(mapping):
+    """Whether a normalized mapping draws the same with Fit to a surface on or off (#973): one
+    surface, filling the output straight with no soft edge, its viewport inside the picture, and no
+    mask, keystone frame or blend map."""
+    if len(mapping["surfaces"]) != 1 or mapping["masks"] or KEYSTONE in mapping or BLEND_MAP in mapping:
+        return False
+    s = mapping["surfaces"][0]
+    inside = all(-SAME <= v <= 1.0 + SAME for p in s["from"] for v in p)
+    return inside and not_straight(s) is None and not any(s["soft"])
+
+
+def drawn(mapping):
+    """What a Viewport Out draws of a normalized mapping, itself one: the mapping with Fit to a
+    surface on; off, its first surface straight over the whole output, without flips, turn, mesh or
+    soft edges, and no mask, keystone frame or blend map. The one place that says so (#973): the
+    service, the canvas's readers, the panes and 1:1 ask it. The mapping is left as it is."""
+    if mapping[FIT]:
+        return mapping
+    straight = {"to": regions.as_list(regions.FULL), "flip": [False, False], "turn": 0, "soft": list(NO_SOFT)}
+    surfaces = [{**{k: v for k, v in s.items() if k != "mesh"}, **straight} for s in mapping["surfaces"][:1]]
+    kept = {k: v for k, v in mapping.items() if k not in (KEYSTONE, BLEND_MAP, "welds")}
+    return {**kept, "surfaces": surfaces, "masks": []}
+
+
+def unstraight(mapping, s):
+    """Why the surface `s` of a normalized mapping can't be 1:1, or None: with Fit to a surface off
+    it is drawn straight whatever is stored (drawn()), else not_straight()."""
+    return not_straight(s) if mapping[FIT] else None
+
+
+def fitted_by_params(raw_instance):
+    """Whether a patch instance's parameters hold something that only a Viewport Out with Fit to a
+    surface on draws: a black level (set, or driven), a blend check, or edit mode's outlines. For a
+    patch from before the switch."""
+    params, mods = raw_instance.get("params") or {}, raw_instance.get("mods") or {}
+    level = params.get("black_level", 0)
+    return (isinstance(level, (int, float)) and level > 0 or "black_level" in mods
+            or params.get("blend_check", "off") not in ("off", None) or bool(params.get("edit")))
 
 
 def placed(mapping, output, picture):
@@ -838,6 +893,13 @@ def normalize(raw):
     ids = [s["id"] for s in out["surfaces"]] + [m["id"] for m in out["masks"]]
     if len(set(ids)) != len(ids):
         raise MappingError(f"every surface and mask needs its own id (got {ids})")
+    if FIT not in raw:                  # from before the switch: off only where that draws the same
+        out[FIT] = not plain(out)
+    elif not isinstance(raw[FIT], bool):
+        raise MappingError(f"Fit to a surface is true or false, not {raw[FIT]!r}")
+    for s in out["surfaces"]:
+        if PIXELS in s and unstraight(out, s):
+            del s[PIXELS]
     return out
 
 
@@ -894,8 +956,13 @@ def frame(mapping):
 
 
 def of(raw_instance):
-    """A patch instance's mapping (normalized; the default where it has none)."""
-    return normalize(raw_instance.get(FIELD))
+    """A patch instance's mapping (normalized; the default where it has none). One from before Fit
+    to a surface has it on too where the instance's parameters need it (fitted_by_params())."""
+    raw = raw_instance.get(FIELD)
+    m = normalize(raw)
+    if not (isinstance(raw, dict) and FIT in raw) and fitted_by_params(raw_instance):
+        m[FIT] = True
+    return m
 
 
 def items(mapping):
@@ -953,12 +1020,21 @@ def apply(mapping, edit, locked=False, picture=None):
     `locked` (the Mapping's own lock), any surface or mask. `picture`: the size of its input
     pictures (the canvas's), px, by which a moved 1:1 surface finds its new `pixels`. Raises
     MappingError."""
-    if edit.get(HAND) is not True:
-        return _one_to_one(mapping, _apply(mapping, edit), edit, picture)
     before = normalize(mapping)
-    after = _one_to_one(before, _apply(before, edit), edit, picture)
-    _refuse_locked(before, after, locked)
+    after = _apply(before, edit)
+    if edit.get("op") in FITS and not after[FIT] and _fitting(after) != _fitting(before):
+        after[FIT] = True
+    after = _one_to_one(before, after, edit, picture)
+    if edit.get(HAND) is True:
+        _refuse_locked(before, after, locked)
     return after
+
+
+def _fitting(mapping):
+    """What of a mapping is only drawn with Fit to a surface on, and is set by hand: each surface's
+    place on the output, flips, turn, soft edges and mesh, and the masks' shapes."""
+    return ([(s["to"], s["flip"], s["turn"], s["soft"], s.get("mesh")) for s in mapping["surfaces"]],
+            [{k: v for k, v in m.items() if k != "name"} for m in mapping["masks"]])
 
 
 def _one_to_one(before, after, edit, picture):
@@ -973,7 +1049,7 @@ def _one_to_one(before, after, edit, picture):
         if PIXELS not in s:
             continue
         old = was.get(s["id"])
-        if not_straight(s):
+        if unstraight(after, s):
             del s[PIXELS]
         elif old is not None and s["from"] != old:
             by = [(a - c, b - d) for (a, b), (c, d) in zip(s["from"], old)]
@@ -995,7 +1071,8 @@ def _bare(s):
 def _refuse_locked(before, after, whole):
     """Raise MappingError if `after` changes what is locked in `before` (both normalized): a locked
     surface, or, with `whole` (the Mapping's lock), any surface or mask, or their order."""
-    if whole and ([_bare(s) for s in before["surfaces"]] != [_bare(s) for s in after["surfaces"]]
+    if whole and (before[FIT] != after[FIT]
+                  or [_bare(s) for s in before["surfaces"]] != [_bare(s) for s in after["surfaces"]]
                   or before["masks"] != after["masks"] or before.get("welds", []) != after.get("welds", [])):
         raise MappingError("this Viewport Out is locked: unlock it above its surfaces")
     now = {s["id"]: s for s in after["surfaces"]}
@@ -1030,6 +1107,14 @@ def _apply(mapping, edit):
             m[KEYSTONE] = _frame(edit[KEYSTONE])
             if m[KEYSTONE] == regions.as_list(regions.FULL):
                 del m[KEYSTONE]                 # the output's corners: as a mapping without one
+        return m
+    if op == MAP_FIT:
+        if not isinstance(edit.get(FIT), bool):
+            raise MappingError(f"Fit to a surface is true or false, not {edit.get(FIT)!r}")
+        m[FIT] = edit[FIT]
+        for s in m["surfaces"]:                 # turned on over a warp: not 1:1 any more
+            if PIXELS in s and unstraight(m, s):
+                del s[PIXELS]
         return m
     if op == MAP_SCREEN:
         screen = edit.get("screen")
@@ -1096,7 +1181,7 @@ def _apply(mapping, edit):
         for key in ("name", "input", "flip", "turn", "soft", PIXELS, LOCKED):
             if key in edit:
                 s[key] = edit[key]
-        if edit.get(PIXELS) is not None and (why := not_straight(_surface(s))):
+        if edit.get(PIXELS) is not None and (why := unstraight(m, _surface(s))):
             raise MappingError(why)
     elif op == MAP_CYCLE:
         s["turn"] = (s.get("turn", 0) + 1) % 4
@@ -1518,6 +1603,7 @@ def blend(mappings, columns, rows, overlap=OVERLAP):
     for i, m in enumerate(mappings):
         (x0, x1, left, right), (y0, y1, top, bottom) = _spans(columns, across)[i % columns], _spans(rows, down)[i // columns]
         m = normalize(m)
+        m[FIT] = True                           # soft edges: a projector's
         for s in m["surfaces"]:
             s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
             s.pop(PIXELS, None)
@@ -1669,6 +1755,7 @@ def blend_unmatched(mappings, columns, rows, sizes, **kw):
     for m, part in zip(mappings, layout_unmatched(columns, rows, sizes, **kw)["parts"]):
         x0, y0, x1, y1 = part["region"]
         m = normalize(m)
+        m[FIT] = True
         for s in m["surfaces"]:
             s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
             s.pop(PIXELS, None)
@@ -1758,6 +1845,9 @@ class Mappings:
                 raise MappingError(f"the mapping file's blend is an object, not {blend!r}")
             out["blend"] = {k: blend[k] for k in BLEND_PARAMETERS
                             if not isinstance(blend.get(k), bool) and isinstance(blend.get(k), (int, float))}
+        kept = doc.get("mapping")               # a file from before Fit to a surface: as a patch is
+        if not (isinstance(kept, dict) and FIT in kept) and fitted_by_params({"params": out.get("blend")}):
+            out["mapping"][FIT] = True
         return out
 
 
