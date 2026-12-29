@@ -39,7 +39,7 @@ from .plain_copy import plain_copy
 
 UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own) and OSC's names
 LIMIT = 200                                 # steps kept
-LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, performance_marks.FIELD, controller_flag.FIELD)   # a box's fields that are the graph's
+LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, mapping.KEYSTONE_LOCKED, performance_marks.FIELD, controller_flag.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
 FIELDS = (groups.FIELD, perform.FIELD, controller_layout.FIELD)     # the patch's fields a step keeps, beside its instances and wires
 

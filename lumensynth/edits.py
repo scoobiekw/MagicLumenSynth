@@ -44,7 +44,8 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         a Group's) without a colour gets the first one free.
     {"op": "lock", "id": "mapping1", "locked": true}: a Mapping's Lock (#465, docs/adr/0011), kept
         as "locked": true (false: the field left out). The Canvas view and the Mapping pane's edits
-        ({"hand": true}, mapping.py) respect it. Compiles
+        ({"hand": true}, mapping.py) respect it. With "part": "keystone" it is the keystone's own
+        lock instead ("keystone_locked"), which the pane's edits respect. Compiles
         nothing; a step of the node graph's Undo, as colour is. A Mapping added (a copy, a
         Group's) starts unlocked.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
@@ -210,6 +211,7 @@ def _add(patch, inst, base_name=None):
         inst.pop(mapping.COLOUR, None)          # a copy of a Mapping: with_colours gives it one free
     if inst["module"] == mapping.MODULE:
         inst.pop(mapping.LOCKED, None)          # a new Mapping (a copy too) starts unlocked (#465)
+        inst.pop(mapping.KEYSTONE_LOCKED, None)
     patch["instances"].append(inst)
     return inst
 
@@ -299,10 +301,14 @@ def apply(patch, edits, main_ports=None, base_name=None):
                 raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a lock")
             if not isinstance(edit.get("locked"), bool):
                 raise ManifestError(f"a lock edit has locked true or false, not {edit.get('locked')!r}")
+            part = edit.get("part")
+            if part not in (None, mapping.KEYSTONE):
+                raise ManifestError(f"a lock edit's part is {mapping.KEYSTONE!r} or left out, not {part!r}")
+            field = mapping.KEYSTONE_LOCKED if part else mapping.LOCKED
             if edit["locked"]:
-                inst[mapping.LOCKED] = True
+                inst[field] = True
             else:
-                inst.pop(mapping.LOCKED, None)
+                inst.pop(field, None)
         elif op == NAME:
             iid = _find(patch, edit.get("id"))
             name = edit.get("name")

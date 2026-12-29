@@ -177,6 +177,7 @@ const mappingPane = (() => {
   };
   const maskKeys = m => m.points.map((_, i) => key(m.id, i + 1));
   const mapLocked = () => !!(info && info.locked);            // the Mapping's own lock: every surface and mask
+  const keyLocked = () => !!(info && info.keystone_locked);   // the keystone's own, which that one doesn't set
   const locked = s => mapLocked() || !!s.locked;
   const paneHidden = s => hiddenHandles.has(`${mid}/${s.id}`);
   const hiddenIn = id => [...hiddenHandles].filter(k => k.startsWith(`${id}/`)).map(k => k.slice(id.length + 1));
@@ -284,7 +285,10 @@ const mappingPane = (() => {
                           + "a perspective correction of the whole output (a knocked or keystoned projector). Arrows nudge the picked corner", () => {
                  keyOn = !keyOn; kSel = null; draw(); }),
                reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
-                             () => mid && edit([{op: "map_keystone", id: mid, reset: true}]))};
+                             () => mid && edit([{op: "map_keystone", id: mid, reset: true}])),
+               lock: button("Lock keystone", "Nothing in this pane moves or resets the keystone while this is on, Undo included. "
+                          + "The Mapping's own lock leaves the keystone free; OSC and controllers still move it",
+                          () => mid && edit([{op: "lock", id: mid, locked: !keyLocked(), part: "keystone"}]))};
     checkSel = el("select", {ariaLabel: "Blend check",
                              title: "Blend check: a flat color through the soft edges in place of the picture, to see the overlap on the wall. "
                                     + "White or gray should look even across the overlap; black shows only Black level"});
@@ -464,7 +468,7 @@ const mappingPane = (() => {
     maskBox = el("div", {className: "map-fields"});
     maskBox.append(section("mask", "Mask", true, ...maskPart.fields));
     const keyRow = el("div", {className: "row"});
-    keyRow.append(keyBtns.on, keyBtns.reset);
+    keyRow.append(keyBtns.on, keyBtns.reset, keyBtns.lock);
     projBox = el("div", {className: "map-projector"});
     sects.keystone = section("keystone", "Keystone", true, keyRow);
     sects.blend = section("blend", "Blend helper", true, blendBox, blendRow, overlapRow, feetRow, blendView, blendSays, fitRow);
@@ -1076,7 +1080,8 @@ const mappingPane = (() => {
   function moving() {
     if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
-    if (view === "to" && keyOn && kSel) return [`Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
+    if (view === "to" && keyOn && kSel) return [keyLocked() ? "Nothing moves: the keystone is locked"
+      : `Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
     if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];    // but for the keystone, above
     const picked = new Map();               // owner id -> its picked points
     for (const k of sel) {
@@ -1132,12 +1137,15 @@ const mappingPane = (() => {
     const inst = state && state.instances.find(i => i.id === mid);
     if (!inst || !local) return null;
     const on = screenOf(inst);
-    setText(where.wall, !on.live ? on.at
+    const mine = param("blackout"), dark = state.blackout && state.blackout.on ? "black: Blackout is on"
+      : mine && mine.value ? "the picture is black: this Mapping's blackout is on" : "";
+    setText(where.wall, dark ? `${on.live ? `${on.at}, but` : "On no screen, and"} ${dark}`
+      : !on.live ? on.at
       : `${on.at}: ${view === "camera" ? "dragging these corners changes nothing until you press Apply" : on.does}`);
-    where.wall.classList.toggle("live", !!on.live);
-    setText(screenLine, on.live ? `${on.short === "in a window" ? "In a window" : on.at}: live`
+    where.wall.classList.toggle("live", !!on.live && !dark);
+    setText(screenLine, on.live ? `${on.short === "in a window" ? "In a window" : on.at}: ${dark ? "black" : "live"}`
                                 : on.short === "opening" ? "Opening its projector window…" : "On no screen");
-    screenLine.classList.toggle("live", !!on.live);
+    screenLine.classList.toggle("live", !!on.live && !dark);
     const cur = surface(current), n = cur ? cur.input : 1;
     const wired = ((state.graph && state.graph.wires) || []).filter(w => w.to[0] === mid && /^picture\d+$/.test(w.to[1]));
     const wire = wired.find(w => w.to[1] === `picture${n}`);
@@ -1302,7 +1310,9 @@ const mappingPane = (() => {
     if (other) second.wrap.classList.toggle("active", stage !== mainStage);
     for (const pid in toggles) { const p = param(pid); toggles[pid].classList.toggle("on", !!(p && p.value)); }
     keyBtns.on.classList.toggle("on", keyOn);
-    keyBtns.on.hidden = keyBtns.reset.hidden = view !== "to";
+    keyBtns.on.hidden = keyBtns.reset.hidden = keyBtns.lock.hidden = view !== "to";
+    keyBtns.lock.classList.toggle("on", keyLocked());
+    keyBtns.reset.disabled = keyLocked();
     drawSnap();
     camWrap.style.display = view === "camera" ? "" : "none";
     if (view === "camera") {
@@ -1677,7 +1687,8 @@ const mappingPane = (() => {
         const c = svgEl("rect", {x: px - 7, y: py - 7, width: 14, height: 14, class: "khandle" + (kSel === i + 1 ? " selected" : "")});
         c.dataset.kcorner = i + 1;
         const t = svgEl("title", {});
-        t.textContent = `Keystone corner ${i + 1}: drag it, and the whole output follows`;
+        t.textContent = keyLocked() ? `Keystone corner ${i + 1}: locked (Lock keystone)`
+          : `Keystone corner ${i + 1}: drag it, and the whole output follows`;
         c.append(t);
         svg.append(c);
       });
@@ -1867,7 +1878,7 @@ const mappingPane = (() => {
   const CORNERS = ["top-left", "top-right", "bottom-right", "bottom-left"];
   function onePoint() {                     // {what, xy (frame-relative), set(x, y)} of the one point picked, or null
     if (view === "to" && keyOn && kSel && kframe) {
-      return {what: `Keystone frame: ${CORNERS[kSel - 1]}`, xy: kframe[kSel - 1],
+      return {what: `Keystone frame: ${CORNERS[kSel - 1]}`, xy: kframe[kSel - 1], held: keyLocked(),
               set: (x, y) => edit([{op: "map_keystone", id: mid, points: [[kSel, x, y]]}])};
     }
     if (sel.size !== 1) return null;
@@ -1888,7 +1899,7 @@ const mappingPane = (() => {
   const pxText = v => String(Math.round(v * 100) / 100);
   function drawPoint() {
     const p = onePoint(), [w, h] = size();
-    pointFields.x.disabled = pointFields.y.disabled = !p;
+    pointFields.x.disabled = pointFields.y.disabled = !p || !!p.held;
     pointFields.what.textContent = p ? p.what : "Select one point to type its place";
     if (!p) { pointFields.x.value = pointFields.y.value = ""; return; }
     if (document.activeElement !== pointFields.x) pointFields.x.value = pxText(p.xy[0] * w);
@@ -2029,6 +2040,7 @@ const mappingPane = (() => {
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
       picked = false;
+      if (keyLocked()) { draw(); return; }  // picked, so the lines say why it stays
       drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};
       stage.setPointerCapture(e.pointerId);
       drawOverlay();
@@ -2229,6 +2241,7 @@ const mappingPane = (() => {
   };
   function nudge([dx, dy], step) {          // the picked keystone corner, else the selected points
     if (keyOn && kSel && view === "to") {
+      if (keyLocked()) return;
       const [w, h] = info.size, [x, y] = kframe[kSel - 1];
       kframe[kSel - 1] = [x + dx * step / w, y + dy * step / h];
       edit([{op: "map_keystone", id: mid, points: [[kSel, x + dx * step / w, y + dy * step / h]]}]);

@@ -3416,6 +3416,7 @@ class Host:
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
                     "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "locked": inst.extra.get(mapping_module.LOCKED) is True,
+                    "keystone_locked": inst.extra.get(mapping_module.KEYSTONE_LOCKED) is True,
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -4424,10 +4425,11 @@ class Host:
                         inst.extra.pop(matrix_module.LABELS, None)
                 if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
                     inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
-                if raw.get(mapping_module.LOCKED) is True:      # a Mapping's lock (#465)
-                    inst.extra[mapping_module.LOCKED] = True
-                else:
-                    inst.extra.pop(mapping_module.LOCKED, None)
+                for lock in (mapping_module.LOCKED, mapping_module.KEYSTONE_LOCKED):   # a Mapping's locks (#465)
+                    if raw.get(lock) is True:
+                        inst.extra[lock] = True
+                    else:
+                        inst.extra.pop(lock, None)
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
@@ -4529,6 +4531,8 @@ class Host:
                 out += [{**m, "id": raw["id"], **hand} for m in moves]     # the pane's move stays the pane's
                 continue
             if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
+                if e.get(mapping_module.HAND) is True and raw.get(mapping_module.KEYSTONE_LOCKED) is True:
+                    raise ManifestError(f"{raw['id']}: the keystone is locked: unlock it beside the Keystone button")
                 inst = self.graph.instances[raw["id"]]
                 try:
                     moves = mapping_module.keystone(mapping_module.of(raw), e,
@@ -4545,6 +4549,10 @@ class Host:
                 continue
             if e.get(mapping_module.HAND) is True and raw.get(mapping_module.LOCKED) is True:     # before it steps
                 raise ManifestError(f"{raw['id']}: this Mapping is locked: unlock it above its surfaces")
+            if e.get(mapping_module.HAND) is True and raw.get(mapping_module.KEYSTONE_LOCKED) is True:
+                then = history.peek(back=op == mapping_module.MAP_UNDO)
+                if then is not None and mapping_module.frame(then) != mapping_module.frame(mapping_module.of(raw)):
+                    raise ManifestError(f"{raw['id']}: the keystone is locked: unlock it to undo or redo its move")
             to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
             if to is not None:              # else nothing to undo (or redo): nothing changes
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})

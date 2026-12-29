@@ -268,3 +268,37 @@ def test_another_patch_opened_hides_no_handles(app):
         assert app.post("/api/patch/open", {"name": "hidden handles"})["ok"]
         assert app.post("/api/select", {"instance": "map1"})["ok"]
         until(page, "mappingReport().surfaces === 6 && mappingReport().hidden.length === 0")
+
+
+def test_lock_keystone_holds_the_frame_in_the_pane_and_says_so(app):
+    reset(app)
+
+    def button(name):
+        return f"[...document.querySelectorAll('#mapping button')].find(b => b.textContent === '{name}')"
+
+    def key(page, name, code):
+        for kind in ("keyDown", "keyUp"):
+            page.call("Input.dispatchKeyEvent", type=kind, key=name, code=name, windowsVirtualKeyCode=code)
+
+    with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as page:
+        opened(app, page)
+        page.evaluate(f"{button('Keystone')}.click()")
+        page.evaluate(f"{button('Lock keystone')}.click()")
+        until(page, f"{button('Lock keystone')}.classList.contains('on')")
+        colour = "getComputedStyle({}).borderTopColor"
+        for name in ("Keystone", "Lock keystone"):      # on, and seen to be: in the right column too
+            assert page.evaluate(colour.format(button(name))) != page.evaluate(colour.format(button("Reset frame")))
+        assert page.evaluate(f"{button('Reset frame')}.disabled") is True
+        before = of(app)["mapping"]
+        assert before["keystone_locked"] is True and before["locked"] is False
+        x, y = page.evaluate("(r => [r.left + r.width / 2, r.top + r.height / 2])"
+                             "(document.querySelector('#mapping rect.khandle').getBoundingClientRect())")
+        for kind, to in (("mousePressed", 0), ("mouseMoved", 40), ("mouseReleased", 40)):
+            page.call("Input.dispatchMouseEvent", type=kind, x=x + to, y=y + to, button="left", clickCount=1)
+        until(page, f"{MOVING} === 'Nothing moves: the keystone is locked'")
+        key(page, "ArrowRight", 39)
+        time.sleep(0.5)
+        assert of(app)["mapping"]["keystone"] == before["keystone"]
+        page.evaluate(f"{button('Lock keystone')}.click()")
+        until(page, f"!{button('Lock keystone')}.classList.contains('on')")
+        until(page, f"{MOVING}.startsWith('Moving: keystone corner 1')")

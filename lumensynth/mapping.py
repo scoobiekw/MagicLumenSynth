@@ -53,6 +53,10 @@ and the pane's undo and redo are refused. Neither lock stops anything else: OSC,
 keystone, camera mapping, the blend helper, mapping files and the Canvas view (which has its own
 rule for the Mapping's lock) change locked surfaces as ever, as undo does a padlocked one.
 
+The keystone has a lock of its own (KEYSTONE_LOCKED), since a knocked projector is what a locked
+Mapping still needs it for: with it a hand edit can't move or reset the keystone frame, and the
+pane's undo and redo are refused where their step would. It stops nothing else either.
+
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
 come and go with the surfaces and are ordinary parameters (OSC, MIDI learn, modulators, Presets,
@@ -200,6 +204,8 @@ COLOUR_OPS = (COLOUR_OP, "colour")  # and as 0.3 spelled it, still taken ("colou
 LOCKED = "locked"               # a Mapping instance's field: true where it is locked (#465; the
                                 # Canvas view and the Mapping pane respect it), left out where
                                 # it isn't; also a surface's field, its padlock (#957)
+KEYSTONE_LOCKED = "keystone_locked"  # a Mapping instance's field: true where the pane's hands leave its
+                                     # keystone be; a lock of its own, which LOCKED doesn't set
 HAND = "hand"                   # an edit's field: true on the Mapping pane's, which respects locks
 LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
 PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
@@ -1561,6 +1567,11 @@ class History:
             self._pushed = True
         self.undo = (self.undo + [before])[-UNDO_DEPTH:]
         self.redo = []
+
+    def peek(self, back=True):
+        """The mapping step() would go to, or None; changes nothing."""
+        take = self.undo if back else self.redo
+        return take[-1] if take else None
 
     def step(self, current, back=True):
         """Undo (back) or redo: the mapping to go to, or None when there is nothing to; `current`

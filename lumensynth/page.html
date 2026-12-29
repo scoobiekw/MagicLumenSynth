@@ -521,7 +521,7 @@
   #mapping .map-where .map-wall.live { color: var(--warn); }
   #mapping .map-frame svg .other { opacity: .4; }          /* what a drag doesn't move (#956) */
   #mapping .map-head .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }   /* its Mapping colour (#461) */
-  #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
+  #mapping :is(.map-head, .map-side) button.on { border-color: var(--accent); color: var(--accent); }
   #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }
   /* the layout (#964): surfaces and masks left, the stage, the picked one's settings right, hints below */
   #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; position: relative; }

@@ -91,7 +91,8 @@ The top of the **Mapping** pane says where you are:
 - **The picker** names the Mapping you are editing and its screen ("Mapping 2, screen 3"). Pick another to switch to
   it; clicking a Mapping in the node graph or the Canvas pane switches too.
 - **Whether a drag shows**: "On screen 2: changes show on the wall now", or "On no screen". Spout or Syphon receivers
-  get your changes even then, so a wall fed by one can still show them.
+  get your changes even then, so a wall fed by one can still show them. While a blackout keeps the picture black, the
+  app's or the Mapping's own, the line says that in place of this.
 - **What you are looking at** (Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
@@ -168,7 +169,9 @@ mapping, the blend helper, a mapping file, Undo and the Canvas pane can still mo
 
 The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
 changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list (in a small pane,
-under **Surfaces**). The **keystone** is the exception: it still moves everything on a locked Mapping.
+under **Surfaces**). The **keystone** is the exception: it still moves everything on a locked Mapping, so a knocked projector can be put right
+without unlocking. **Lock keystone**, in the Keystone section, stops that too: while it is on, nothing in the pane moves
+or resets the keystone, Undo included. OSC and controllers still move it.
 
 ### Blend projectors
 

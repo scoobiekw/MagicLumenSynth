@@ -184,3 +184,23 @@ def test_a_mapping_that_is_not_sending_is_not_said_to_reach_a_receiver(app):
         page.wall(f"On no screen. {system} isn't sending it either (see Parameters)")
         assert app.select("map1" if loser == "map2" else "map2")["ok"]
         page.wall(no_screen(app))
+
+
+@needs_browser
+def test_a_blacked_out_wall_is_never_said_to_show_changes(app):
+    def switch(address, on):
+        assert app.host.apply_control_message(address, [int(on)])
+
+    with browser(app) as b:
+        page = Page(b)
+        assert app.edit([{"op": "map_screen", "id": "map1", "screen": SCREEN}])["ok"]
+        page.wall("On screen 2: changes show on the wall now")
+        switch("/lumensynth/map1/blackout", True)
+        page.wall("On screen 2, but the picture is black: this Mapping's blackout is on")
+        assert not page.js("document.querySelector('#mapping .map-wall').classList.contains('live')")
+        switch("/lumensynth/map1/blackout", False)
+        page.wall("On screen 2: changes show on the wall now")
+        switch("/lumensynth/blackout", True)
+        page.wall("On screen 2, but black: Blackout is on")
+        assert app.edit([{"op": "map_screen", "id": "map1", "screen": None}])["ok"]
+        page.wall("On no screen, and black: Blackout is on")

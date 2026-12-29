@@ -267,3 +267,54 @@ def test_a_locked_mapping_still_takes_the_padlock_the_keystone_and_osc_but_not_t
     host.apply_edits([{"op": "lock", "id": "map1", "locked": False}])
     host.apply_edits([hand("map_surface", surface="surface2", name="Free")])
     assert field(host, "surface2")["name"] == "Free"
+
+
+# --- The keystone's own lock
+
+def lock_keystone(host, locked=True):
+    host.apply_edits([hand("lock", locked=locked, part="keystone")])
+
+
+def box(host):
+    return next(i for i in host.patch()["instances"] if i["id"] == "map1")
+
+
+def test_the_mappings_lock_leaves_the_keystone_free_and_its_own_lock_holds_it(host):
+    host.apply_edits([{"op": "lock", "id": "map1", "locked": True}])
+    host.apply_edits([hand("map_keystone", points=[[1, 0.1, 0.1]])])
+    moved = field(host)["to"]
+    lock_keystone(host)
+    refused(host, hand("map_keystone", points=[[1, 0.2, 0.2]]))
+    refused(host, hand("map_keystone", reset=True))
+    assert field(host)["to"] == moved
+    assert host.apply_control_message("/lumensynth/map1/keystone/2", [0.9, 0.05])     # OSC still moves it
+    assert field(host)["to"] != moved
+    host.apply_edits([{"op": "lock", "id": "map1", "locked": False}])     # one lock off leaves the other
+    assert box(host)["keystone_locked"] is True and "locked" not in box(host)
+
+
+def test_with_the_keystone_locked_undo_takes_back_surfaces_but_no_keystone_move(host):
+    start = field(host)["to"]
+    host.apply_edits([hand("map_keystone", points=[[1, 0.1, 0.1]])])
+    keyed = field(host)["to"]
+    lock_keystone(host)
+    host.apply_edits([hand("map_points", surface="surface1", which="to", points=[[2, 0.6, 0.1]])])
+    host.apply_edits([hand("map_undo")])                  # the drag: the keystone stays as it is
+    assert field(host)["to"] == keyed
+    refused(host, hand("map_undo"))                       # the next step back would move it
+    lock_keystone(host, False)
+    host.apply_edits([hand("map_undo")])
+    assert field(host)["to"] == start
+
+
+def test_the_keystones_lock_is_saved_with_the_patch_and_a_copy_starts_without(host):
+    lock_keystone(host)
+    host.load_patch(host.patch())
+    assert box(host)["keystone_locked"] is True
+    refused(host, hand("map_keystone", points=[[1, 0.2, 0.2]]))
+    host.apply_edits([{"op": "add_instance", "instance": {**box(host), "id": "map2"}}])
+    assert "keystone_locked" not in next(i for i in host.patch()["instances"] if i["id"] == "map2")
+    lock_keystone(host, False)
+    assert "keystone_locked" not in box(host)
+    with pytest.raises(ManifestError, match="part"):
+        host.apply_edits([{"op": "lock", "id": "map1", "locked": True, "part": "surfaces"}])
