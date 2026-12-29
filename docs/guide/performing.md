@@ -71,10 +71,11 @@ nothing, and so do top and bottom.
 **Edge zoom** works to the crop's own edges, so a small logo in a large picture fills the frame once you crop to
 it. At **position** 0 the middle of what is left is in the middle of the frame, enlarged until it fills it. It
 keeps its shape, so where you kept a bigger share of the width than of the height, the ends of the width are
-outside the frame, and the other way round. **position** pans from there. Position, turn and scale zoom in only as
-far as they need to keep the frame inside the crop, so nothing from past the cut ever shows. With **tiles**
-above 1, or **mirror** on **quad flipped** or **kaleidoscope**, what is left is enlarged to fill the frame first,
-and position and turn work on that, so the pan stays nearer its middle.
+outside the frame, and the other way round. **position** pans from there. Position, turn and scale zoom in only
+as far as they need to keep the frame inside the crop, so nothing from past the cut ever shows. So turning
+**scale** up does nothing until it passes the size that already fills the frame, which for a small crop can be
+large. With **tiles** above 1, or **mirror** on **quad flipped** or **kaleidoscope**, what is left is enlarged
+to fill the frame first, and position and turn work on that, so the pan stays nearer its middle.
 
 **With a Shape mask**, where you crop decides what the crop takes:
 

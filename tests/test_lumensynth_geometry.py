@@ -668,6 +668,28 @@ def test_edge_zoom_keeps_the_frame_inside_the_crop_at_any_pose(ctx, pose):
     assert inside_the_piece(*reads(ctx, **PIECE, **pose)), pose
 
 
+# The reads above are held inside the piece whatever the zoom, a frame that spills over only smearing
+# its edge: so here the frame's corners are found from the pixels that were not held.
+@pytest.mark.parametrize("pose", [{}, {"position_x": 1, "position_y": 1}, {"position_x": -1, "position_y": -1},
+                                  {"rotate": 45}, {"rotate": 90, "position_x": -1}, {"rotate": -135, "scale": 0.1},
+                                  {"spin": 0.25, "position_y": 1}, {"rotate": 30, "scale": 4, "position_x": 0.5},
+                                  {"scale": 0.2, "scale_x": 3, "pivot_x": 0, "pivot_y": 1},
+                                  {"rotate": 60, "position_y": -0.5, "flip_h": True, "flip_v": True}],
+                         ids=lambda p: "-".join(f"{k}={v}" for k, v in p.items()) or "at-rest")
+def test_edge_zoom_keeps_the_frames_corners_inside_the_crops_edges(ctx, pose):
+    column, row = reads(ctx, **PIECE, **pose)
+    free = ((column > ACROSS[0] + 1e-3) & (column < ACROSS[1] - 1e-3)
+            & (row > DOWN[0] + 1e-3) & (row < DOWN[1] - 1e-3))
+    y, x = np.nonzero(free)
+    at = np.stack([x + 0.5, y + 0.5, np.ones(len(x))], axis=1)
+    corners = np.array([[0, 0, 1], [W, 0, 1], [0, H, 1], [W, H, 1]])
+    for read, (first, last) in ((column, ACROSS), (row, DOWN)):
+        fit, *_ = np.linalg.lstsq(at, read[free], rcond=None)
+        np.testing.assert_allclose(at @ fit, read[free], atol=1e-3)     # one straight mapping
+        found = corners @ fit + 0.5                                     # px: the piece is first..last + 1
+        assert found.min() >= first - 0.01 and found.max() <= last + 1 + 0.01, (pose, found)
+
+
 def test_edge_zoom_on_a_shape_in_an_empty_picture_shows_the_shape_alone(ctx, tmp_path):
     art = np.zeros((36, 64, 4), np.uint8)
     art[5:13, 40:52] = (255, 160, 0, 255)                       # small, off centre, clear all round
