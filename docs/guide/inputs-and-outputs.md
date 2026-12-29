@@ -138,7 +138,8 @@ In the **Mapping** pane:
 1. Press <kbd>T</kbd> for a test card, then move and focus the projector.
 2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
 3. Drag a surface's four corners until it fits. That is its **corner pin**. Arrow keys nudge.
-4. For a curved screen, use **Bend**, or move the points of its **mesh**.
+4. For a curved screen, use **Bend**, or move the points of its **mesh**. You can
+   [add rows and columns](#add-and-remove-mesh-rows-and-columns) where you need them.
 5. Add a **mask** to keep light off something.
 
 **Keystone** moves every surface of a projector together.
@@ -156,6 +157,32 @@ Two keys work once a drag is under way:
 - <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) stops the snapping.
 
 Held down as you press the button, they add to and take from the selection instead.
+
+### Add and remove mesh rows and columns
+
+Put mesh points only where the wall needs them. In the **Output** view, pick the surface first, then:
+
+- **Add:** <kbd>Alt</kbd>+click its mesh, or double-click it. A click on or near an upright line adds a row at that
+  height; one near a level line adds a column. The other points stay where they are, and so does the picture: only a
+  **Smooth** mesh pulled far out of shape may shift, by a pixel or two. The new point where you clicked is picked,
+  ready to drag.
+- **Remove:** click a point, press <kbd>R</kbd> for its whole row or <kbd>C</kbd> for its whole column, then
+  <kbd>Delete</kbd>. The other points stay where they are. The outer rows and columns can't be removed.
+
+Each is one step of **Undo**. A mesh too dense to show its points takes no clicks: type a smaller **Rows** or **Cols**
+first. Typing a count spaces those rows or columns evenly again and keeps the mesh's shape as closely as it can.
+
+Adding or removing a row or column renumbers the ones after it, so check any OSC message that moves a single mesh point.
+LumenSynth 0.4.8 and older opens a patch with such a mesh, but spaces its rows and columns evenly, so the picture
+between the points is stretched there.
+
+### Pick points with the keyboard
+
+Click the pane's picture first, so that it has the focus.
+
+- <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through every corner, mesh point and mask point.
+- <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) and an arrow key pick the next point that way on the same surface or mask.
+- The arrow keys alone move what you picked.
 
 ### Move around the Mapping pane
 

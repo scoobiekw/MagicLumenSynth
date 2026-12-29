@@ -82,10 +82,17 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         move points of its mesh to (x, y) on the output (a corner of the mesh is the pin's own)
     {"op": "map_mesh", "id", "surface", "rows"?, "cols"?, "smooth"?, "reset"?, "remove"?, "bend"?}
         give it a mesh (rows x cols, the regular grid: 2 x 2 unless given), or resize its mesh
-        keeping its shape, set smooth, flatten it back to the regular grid (reset), or remove it.
+        keeping its shape, set smooth, flatten it (reset: every point where the picture is flat),
+        or remove it. A new count of rows, or columns, spaces those evenly (mesh.py); all else
+        leaves them where they stand in the picture.
         "bend": [left, right, top, bottom] sets its points for a curved screen (mesh.bent(), #307):
         a surface without a mesh gets a BEND_GRID x BEND_GRID one; a bend makes the mesh smooth
         unless the edit says otherwise
+    {"op": "map_mesh", "id", "surface", "add_row" | "add_col": [x, y]}
+        add one row, or column, to its mesh, through the point (x, y) on the output, moving nothing
+        (#961): where that is in the picture is kept in the mesh's `rows_at` or `cols_at` (mesh.py)
+    {"op": "map_mesh", "id", "surface", "remove_row" | "remove_col": n}
+        take row, or column, n away (one between the outer ones); the others stay where they are
     {"op": "map_weld", "id", "points": [[surface id, n], ...]}
         weld corners of different surfaces (one each): they move onto the first named, and from
         then on together; welding a corner already welded joins the two welds
@@ -370,16 +377,43 @@ def _mesh(raw, what):
     if not isinstance(smooth, bool):
         raise MappingError(f"{what}'s smooth is true or false, not {smooth!r}")
     points = raw.get("points")
+    out.update(rows=rows, cols=cols, smooth=smooth)
+    for line in meshes.LINES:
+        for field in (f"{line}_at", f"{line}_added"):
+            out.pop(field, None)
+        out.update(_spacing(raw, line, out[line], what))
     if points is None:
-        points = meshes.regular_list(rows, cols)
+        points = meshes.regular_list(out)
     elif not isinstance(points, list) or len(points) != (rows + 1) * (cols + 1):
         raise MappingError(f"{what} has (rows + 1) x (cols + 1) = {(rows + 1) * (cols + 1)} points")
     else:
         points = [_place(p, f"{what}'s point") for p in points]     # new lists: a copy
     for r, c in ((0, 0), (0, cols), (rows, cols), (rows, 0)):
         points[r * (cols + 1) + c] = [float(c != 0), float(r != 0)]
-    out.update(rows=rows, cols=cols, smooth=smooth, points=points)
+    out["points"] = points
     return out
+
+
+def _spacing(raw, line, count, what):
+    """The fields that say where a mesh's rows (`line` "rows"; or "cols"), `count` cells of them,
+    stand in the picture (mesh.py), checked: {} where they are evenly spaced, and where there is
+    another number of places: a version from before these fields has resized the mesh."""
+    at, added = raw.get(f"{line}_at"), raw.get(f"{line}_added", [])
+    if at is None:
+        return {}
+    if not isinstance(at, list) or not all(
+            not isinstance(t, bool) and isinstance(t, (int, float)) and math.isfinite(t) for t in at):
+        raise MappingError(f"{what}'s {line}_at are places in the picture, 0 to 1, not {at!r}")
+    if len(at) != count + 1:
+        return {}
+    if at[0] != 0 or at[-1] != 1 or min(b - a for a, b in zip(at, at[1:])) < meshes.NEAREST:
+        raise MappingError(f"{what}'s {line}_at go from 0 to 1, each at least {meshes.NEAREST} past the last, not {at!r}")
+    if not isinstance(added, list) or len({n for n in added if not isinstance(n, bool) and isinstance(n, int)
+                                           and 0 < n < count}) != len(added):
+        raise MappingError(f"{what}'s {line}_added are different whole numbers 1-{count - 1}, not {added!r}")
+    if meshes.even(at):
+        return {}
+    return {f"{line}_at": [float(t) for t in at], **({f"{line}_added": list(added)} if added else {})}
 
 
 def mesh_output(surface):
@@ -544,8 +578,7 @@ def surface_outline(s):
         return []
     if not s.get("mesh"):
         return [tuple(p) for p in s["to"]]
-    pts = meshes.fine(s["mesh"])[0]
-    edge = np.concatenate([pts[0, :-1], pts[:-1, -1], pts[-1, :0:-1], pts[:0:-1, 0]])
+    edge = meshes.rim(meshes.fine(s["mesh"])[0])
     h = edge @ pin[:, :2].T + pin[:, 2]
     return [tuple(p) for p in (h[:, :2] / h[:, 2:]).tolist()]
 
@@ -963,6 +996,9 @@ def _set_mesh(s, edit):
     if edit.get("remove"):
         s.pop("mesh", None)
         return
+    if any(k in edit for k in MESH_LINES):
+        _set_line(s, edit)
+        return
     old, bend = s.get("mesh"), edit.get("bend")
     fresh = BEND_GRID if bend is not None else 2                # a new mesh's rows and columns
     rows = _whole(edit.get("rows", old["rows"] if old else fresh), "a mesh's rows", 1, meshes.MOST)
@@ -970,19 +1006,54 @@ def _set_mesh(s, edit):
     smooth = edit.get("smooth", True if bend is not None else old["smooth"] if old else False)   # a bend curves
     if not isinstance(smooth, bool):
         raise MappingError(f"a mesh's smooth is true or false, not {smooth!r}")
+    # those whose count changes are evenly spaced from here; the others stand where they did
+    resized = {f"{line}_{field}" for line, n in (("rows", rows), ("cols", cols)) if old and n != old[line]
+               for field in ("at", "added")}
+    new = {**{k: v for k, v in (old or {}).items() if k not in resized}, "rows": rows, "cols": cols, "smooth": smooth}
     if bend is not None:                                        # a curved screen's shape (#307)
         if not (isinstance(bend, (list, tuple)) and len(bend) == 4 and all(
                 not isinstance(b, bool) and isinstance(b, (int, float)) and abs(b) <= meshes.BEND_MOST for b in bend)):
             raise MappingError(f"a bend is [left, right, top, bottom], each -{meshes.BEND_MOST} to "
                                f"{meshes.BEND_MOST}, not {bend!r}")
-        points = meshes.bent(rows, cols, bend)
+        points = meshes.bent(new, bend)
     elif old is None or edit.get("reset"):
-        points = meshes.regular_list(rows, cols)
+        points = meshes.regular_list(new)
     elif (rows, cols) != (old["rows"], old["cols"]):
         points = meshes.resample(old, rows, cols)       # its shape, as it is drawn now
     else:
         points = old["points"]
-    s["mesh"] = {**(old or {}), "rows": rows, "cols": cols, "smooth": smooth, "points": points}
+    s["mesh"] = {**new, "points": points}
+
+
+# a map_mesh edit's fields that add or take away one row or column (#961): the mesh's lines, adding or not
+MESH_LINES = {"add_row": ("rows", True), "add_col": ("cols", True), "remove_row": ("rows", False), "remove_col": ("cols", False)}
+
+
+def _set_line(s, edit):
+    """A map_mesh edit that adds or removes one row or column of surface s's mesh (in place)."""
+    mesh, asked = s.get("mesh"), [k for k in (*MESH_LINES, "rows", "cols", "smooth", "reset", "bend") if k in edit]
+    if len(asked) != 1:
+        raise MappingError(f"an edit adds or removes one row or column of a mesh and does nothing else to it, not {asked}")
+    if not mesh:
+        raise MappingError(f"surface {s['id']} has no mesh")
+    line, add = MESH_LINES[asked[0]]
+    one = "row" if line == "rows" else "column"
+    if not add:
+        n = _whole(edit[asked[0]], f"a mesh's {one}", 0, meshes.MOST)
+        if not 0 < n < mesh[line]:
+            raise MappingError(f"a mesh's outer {one}s stay: only one between them can be removed, not {n}")
+        s["mesh"] = meshes.without_line(mesh, line, n)
+        return
+    xy, pin = _xy(edit[asked[0]], asked[0]), regions.homography(regions.UNIT, s["to"])
+    if pin is None:
+        raise MappingError(f"surface {s['id']}'s corner pin is too out of shape to place a {one} in")
+    if mesh[line] >= meshes.MOST:
+        raise MappingError(f"a mesh has at most {meshes.MOST} {one}s")
+    u, v = meshes.locate(mesh, meshes.through(np.linalg.inv(pin), xy))
+    t = v if line == "rows" else u
+    if np.abs(meshes.places(mesh, line) - t).min() < meshes.NEAREST:
+        raise MappingError(f"there is a {one} there already")
+    s["mesh"] = meshes.with_line(mesh, line, t)
 
 
 def _partners(m, sid, n):

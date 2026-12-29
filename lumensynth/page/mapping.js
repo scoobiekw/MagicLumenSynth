@@ -36,7 +36,11 @@
 // Mesh (#69; mesh.py): a surface's mesh shows on the Output view as lines through its points,
 // with a handle on each inner point of the current surface (its corners are the pin's). Its
 // points select, drag and nudge as corners do (map_points "mesh", map_transform [sid, row, col]);
-// R / C select the row / column of the point last picked. Weld joins the selected corners
+// R / C select the row / column of the point last picked. Alt+click or a double-click on the
+// current surface's mesh adds a row or column there (#961; addLine: the one that crosses the nearest of
+// its lines; the host finds the place in the picture), and Delete removes the whole one picked
+// (removeLine). Tab steps through its points too, and Ctrl or Cmd+arrows pick the point beside
+// (pickBeside). A picked point stays the one picked as rows come and go (followMesh). Weld joins the selected corners
 // of different surfaces so they move together (map_weld), Unweld parts them.
 // Snap and the drag's keys (#960): with Snap on, a dragged corner lands on another surface's
 // corner within SNAP_PX, or on the frame's edges and centre (mapSnap; map_points "snap"), the
@@ -140,6 +144,16 @@ function mapSnap(moved, targets, [rx, ry], lines, axis = null) {
   });
   return out;
 }
+// how far point [x, y] is from the line through `points`, end to end
+function mapFar([x, y], points) {
+  let far = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const [[ax, ay], [bx, by]] = [points[i - 1], points[i]], dx = bx - ax, dy = by - ay;
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    far = Math.min(far, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return far;
+}
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -179,6 +193,9 @@ const mappingPane = (() => {
   let views = {}, placed = null, panning = null, zooming = null, bars = null, fitBtn;
   let override = {};                        // mesh points mid-drag: {mkey: [x, y] on the output}
   let lastMesh = null;                      // the mesh point (or corner) R / C go from
+  let presses = [];                         // the last two presses on the stage: {sid (the surface under it), was
+                                            //  (the one worked on before it), x, y, alt, mod, moved, count} or null
+  let adding = null;                        // a row or column asked for: {mid, sid, line, at (where they stood), other}
   let snapOn = localStorage.getItem("lumensynth.mapping.snap") !== "off";
   let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
@@ -287,6 +304,11 @@ const mappingPane = (() => {
     }
     return out;
   }
+  const handled = m => (m.rows + 1) * (m.cols + 1) <= MESH_HANDLES_MOST;     // its points show, and can be worked on
+  // where its rows ("rows") or columns ("cols") stand in the picture, 0 to 1 (mesh.py)
+  const linesAt = (m, line) => m[`${line}_at`] || Array.from({length: m[line] + 1}, (_, i) => i / m[line]);
+  const pointKey = (sid, m, r, c) => { const n = cornerOf(m, r, c); return n ? key(sid, n) : mkey(sid, r, c); };
+  const gridOf = (m, n) => (Array.isArray(n) ? n : [[0, 0], [0, m.cols], [m.rows, m.cols], [m.rows, 0]][n - 1]);
   const cornerOf = (m, r, c) => ({"0,0": 1, [`0,${m.cols}`]: 2, [`${m.rows},${m.cols}`]: 3, [`${m.rows},0`]: 4})[`${r},${c}`];
   function welded(sid, n) {                 // the corners welded to corner n of surface sid: [[sid, n], ...]
     const out = [];
@@ -450,7 +472,8 @@ const mappingPane = (() => {
     fields.rows = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
     fields.cols = el("input", {type: "number", min: 1, max: CFG.mapping.mesh_most, step: 1, value: 2});
     fields.smooth = el("input", {type: "checkbox"});
-    fields.flatten = button("Flatten", "Put the mesh's points back on the regular grid", () => meshEdit({reset: true}));
+    fields.flatten = button("Flatten", "Put the mesh's points back where the picture is flat; its rows and columns stay where they are in the picture",
+                            () => meshEdit({reset: true}));
     fields.mesh.onchange = () => meshEdit(fields.mesh.checked
       ? {rows: Number(fields.rows.value) || 2, cols: Number(fields.cols.value) || 2, smooth: fields.smooth.checked} : {remove: true});
     fields.rows.onchange = fields.cols.onchange = () => surface(current) && surface(current).mesh
@@ -459,7 +482,9 @@ const mappingPane = (() => {
     const meshRow = el("div", {className: "row"}), meshSize = el("div", {className: "row"});
     meshRow.append(labelled("Mesh", fields.mesh, "Warp the surface with a grid of points inside its corners"),
                    labelled("Smooth", fields.smooth, "Curve the picture through the points instead of folding at them"), fields.flatten);
-    meshSize.append(labelled("Rows", fields.rows, "Resizing keeps the mesh's shape"), labelled("Cols", fields.cols, "Resizing keeps the mesh's shape"));
+    const sized = what => `Typing a count keeps the mesh's shape and spaces the ${what} evenly. To add one in one place, Alt+click `
+      + "the mesh on the Output view; to remove one, pick it with R or C and press Delete";
+    meshSize.append(labelled("Rows", fields.rows, sized("rows")), labelled("Cols", fields.cols, sized("columns")));
     // Bend (#307): each edge's bow, % of the pin, outward positive; sets the mesh's points (8 x 8 smooth if none)
     fields.bend = ["Left", "Right", "Top", "Bottom"].map(side => el("input", {type: "number", className: "soft-in", min: -50, max: 50, step: 1, value: 0,
                                                                                title: `How far the ${side.toLowerCase()} edge bows out, % of the surface (negative: in)`}));
@@ -572,7 +597,10 @@ const mappingPane = (() => {
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) s.stage.addEventListener(type, own(onUp));
     // the press's own default (a text selection, the middle button's autoscroll) is stopped here, not
     // at pointerdown: that would keep mousedown from the menu bar, and letting go of Alt would open it
-    s.stage.addEventListener("mousedown", e => e.preventDefault());
+    s.stage.addEventListener("mousedown", e => {
+      e.preventDefault();
+      if (s.stage === stage && presses[1]) presses[1].count = e.detail;     // a double-click's second press: 2
+    });
     s.stage.addEventListener("contextmenu", e => {          // a right drag pans (#455); a Mac's Ctrl+click
       if (mouseNav.pan === "middle_right" || (e.button === 0 && e.ctrlKey)) e.preventDefault();
     });
@@ -1030,7 +1058,11 @@ const mappingPane = (() => {
     swatchEl.hidden = false;
     swatchEl.style.background = info.colour || "transparent";
     const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
-    if (keying || (!drag && !inflight && !pending)) { local = JSON.parse(JSON.stringify(info.mapping)); override = {}; }   // OSC, another window
+    if (keying || (!drag && !inflight && !pending)) {        // OSC, another window
+      const was = local;
+      local = JSON.parse(JSON.stringify(info.mapping)); override = {};
+      if (was) followMesh(was);
+    }
     if (!keying) kframe = (info.keystone || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(p => p.slice());
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; picked = true; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
@@ -1060,6 +1092,44 @@ const mappingPane = (() => {
     }
     drawBlend(s.instances.filter(i => i.mapping));
     afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });  // on screen (a layout read, after render's writes): draw
+  }
+  // A mesh point is named by its row and column, so when rows or columns have come or gone since
+  // `was` (the mapping shown before), what was picked is named anew: the point at the same place in the
+  // picture, or the nearest one left, the outer rows' among themselves; where only a corner is, nothing.
+  // A row or column added here has its new point picked
+  function followMesh(was) {
+    const before = new Map(was.surfaces.map(s => [s.id, s.mesh])), lines = m => ["rows", "cols"].map(l => linesAt(m, l));
+    const moved = new Map();
+    for (const s of surfaces()) {
+      const old = before.get(s.id);
+      if (old && s.mesh && JSON.stringify(lines(old)) !== JSON.stringify(lines(s.mesh))) moved.set(s.id, [lines(old), lines(s.mesh)]);
+    }
+    if (!moved.size) return;
+    const nearest = (to, from, n) => {
+      const last = to.length - 1, near = (best, i) => (Math.abs(to[i] - from[n]) < Math.abs(to[best] - from[n]) ? i : best);
+      if (n === 0 || n === from.length - 1) return n && last;
+      return last > 1 ? to.slice(1, -1).map((_, i) => i + 1).reduce(near) : near(0, 1);
+    };
+    const now = k => {
+      const [id, n] = parse(k), m = moved.get(id);
+      if (!m || !Array.isArray(n) || !(n[0] < m[0][0].length && n[1] < m[0][1].length)) return k;
+      const to = [0, 1].map(i => nearest(m[1][i], m[0][i], n[i]));
+      return cornerOf(surface(id).mesh, ...to) ? null : mkey(id, ...to);
+    };
+    const renamed = ks => new Set([...ks].map(now).filter(k => k));
+    sel = renamed(sel);
+    if (other) other.sel = renamed(other.sel);
+    if (lastMesh) lastMesh = now(lastMesh);
+    const a = adding;
+    if (!a || a.mid !== mid || !moved.has(a.sid)) return;
+    adding = null;
+    const m = surface(a.sid).mesh, at = linesAt(m, a.line);
+    if (at.length !== a.at.length + 1 || view !== "to" || drag || current !== a.sid || focus !== "surface") return;
+    const n = at.findIndex((t, i) => i >= a.at.length || Math.abs(t - a.at[i]) > 1e-9);
+    lastMesh = a.line === "rows" ? pointKey(a.sid, m, n, a.other) : pointKey(a.sid, m, a.other, n);
+    sel = new Set([lastMesh]);
+    kSel = null;
+    picked = true;
   }
   function forgetGone() {                   // the points the Mapping no longer has leave the selection
     sel = new Set([...sel].filter(k => {
@@ -1444,7 +1514,9 @@ const mappingPane = (() => {
       short = `Drag a corner or a surface. Middle or ${pans} pans, the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, F fits, arrows nudge.`;
       long = `Drag corners or a surface; Shift-click adds; drag the background to select. `
         + `Once a drag is under way, Shift keeps it to one axis and ${MAC ? "Cmd" : "Ctrl"} stops snapping. `
-        + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
+        + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps through the points, `
+        + `${MAC ? "Cmd" : "Ctrl"}+arrows pick the one beside. On the current surface's mesh, Alt+click or a double-click adds a row or `
+        + `column there; R / C select a point's, and Delete removes it. `
         + `Ctrl+Z / Ctrl+Y, E edit on the output, T test card. `
         + `Draw mask: click points, Enter or the first point closes, Esc cancels. `
         + `To tune a blend: Blend check: white on every projector, then the Blend parameters until the overlap disappears.`;
@@ -1576,12 +1648,19 @@ const mappingPane = (() => {
                clears: background && e.button === 0 && !drawing};       // a click there selects none
     stage.setPointerCapture(e.pointerId);
   }
-  // Tab, R and C pan to the first of the points they picked that is out of view, at the same zoom
+  // Tab, R, C and Ctrl or Cmd+arrows pan to the first of the points they picked that is out of view, at
+  // the same zoom and only as far as brings it well in: a point by the edge doesn't make the view jump
   function reveal(keys) {
     if (!placed || drag || camDrag) return;
-    const inside = (v, length) => v >= MAP_VIEW.bar && v <= length - MAP_VIEW.bar;
-    const p = keys.map(placeOf).find(p => p && !(inside(placed.x + p[0] * fw, placed.sw) && inside(placed.y + p[1] * fh, placed.sh)));
-    if (p) moveView({s: placed.s, x: placed.sw / 2 - p[0] * fw, y: placed.sh / 2 - p[1] * fh});
+    const short = (v, length) => {          // how far to pan, along one axis
+      if (v >= MAP_VIEW.bar && v <= length - MAP_VIEW.bar) return 0;
+      const well = Math.min(MAP_VIEW.margin, length / 4);
+      return Math.min(Math.max(v, well), length - well) - v;
+    };
+    for (const p of keys.map(placeOf)) {
+      const dx = p ? short(placed.x + p[0] * fw, placed.sw) : 0, dy = p ? short(placed.y + p[1] * fh, placed.sh) : 0;
+      if (dx || dy) { moveView({s: placed.s, x: placed.x + dx, y: placed.y + dy}); return; }
+    }
   }
   // the scrollbars, as the node graph's (#635): there while the frame or a handle is out of view
   function showBars(points = handlePoints()) {
@@ -1697,7 +1776,7 @@ const mappingPane = (() => {
         const m = x.mesh, line = ps => svgEl("polyline", {points: ps.map(([px, py]) => `${px * fw},${py * fh}`).join(" "), class: "meshline"});
         for (let r = 1; r < m.rows; r++) svg.append(line(grid[r]));
         for (let c = 1; c < m.cols; c++) svg.append(line(grid.map(row => row[c])));
-        if (cur && !lock && (m.rows + 1) * (m.cols + 1) <= MESH_HANDLES_MOST) {
+        if (cur && !lock && handled(m)) {
           grid.forEach((row, r) => row.forEach(([px, py], c) => {
             if (cornerOf(m, r, c)) return;          // a corner: the pin's own handle
             const k = mkey(x.id, r, c);
@@ -2097,9 +2176,72 @@ const mappingPane = (() => {
     }
     edit([{op: "map_mask", id: mid, mask: m.id, handles: handles.some(h => h) ? handles : null}]);
   }
-  function removeCurrent() {                // the Delete key: the mask or surface last picked
+  function removeCurrent() {                // the Delete key: the mask or surface last picked, or a mesh's row or column
     if (focus === "mask" && view === "to") removeMask();
+    else if ([...sel].some(k => Array.isArray(parse(k)[1]))) removeLine();     // never the surface with its points picked
     else removeSurface();
+  }
+  // ---- a mesh's rows and columns, one at a time (#961)
+  function lineKeys(s, row, i) {            // the points of its row (or column) i
+    const m = s.mesh;
+    return Array.from({length: (row ? m.cols : m.rows) + 1}, (_, j) => (row ? pointKey(s.id, m, i, j) : pointKey(s.id, m, j, i)));
+  }
+  function removeLine() {                   // the whole row or column picked, one between the outer ones
+    const [sid, [r, c]] = parse([...sel].find(k => Array.isArray(parse(k)[1]))), s = surface(sid), m = s && s.mesh;
+    if (!m) return;
+    const is = ks => sel.size === ks.length && ks.every(k => sel.has(k)), row = is(lineKeys(s, true, r));
+    if (!row && !is(lineKeys(s, false, c))) {
+      msg.textContent = "R or C picks a mesh point's whole row or column, and Delete then removes it";
+      return;
+    }
+    const n = row ? r : c;
+    if (n === 0 || n === m[row ? "rows" : "cols"]) { msg.textContent = "A mesh's outer rows and columns stay"; return; }
+    // a point of the line before is picked next, not a corner where there is another: so that Delete
+    // pressed again never takes the surface
+    const along = Math.min(1, m[row ? "cols" : "rows"] - 1);
+    sel = new Set([row ? pointKey(sid, m, n - 1, along) : pointKey(sid, m, along, n - 1)]);
+    lastMesh = [...sel][0];
+    edit([{op: "map_mesh", id: mid, surface: sid, [row ? "remove_row" : "remove_col"]: n}]);
+  }
+  // A press that didn't move on the mesh of the surface being worked on, with Alt or twice: a new point on
+  // the nearest of its lines, where the pointer is, and the row or column through it that crosses that line
+  async function addLine({sid, x, y}) {
+    const s = surface(sid), m = s && s.mesh;
+    if (!m || view !== "to" || !handled(m) || paneHidden(s)) return;          // no handles: no clicks
+    const grid = meshOut(s).map(row => row.map(([px, py]) => [px * fw, py * fh])), p = [x * fw, y * fh];
+    const nearest = lines => lines.map((l, i) => [mapFar(p, l), i]).reduce((a, b) => (b[0] < a[0] ? b : a));
+    const across = nearest(grid), down = nearest(grid[0].map((_, c) => grid.map(row => row[c])));
+    const edge = [...grid[0], ...grid.map(row => row[m.cols]), ...[...grid[m.rows]].reverse(), ...grid.map(row => row[0]).reverse()];
+    if (!insideOf(p, edge) && Math.min(across[0], down[0]) > 6) return;      // off the mesh, on what its pin still covers
+    const row = down[0] <= across[0];
+    if (!handled({rows: m.rows + (row ? 1 : 0), cols: m.cols + (row ? 0 : 1)})) {
+      msg.textContent = "One more would make this mesh too dense to work on by hand";
+      return;
+    }
+    const line = row ? "rows" : "cols", asked = {mid, sid, line, at: linesAt(m, line), other: (row ? down : across)[1]};
+    adding = asked;
+    if (!(await edit([{op: "map_mesh", id: mid, surface: sid, [row ? "add_row" : "add_col"]: [x, y]}])).ok && adding === asked) adding = null;
+  }
+  function insideOf([x, y], points) {       // whether a point is inside a closed outline
+    let inside = false;
+    points.forEach(([bx, by], i) => {
+      const [ax, ay] = points[(i || points.length) - 1];
+      if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+    });
+    return inside;
+  }
+  // which surface a press is on, for addLine: past its corner pin a mesh can still be the current one's
+  function pressOn(e, on, background) {
+    if (e.button !== 0 || view !== "to" || drawing) return null;
+    const [x, y] = at(e), was = focus === "surface" ? current : null;
+    return {sid: on.sid || (background ? current : null), was, x, y, alt: e.altKey, mod: e.shiftKey || e.ctrlKey || e.metaKey, moved: false, count: 1};
+  }
+  // whether the press let go now adds a row or column: Alt+click, or a double-click. (No dblclick event comes:
+  // each press draws the stage anew.) A double-click whose first press picked the surface only picks it
+  function addsLine(e) {
+    const [a, b] = presses, still = p => !!p && !p.moved && !p.mod && !!p.sid && p.sid === p.was;
+    if (e.type !== "pointerup" || e.button !== 0 || !still(b)) return false;
+    return b.alt ? !(b.count > 1) : b.count === 2 && still(a) && a.sid === b.sid && !a.alt;
   }
   function removeSurface() {
     if (!current) return;
@@ -2139,6 +2281,7 @@ const mappingPane = (() => {
     if (drawing && how === "pan" && e.button === 0 && !e.altKey) how = null;    // drawing: a click adds a point
     if (how !== "pan" && e.button !== 0) return;
     stage.focus({preventScroll: true});
+    presses = [presses[1], pressOn(e, on, background)];
     if (how === "pan") { startPan(e, background); return; }
     if (view === "camera") { camDown(e); return; }
     const [x, y] = at(e);
@@ -2200,6 +2343,7 @@ const mappingPane = (() => {
       const dx = e.clientX - panning.x, dy = e.clientY - panning.y, {s, x, y} = panning.from;
       if (!panning.moved && Math.hypot(dx, dy) < 3) return;
       panning.moved = true;
+      if (presses[1]) presses[1].moved = true;
       stage.classList.add("panning");
       moveView({s, x: x + unzoom(dx), y: y + unzoom(dy)});
       return;
@@ -2211,6 +2355,7 @@ const mappingPane = (() => {
     [drag.x, drag.y] = at(e);
     if (!drag.moved && Math.hypot((drag.x - drag.x0) * fw, (drag.y - drag.y0) * fh) < 3) return;
     drag.moved = true;
+    if (presses[1]) presses[1].moved = true;
     applyDrag();
   }
   // ---- the drag's keys (#960): one held at the press is the selection's (mappingPick), so it counts
@@ -2317,11 +2462,13 @@ const mappingPane = (() => {
     drawOverlay();
   }
   function onUp(e) {
+    const adds = addsLine(e);
     if (panning) {
       const clears = panning.clears && !panning.moved && e.type === "pointerup";
       panning = null;
       stage.classList.remove("panning");
       if (clears) { sel = new Set(); kSel = null; picked = false; draw(); }
+      if (adds) addLine(presses[1]);
       return;
     }
     if (view === "camera") { camUp(); return; }
@@ -2330,6 +2477,7 @@ const mappingPane = (() => {
     drag = null;
     if (gesture && !inflight && !pending) endGesture();     // else the last send ends it
     draw();
+    if (adds) addLine(presses[1]);
   }
   async function pump() {
     if (inflight || !pending) return;
@@ -2349,28 +2497,51 @@ const mappingPane = (() => {
   }
 
   // ---- keys, while the view has the focus
-  function stepPoint(d) {
-    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n))).concat(view === "to" ? masks().flatMap(maskKeys) : [])
-      .filter(k => !held(k));
-    if (!all.length) return;
-    const at = sel.size ? Math.max(...[...sel].map(k => all.indexOf(k))) : (d > 0 ? -1 : 0);
-    const next = all[(at + d + all.length) % all.length];
-    sel = new Set([next]);
+  function pickPoint(k) {                   // this point alone, in view
+    const id = parse(k)[0];
+    sel = new Set([k]);
+    kSel = null;
     picked = true;
-    const id = parse(next)[0];
-    if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
+    if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; lastMesh = k; }
     draw();
-    reveal([next]);
+    reveal([k]);
+  }
+  function stepPoint(d) {                   // Tab: each surface's corners, then its mesh's other points; the masks'
+    const inner = s => (view === "to" && s.mesh && handled(s.mesh)
+      ? s.mesh.points.map((_, i) => [Math.floor(i / (s.mesh.cols + 1)), i % (s.mesh.cols + 1)])
+        .filter(([r, c]) => !cornerOf(s.mesh, r, c)).map(([r, c]) => mkey(s.id, r, c)) : []);
+    const all = visible().flatMap(s => [1, 2, 3, 4].map(n => key(s.id, n)).concat(inner(s)))
+      .concat(view === "to" ? masks().flatMap(maskKeys) : []).filter(k => !held(k));
+    if (!all.length) return;
+    const place = new Map(all.map((k, i) => [k, i])), at = [...sel].map(k => (place.has(k) ? place.get(k) : -1));
+    pickPoint(all[((at.length ? Math.max(...at) : d > 0 ? -1 : 0) + d + all.length) % all.length]);
+  }
+  // Ctrl or Cmd+arrows: of the points next to the one picked (along its mesh's rows and columns, its
+  // surface's edges or its mask's outline), the one that way on the screen; none that way: it stays
+  function pickBeside([dx, dy]) {
+    const from = sel.has(lastMesh) ? lastMesh : [...sel].pop();
+    if (!from) { stepPoint(1); return; }
+    const [id, n] = parse(from), s = surface(id), here = placeOf(from);
+    if (!here) return;
+    let next;
+    if (s) {
+      const m = view === "to" && s.mesh && handled(s.mesh) ? s.mesh : {rows: 1, cols: 1}, [r, c] = gridOf(m, n);
+      next = [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].filter(([a, b]) => a >= 0 && b >= 0 && a <= m.rows && b <= m.cols)
+        .map(([a, b]) => pointKey(id, m, a, b));
+    } else {
+      const count = mask(id).points.length;
+      next = [n % count + 1, (n + count - 2) % count + 1].map(i => key(id, i));
+    }
+    const that = next.filter(k => !held(k)).map(k => {        // how much of the way to it is that way
+      const p = placeOf(k), x = (p[0] - here[0]) * fw, y = (p[1] - here[1]) * fh;
+      return [(x * dx + y * dy) / (Math.hypot(x, y) || Infinity), k];
+    }).filter(([share]) => share > 0.5).sort((a, b) => b[0] - a[0])[0];
+    if (that) pickPoint(that[1]);
   }
   function selectLine(row) {               // R / C: the row or column of the mesh point (or corner) last picked
     const [sid, n] = lastMesh ? parse(lastMesh) : [current, null], s = surface(sid), m = s && s.mesh;
     if (!m || view !== "to" || n === null) return;
-    const [r, c] = Array.isArray(n) ? n : [[0, 0], [0, m.cols], [m.rows, m.cols], [m.rows, 0]][n - 1];
-    const ks = [];
-    for (let i = 0; i <= (row ? m.cols : m.rows); i++) {
-      const [rr, cc] = row ? [r, i] : [i, c], corner = cornerOf(m, rr, cc);
-      ks.push(corner ? key(sid, corner) : mkey(sid, rr, cc));
-    }
+    const ks = lineKeys(s, row, gridOf(m, n)[row ? 0 : 1]);
     sel = new Set(ks);
     current = sid;
     picked = true;
@@ -2413,6 +2584,7 @@ const mappingPane = (() => {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
       keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));
     }
+    keyBindings.on(`map_beside_${way}`, mapKey(() => pickBeside(d)));
   }
   keyBindings.on("map_next_point", mapKey(() => stepPoint(1)));
   keyBindings.on("map_previous_point", mapKey(() => stepPoint(-1)));
