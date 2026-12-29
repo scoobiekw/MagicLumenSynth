@@ -271,7 +271,7 @@ def test_both_shows_the_input_above_the_output_and_each_is_dragged_on_its_own(ap
         page.press(top.format("Both"))
         page.press(top.format("Input"))
         page.until("!mappingReport().both && mappingReport().view === 'from'")
-        page.until("document.querySelectorAll('#mapping circle[data-key]').length === 4")
+        page.until("document.querySelectorAll('#mapping circle[data-key]').length === 8")
         page.press(top.format("Both"))
         page.press(top.format("Camera"))
         page.until("!mappingReport().both && mappingReport().view === 'camera'")
