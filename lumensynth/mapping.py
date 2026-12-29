@@ -61,6 +61,14 @@ Turning a lock on or off is a step of the Mapping's Undo (History), so Undo need
 while something is locked: the history is one line, and what was done before a lock is only
 reached by taking the lock off first.
 
+A surface may be 1:1 (#972, the Mapping as a **Viewport**): `pixels` [x, y], the top-left of its
+input region in whole px of its input picture (the canvas's size). Its region is then the output's
+size from there, worked out in one place (placed()) whenever the output's size, the picture's or
+`pixels` changes, and the service copies those pixels in place of sampling them. Only a surface
+that fills its output straight can be (not_straight()): one that stops being loses `pixels`, and
+keeps the region it had. A move of its region keeps it, on whole px; any other change of the
+region drops it, as the blend helper does.
+
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
 come and go with the surfaces and are ordinary parameters (OSC, MIDI learn, modulators, Presets,
@@ -102,8 +110,10 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         (surface<n>) and a name ("Surface <n>", or "<name> copy")
     {"op": "map_remove", "id", "surface"}
     {"op": "map_order", "id", "order": [surface ids]}     every surface, in its new order
-    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?, "soft"?, "locked"?}
-        its other fields. "locked" is its padlock, an undo step as any of these; a hand edit may
+    {"op": "map_surface", "id", "surface", "name"?, "input"?, "flip"?, "turn"?, "soft"?, "pixels"?,
+     "locked"?}
+        its other fields. "pixels": [x, y] turns 1:1 on (refused where it can't be: not_straight()),
+        null off, leaving the region where it is. "locked" is its padlock, an undo step as any of these; a hand edit may
         set it on a locked surface, and on a locked Mapping
     {"op": "map_cycle", "id", "surface"}
         cycle which corner is which: the picture turns a quarter turn clockwise inside the pin
@@ -196,6 +206,9 @@ NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, 
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
 SNAP_LINES = (0.0, 0.5, 1.0)    # the frame's edges and centre, across and down, that corners snap to (#960)
+PIXELS = "pixels"               # a 1:1 surface's top-left in whole px of its input picture (#972)
+PIXELS_MOST = 1 << 20           # how far from the picture's top-left that may be, px
+SAME = 1e-9                     # frame-relative: no further apart than rounding makes two places
 BEND_GRID = 8                   # rows and columns a bend gives a surface without a mesh (#307)
 MARK_MOST = 64                  # selected points edit mode marks on the output (more: none)
 POINTER_HOLD = 2.0              # s the pane's mouse stays on the wall after the page last said where (#962)
@@ -343,7 +356,46 @@ def _surface(raw):
         out.pop(LOCKED, None)
     if "mesh" in raw:
         out["mesh"] = _mesh(raw["mesh"], f"surface {sid}'s mesh")
+    if raw.get(PIXELS) is not None:
+        out[PIXELS] = _pixels(raw[PIXELS], f"surface {sid}'s pixels")
+    if raw.get(PIXELS) is None or not_straight(out):
+        out.pop(PIXELS, None)
     return out
+
+
+def _pixels(raw, what):
+    if not (isinstance(raw, (list, tuple)) and len(raw) == 2) or not all(
+            not isinstance(v, bool) and isinstance(v, (int, float)) and -PIXELS_MOST <= v <= PIXELS_MOST
+            and v == int(v) for v in raw):
+        raise MappingError(f"{what} are [x, y], whole px of its input picture, not {raw!r}")
+    return [int(raw[0]), int(raw[1])]
+
+
+def not_straight(s):
+    """Why the surface `s` (normalized) can't be 1:1, or None: 1:1 copies the picture's pixels to
+    the output's, so the surface must fill its output straight (#972)."""
+    moved = any(abs(a - b) > SAME for p, q in zip(s["to"], regions.FULL) for a, b in zip(p, q))
+    why = ("it has a mesh" if "mesh" in s else "it is turned" if s["turn"] else
+           "it is flipped" if any(s["flip"]) else "its corners on the output are moved" if moved else None)
+    return f"1:1 is for a surface that fills its output straight: {why}" if why else None
+
+
+def placed(mapping, output, picture):
+    """`mapping` (normalized) with each 1:1 surface's input region worked out from its `pixels`,
+    its output's size and its input picture's, (width, height) px: the one place that is done
+    (#972). The same object where that changes nothing, so a caller can tell. A region reaches no
+    further than regions.REACH allows, which only an output many times the canvas would pass: the
+    service copies from `pixels`, not from the region."""
+    surfaces, changed = [], False
+    for s in mapping["surfaces"]:
+        if PIXELS in s:
+            (x0, x1), (y0, y1) = [[min(max(v / size, -regions.REACH), 1.0 + regions.REACH) for v in (at, at + over)]
+                                  for at, over, size in zip(s[PIXELS], output, picture)]
+            region = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            if region != s["from"]:
+                s, changed = {**s, "from": region}, True
+        surfaces.append(s)
+    return {**mapping, "surfaces": surfaces} if changed else mapping
 
 
 def _whole(v, what, low, high):
@@ -895,15 +947,43 @@ def _screen(raw):
     return out
 
 
-def apply(mapping, edit, locked=False):
+def apply(mapping, edit, locked=False, picture=None):
     """`mapping` (normalized, or None for the default) with one edit (OPS) applied, as a new
     normalized mapping. A hand edit ({"hand": true}) doesn't change a locked surface, or, with
-    `locked` (the Mapping's own lock), any surface or mask. Raises MappingError."""
+    `locked` (the Mapping's own lock), any surface or mask. `picture`: the size of its input
+    pictures (the canvas's), px, by which a moved 1:1 surface finds its new `pixels`. Raises
+    MappingError."""
     if edit.get(HAND) is not True:
-        return _apply(mapping, edit)
+        return _one_to_one(mapping, _apply(mapping, edit), edit, picture)
     before = normalize(mapping)
-    after = _apply(before, edit)
+    after = _one_to_one(before, _apply(before, edit), edit, picture)
     _refuse_locked(before, after, locked)
+    return after
+
+
+def _one_to_one(before, after, edit, picture):
+    """`after` (the edit's new mapping, ours to change) with its 1:1 surfaces kept true (#972): one
+    whose region was only moved keeps 1:1, on the whole px it came to; one resized or reshaped
+    gives it up, as one no longer straight does (by a weld or the keystone too). A `map` edit
+    (undo, a file, the blend helper) is the whole mapping as it gives it."""
+    if edit.get("op") == MAP:
+        return after
+    was = {s.get("id"): s.get("from") for s in (before or {}).get("surfaces", []) if PIXELS in s}
+    for s in after["surfaces"]:
+        if PIXELS not in s:
+            continue
+        old = was.get(s["id"])
+        if not_straight(s):
+            del s[PIXELS]
+        elif old is not None and s["from"] != old:
+            by = [(a - c, b - d) for (a, b), (c, d) in zip(s["from"], old)]
+            if picture is None or any(abs(v - w) > SAME for p in by for v, w in zip(p, by[0])):
+                del s[PIXELS]
+                continue
+            at = [math.floor(v * size + 0.5) for v, size in zip(s["from"][0], picture)]
+            if at == s[PIXELS]:
+                s["from"] = old         # under half a px: nothing moved
+            s[PIXELS] = _pixels(at, f"surface {s['id']}'s pixels")
     return after
 
 
@@ -1011,9 +1091,11 @@ def _apply(mapping, edit):
     elif op == MAP_MESH:
         _set_mesh(s, edit)
     elif op == MAP_SURFACE:
-        for key in ("name", "input", "flip", "turn", "soft", LOCKED):
+        for key in ("name", "input", "flip", "turn", "soft", PIXELS, LOCKED):
             if key in edit:
                 s[key] = edit[key]
+        if edit.get(PIXELS) is not None and (why := not_straight(_surface(s))):
+            raise MappingError(why)
     elif op == MAP_CYCLE:
         s["turn"] = (s.get("turn", 0) + 1) % 4
     else:
@@ -1436,6 +1518,7 @@ def blend(mappings, columns, rows, overlap=OVERLAP):
         m = normalize(m)
         for s in m["surfaces"]:
             s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            s.pop(PIXELS, None)
             s["soft"] = [left, right, top, bottom]
         out.append(m)
     return out
@@ -1586,6 +1669,7 @@ def blend_unmatched(mappings, columns, rows, sizes, **kw):
         m = normalize(m)
         for s in m["surfaces"]:
             s["from"] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            s.pop(PIXELS, None)
             s["soft"] = list(part["soft"])
         out.append(m)
     return out

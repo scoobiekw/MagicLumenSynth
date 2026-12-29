@@ -663,6 +663,8 @@ uniform int turn;           // quarter turns clockwise
 uniform float opacity;      // the surface's (premultiplied: it scales all four)
 uniform float check;        // the blend check's flat colour, linear light; < 0: the picture (#304)
 uniform int meshed;         // 1: drawn as its mesh, which gives the picture's position
+uniform int exact;          // 1: a 1:1 surface (#972): the picture's pixels are copied, not sampled
+uniform ivec2 from_px;      // ... from this far right of and above the output's (GL, y up)
 in vec2 mesh_grid;
 uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
 uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
@@ -695,7 +697,10 @@ void main() {
     for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
-    picture = (check < 0.0 ? lumen_picture(texture(source, vec2(at.x, 1.0 - at.y)), source_kind)
+    // past the picture's edge a copy takes its last pixels, as the sampler does
+    picture = (check < 0.0 ? lumen_picture(exact == 1
+                   ? texelFetch(source, clamp(ivec2(gl_FragCoord.xy) + from_px, ivec2(0), textureSize(source, 0) - 1), 0)
+                   : texture(source, vec2(at.x, 1.0 - at.y)), source_kind)
                            : vec4(vec3(check), 1.0)) * opacity;
     // soft edges, in the input region's own 0..1 space (uv): they follow the content through
     // the pin. They dim the light, not the coverage: alpha stays, so the edge goes dark, as a
@@ -708,7 +713,7 @@ void main() {
         weight = texture(blend_map, vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y)).r;
         f *= ramp(weight, 1.0);
     }
-    picture.rgb *= pow(vec3(f), 1.0 / blend_gamma);
+    if (exact == 0 || f < 1.0) picture.rgb *= pow(vec3(f), 1.0 / blend_gamma);   // a copy stays one
     bool soft_here = uv.x < soft.x || 1.0 - uv.x < soft.y || uv.y < soft.z || 1.0 - uv.y < soft.w || weight < 0.999;
     // premultiplied over, as the picture: what covers a soft edge decides whether one shows there
     zone = vec4(soft_here ? 1.0 : 0.0, 0.0, 0.0, picture.a);
@@ -998,7 +1003,11 @@ class MappingService(SendService):
                 texture, kind = wire if wire is not None else (self.blank, 0)     # a check samples nothing
                 texture.use(0)
                 self.sampler.use(0)
+                at = s.get(mapping_module.PIXELS)       # 1:1 (#972): its pixel [x, y], copied
+                exact = at is not None and card is None and check < 0 and texture.size == self.graph.size
                 for name, value in (("source", 0), ("source_kind", kind), ("check", check),
+                                    ("exact", int(exact)),
+                                    ("from_px", (at[0], texture.size[1] - at[1] - size[1]) if exact else (0, 0)),
                                     ("opacity", float(min(opacity, 1.0)))):
                     if prog.get(name, None) is not None:
                         prog[name].value = value
@@ -1207,13 +1216,24 @@ class MappingService(SendService):
             prog["at"].value = (x * size[0], y * size[1])
             self.cross_vao.render(moderngl.TRIANGLES, vertices=3)
 
+    def _dtype(self, inst):
+        """The output's texture: 32-bit where a 1:1 surface copies a 32-bit picture, so that it
+        arrives to the last digit (#972), else 16-bit."""
+        for s in self._mapping(inst.extra.get(mapping_module.FIELD))["surfaces"]:
+            if mapping_module.PIXELS in s:
+                wire = self.graph.wire_texture(inst, f"picture{s['input']}")
+                if wire is not None and wire[0].dtype == "f4":
+                    return "f4"
+        return "f2"
+
     def uniforms(self, params, unit):
-        size = self.output_size(params)
-        if self.output is None or self.output.size != size:
+        size, inst = self.output_size(params), self._owner()
+        dtype = self._dtype(inst)
+        if self.output is None or (self.output.size, self.output.dtype) != (size, dtype):
             for obj in (self.picture_fbo, self.output_fbo, self.output, self.zone):
                 if obj is not None:
                     obj.release()
-            self.output = self.graph.ctx.texture(size, 4, dtype="f2")
+            self.output = self.graph.ctx.texture(size, 4, dtype=dtype)
             self.output.filter = (moderngl.LINEAR, moderngl.LINEAR)
             self.output.repeat_x = self.output.repeat_y = False
             self.zone = self.graph.ctx.texture(size, 4)     # the soft edges' places, for black level
@@ -1221,7 +1241,6 @@ class MappingService(SendService):
             self.picture_fbo = self.graph.ctx.framebuffer(color_attachments=[self.output])     # without the zone
         self.output_fbo.use()
         self.output_fbo.clear()
-        inst = self._owner()
         pattern = self.graph.scan_patterns.get(inst.id)
         if pattern is not None:                 # a scan: its pattern and nothing else
             self.picture_fbo.use()
