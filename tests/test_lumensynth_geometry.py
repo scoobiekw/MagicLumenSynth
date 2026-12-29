@@ -9,10 +9,12 @@ transparent black, with a 2x2 white marker in the top-left corner. The frame is 
 read top row first, so the marker starts at rows 0-1, columns 0-1. As the shared contract
 (CODING_STANDARDS.md) says, positive angles turn clockwise and positive positions move right and
 down; the pivot is measured from the top-left."""
+import contextlib
 import json
 import math
 import os
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -23,6 +25,8 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+from PIL import Image  # noqa: E402
+
 from lumensynth import Host  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import page_source  # noqa: E402
@@ -592,3 +596,190 @@ def test_the_add_menu_finds_geometry_by_crop(ctx):
     add_menu = text[text.index("const graphPane = (() => {"):]
     add_menu = add_menu[add_menu.index("  function addMenu(e, "):add_menu.index("  function height(b)")]
     assert "search: it.search" in add_menu
+
+
+# Edge zoom on a crop: the crop's edges are the picture's, so a shape with empty margins is framed by
+# its own. Here an off-centre piece, columns 18..28 and rows 3..11 of the 32x24 frame.
+PIECE = {"crop_left": 18 / W, "crop_right": 4 / W, "crop_top": 3 / H, "crop_bottom": 13 / H, "edge": "zoom"}
+ACROSS, DOWN, MIDDLE = (18, 27), (3, 10), (23, 7)      # the texels it holds, and its middle (px)
+ZOOM = W / 10                                           # fills the frame: the smaller share kept is the width's
+
+
+def reads(ctx, **params):
+    """(column, row): the source texel each output pixel read, between texels where it fell there."""
+    return read_at(ctx, "x", **params), read_at(ctx, "y", **params)
+
+
+def inside_the_piece(column, row):
+    return (column.min() >= ACROSS[0] - 1e-3 and column.max() <= ACROSS[1] + 1e-3
+            and row.min() >= DOWN[0] - 1e-3 and row.max() <= DOWN[1] + 1e-3)
+
+
+def framed(position=0.0, zoom=ZOOM):
+    """The columns read where the frame shows the piece `zoom` times as large, moved `position` of
+    a frame to the right: at 0 the piece's middle is in the frame's middle."""
+    x = np.arange(W) + 0.5
+    return np.tile(np.clip(MIDDLE[0] + (x - W / 2 - position * W) / zoom - 0.5, *ACROSS), (H, 1))
+
+
+def test_edge_zoom_frames_an_off_centre_crop_by_its_own_edges(ctx):
+    column, row = reads(ctx, **PIECE)
+    np.testing.assert_allclose(column, framed(), atol=1e-4)
+    y = np.arange(H) + 0.5
+    want = np.clip(MIDDLE[1] + (y - H / 2) / ZOOM - 0.5, *DOWN)
+    np.testing.assert_allclose(row, np.tile(want[:, None], (1, W)), atol=1e-4)
+
+
+@pytest.mark.parametrize("position", [-1.0, -0.4, 0.3, 1.0])
+def test_edge_zoom_pans_from_the_crops_middle_and_zooms_only_as_far_as_it_must(ctx, position):
+    zoom = max(ZOOM, (abs(position) + 0.5) / (5 / W))       # the piece is 5 px of 32 either side of its middle
+    column, row = reads(ctx, **PIECE, position_x=position)
+    np.testing.assert_allclose(column, framed(position, zoom), atol=1e-4)
+    assert inside_the_piece(column, row)
+
+
+def test_edge_zoom_pans_to_the_ends_of_a_wide_crop(ctx):
+    # three quarters of the width by a quarter of the height, its middle at column 14: the height
+    # sets the zoom (4), which leaves room to each side, so a whole frame's pan reaches the edge
+    wide = {"crop_left": 2 / W, "crop_right": 6 / W, "crop_top": 9 / H, "crop_bottom": 9 / H, "edge": "zoom"}
+    x = np.arange(W) + 0.5
+    for position, middle in ((0.0, 14.0), (1.0, 6.0), (-1.0, 22.0)):
+        column, _ = reads(ctx, **wide, position_x=position)
+        want = np.clip(middle + (x - W / 2) / 4 - 0.5, 2, 25)       # from column 2 to column 25, its ends
+        np.testing.assert_allclose(column, np.tile(want, (H, 1)), atol=1e-4, err_msg=str(position))
+
+
+def test_edge_zoom_on_a_crop_adds_no_zoom_where_the_piece_already_fills_the_frame(ctx):
+    column, row = reads(ctx, **PIECE, scale=4)
+    np.testing.assert_allclose(column, framed(zoom=4), atol=1e-4)
+    assert inside_the_piece(column, row)
+
+
+@pytest.mark.parametrize("pose", [{"position_x": 1, "position_y": 1}, {"position_x": -1, "position_y": -1},
+                                  {"rotate": 45}, {"rotate": 90, "position_x": -1}, {"rotate": -135, "scale": 0.1},
+                                  {"spin": 0.25, "position_y": 1}, {"scale": 0.2, "scale_x": 3, "pivot_x": 0, "pivot_y": 1},
+                                  {"rotate": 30, "position_x": 0.5, "mirror": "left_to_right", "flip_h": True},
+                                  {"rotate": 30, "position_y": 0.5, "mirror": "quad", "flip_v": True},
+                                  {"rotate": 30, "mirror": "quad_flipped", "position_x": 1},
+                                  {"rotate": 30, "mirror": "kaleidoscope", "position_x": 1},
+                                  {"rotate": 30, "tiles": 3, "position_x": 1, "position_y": -1}],
+                         ids=lambda p: "-".join(f"{k}={v}" for k, v in p.items()))
+def test_edge_zoom_keeps_the_frame_inside_the_crop_at_any_pose(ctx, pose):
+    assert inside_the_piece(*reads(ctx, **PIECE, **pose)), pose
+
+
+def test_edge_zoom_on_a_shape_in_an_empty_picture_shows_the_shape_alone(ctx, tmp_path):
+    art = np.zeros((36, 64, 4), np.uint8)
+    art[5:13, 40:52] = (255, 160, 0, 255)                       # small, off centre, clear all round
+    crop = {"crop_left": 40 / 64, "crop_right": 12 / 64, "crop_top": 5 / 36, "crop_bottom": 23 / 36, "edge": "zoom"}
+    with drawn(ctx, art, tmp_path, [("fit", "geometry", crop, {})]) as host:
+        for position_x, position_y, rotate in ((0, 0, 0), (1, 1, 0), (-1, -1, 0), (0, 0, 30), (1, -1, 135)):
+            for name, value in (("position_x", position_x), ("position_y", position_y), ("rotate", rotate)):
+                host.apply_control_message(f"/lumensynth/fit/{name}", [value])
+            host.set_time(host.time + 10)
+            host.run_frame()
+            out = host.read_output("fit")
+            np.testing.assert_allclose(out, np.tile(out[0, 0], (36, 64, 1)), atol=1e-4)      # one flat colour
+            assert out[0, 0, 3] == pytest.approx(1)
+
+
+def test_edge_zoom_on_a_crop_changes_smoothly_as_the_position_moves(ctx):
+    with ramp_host(ctx, **PIECE) as host:
+        host.apply_control_message("/lumensynth/src/rise_x", [1])
+        host.apply_control_message("/lumensynth/src/rise_y", [0])
+        last, worst = None, 0.0
+        for k in range(-100, 101):
+            column = frame(host, position_x=k / 100)[..., 0]
+            if last is not None:
+                worst = max(worst, float(np.abs(column - last).max()))
+            last = column
+    assert 0 < worst < 0.25                                     # texels, for a hundredth of a frame's pan
+
+
+# Crop with a Shape mask (the maintainer's Logo Group): a Media of a black shape on white -> Geometry
+# -> Luma key (white out) -> Shape mask (dark parts, a red fill) -> Drop shadow -> Color -> Geometry.
+# Red is the fill, black the shadow: any green at all is white that was left behind.
+def logo():
+    """The made-up art, 64x36, opaque: a black L off centre in white."""
+    art = np.full((36, 64, 4), 255, np.uint8)
+    art[10:24, 36:44, :3] = 0
+    art[18:24, 44:54, :3] = 0
+    return art
+
+
+@contextlib.contextmanager
+def drawn(ctx, art, folder, chain):
+    """A Host playing `art` (rows, columns, RGBA bytes) from a file through `chain`: (id, module,
+    parameters, {input: id of a red Solid}) in order, each fed by the one before."""
+    path = folder / f"art{len(list(folder.iterdir()))}.png"
+    Image.fromarray(art, "RGBA").save(path)
+    instances = [{"id": "art", "module": "media", "params": {"file": str(path)}}]
+    wires, last = [], "art"
+    for iid, module, params, inputs in chain:
+        instances.append({"id": iid, "module": module, "params": params})
+        wires.append({"from": [last, "picture"], "to": [iid, "picture"]})
+        for port, source in inputs.items():
+            instances.append({"id": source, "module": "solid", "params": {"color": "#ff0000"}})
+            wires.append({"from": [source, "picture"], "to": [iid, port]})
+        last = iid
+    with Host((art.shape[1], art.shape[0]), ctx=ctx) as host:
+        host.load_patch({"format": 5, "instances": instances, "wires": wires})
+        end = time.monotonic() + 20
+        while True:
+            host.run_frame()
+            if host.read_output("art")[..., 3].max() > 0:
+                break
+            assert time.monotonic() < end, "the art's file never came"
+            time.sleep(0.01)
+        host.run_frame()
+        yield host
+
+
+def shadowed(ctx, folder, art=None, before=None, after=None, rest="keep"):
+    """The chain's picture, with `before` set on the Geometry ahead of the Luma key and `after` on
+    the one past the Drop shadow."""
+    chain = [("trim", "geometry", before or {}, {}),
+             ("key", "luma_key", {"black": False, "white": True}, {}),
+             ("mask", "shape_mask", {"fills": "dark_parts", "rest": rest}, {"fill": "red"}),
+             # down and to the left, so that it falls past a cut from the left or from the bottom
+             ("shadow", "drop_shadow", {"distance": 0.12, "angle": 135, "blur": 0, "opacity": 1}, {}),
+             ("grade", "color", {}, {}),
+             ("place", "geometry", after or {}, {})]
+    with drawn(ctx, logo() if art is None else art, folder, chain) as host:
+        return host.read_output("place")
+
+
+# through the shape, from the left and from the bottom: (crop, the art with that part taken away)
+@pytest.mark.parametrize("crop, gone", [({"crop_left": 40 / 64}, (slice(None), slice(None, 40))),
+                                        ({"crop_bottom": 16 / 36}, (slice(20, None), slice(None)))],
+                         ids=["left", "bottom"])
+def test_a_crop_before_the_luma_key_trims_the_shape_and_its_shadow_follows(ctx, tmp_path, crop, gone):
+    trimmed = logo()
+    trimmed[gone] = 0
+    out = shadowed(ctx, tmp_path, before=crop)
+    np.testing.assert_allclose(out, shadowed(ctx, tmp_path, art=trimmed), atol=1e-4)
+    assert out[..., 1].max() < 1e-4                             # no white rim or line anywhere
+    assert out[gone][..., 0].max() < 1e-4                       # no fill past the cut,
+    assert out[gone][..., 3].max() == pytest.approx(1)          # though the trimmed shape's shadow falls there
+
+
+def test_a_crop_between_pixels_before_the_luma_key_leaves_no_line_with_rest_clear(ctx, tmp_path):
+    out = shadowed(ctx, tmp_path, before={"crop_left": 40.5 / 64}, rest="clear")
+    assert out[..., 1].max() < 1e-4
+    np.testing.assert_allclose(out[10:24, 40, 0], 0.5, atol=1e-3)           # half the column's fill
+    assert out[:, :40, 0].max() < 1e-4
+
+
+@pytest.mark.xfail(strict=True, reason="#984: the Luma key reads brightness over black, so a white pixel the crop "
+                                       "half cuts reads grey, is kept, and the Shape mask's rest: keep shows it")
+def test_a_crop_between_pixels_before_the_luma_key_leaves_no_line_with_rest_keep(ctx, tmp_path):
+    assert shadowed(ctx, tmp_path, before={"crop_left": 40.5 / 64})[..., 1].max() < 1e-4
+
+
+@pytest.mark.parametrize("cut", [40, 40.5], ids=["whole", "between-pixels"])
+def test_a_crop_after_the_drop_shadow_cuts_the_shadow_too(ctx, tmp_path, cut):
+    whole = shadowed(ctx, tmp_path)
+    assert whole[:, :40, 3].max() == pytest.approx(1) and whole[..., 1].max() < 1e-4
+    out = shadowed(ctx, tmp_path, after={"crop_left": cut / 64})
+    keeps = np.clip(np.arange(64) + 1 - cut, 0, 1)[None, :, None]
+    np.testing.assert_allclose(out, whole * keeps, atol=1e-4)

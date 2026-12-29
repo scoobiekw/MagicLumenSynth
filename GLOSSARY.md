@@ -550,7 +550,7 @@ An Effect that shows its input unchanged this frame and so isn't drawn: what rea
 _Avoid_: bypassed (the performer's switch), idle (not on air or previewed), holding (it drew, and keeps that picture)
 
 **Crop**:
-A Geometry's cut of a share from each side of the picture coming into it (**crop left**, **right**, **top**, **bottom**, 0 to 1), made before its mirror, tiles, flips and moves, so it travels with the picture. The cut moves the picture's edges: what is left stays where it was, and Geometry's **edge** says what is past the new ones (black: clear, so a Compositor's layer below shows). Left and right that add up to 1, or top and bottom, leave nothing (scoobiekw/MagicLumenSynth#984).
+A Geometry's cut of a share from each side of the picture coming into it (**crop left**, **right**, **top**, **bottom**, 0 to 1), made before its mirror, tiles, flips and moves, so it travels with the picture. The cut moves the picture's edges: what is left stays where it was, and Geometry's **edge** says what is past the new ones (black: clear, so a Compositor's layer below shows). With **edge** zoom the frame is kept inside what is left instead: its middle in the frame's middle, enlarged until it fills it. Left and right that add up to 1, or top and bottom, leave nothing (scoobiekw/MagicLumenSynth#984).
 _Avoid_: trim, mask (a Shape mask's, or an Output's), input region (a Mapping surface's part of the picture)
 
 **Key**:
