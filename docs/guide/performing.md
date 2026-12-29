@@ -35,6 +35,7 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 1. Load the logo in a **Media** module. It needs a transparent background, so use a PNG that has one.
 2. Add a **Shape mask**. Wire the logo into **Shape** and the picture to fill it with into **Fill**.
 3. Set **fills** to suit the logo:
+
     - **light parts** fills its white and gray and leaves the dark parts alone. If some of the dark fills too,
       raise **threshold**.
     - **whole shape** fills all of it. Use this for a logo in one color, or a solid black shape.
