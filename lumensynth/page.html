@@ -501,7 +501,11 @@
   /* the Mapping editor (#66) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  #mapping .map-head .name { font-weight: 600; }
+  #mapping .map-head .map-pick { font-weight: 600; max-width: 100%; }
+  #mapping .map-where { display: flex; flex-direction: column; gap: 1px; font-size: 11px; }   /* where you are (#956) */
+  #mapping .map-where .map-wall { font-size: 12px; font-weight: 600; }
+  #mapping .map-where .map-wall.live { color: var(--warn); }
+  #mapping .map-frame svg .other { opacity: .4; }          /* what a drag doesn't move (#956) */
   #mapping .map-head .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }   /* its Mapping colour (#461) */
   #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
   #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }

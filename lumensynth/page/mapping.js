@@ -1,6 +1,9 @@
 // ---------------------------------------------------------------- Mapping editor (#66)
 // The Mapping pane (mapping.py; MagicLumenSynth#64, "The editor pane") edits one Mapping's
-// surfaces: the one last selected in a node graph, else the one it showed, else the patch's first.
+// surfaces: the one picked in its header's picker, last selected in a node graph or picked in the
+// Canvas view, else the one it showed, else the patch's first. Under the header it says where you
+// are (MagicLumenSynth#956): which screen, whether a drag shows there now, what the view means,
+// which picture, and what a drag or the arrows move (the other surfaces dimmed).
 // Output view: the Mapping's output (its wire's picture, cut to its own size) with each surface's
 // corner pin. Input view: the picture wired into the current surface's input, with the input
 // region of each surface that shows it. Drag a corner, or a surface's inside to move all four;
@@ -59,7 +62,7 @@ const mappingPane = (() => {
   };
   const SNAP_PX = 10;                       // on screen: how near a dragged corner snaps
   const MESH_HANDLES_MOST = 33 * 33;        // a denser mesh shows its lines, without handles
-  let box = null, nameEl, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
+  let box = null, picker, where, swatchEl, sizeEl, viewBtns, stage, frame, clip, img, none, svg, list, fields, msg, files, fileName;
   let blendBox, blendIds = null, blendSig = "", blendFields;  // the blend helper: its Mappings (checked ids)
   let blendPlan = null, blendAsked = "", blendTimer = 0, blendView, blendSays;  // its plan (#303), preview
   let mid = null, view = "to", local = null, info = null, current = null, state = null;
@@ -181,14 +184,15 @@ const mappingPane = (() => {
     box = el("div", {className: "box", id: "mapping"});
     box.append(el("h2", {textContent: "Mapping"}));
     const head = el("div", {className: "map-head"});
-    nameEl = el("span", {className: "name"});
+    picker = el("select", {className: "map-pick", ariaLabel: "Mapping", title: "The Mapping this pane edits, and where it shows"});
+    picker.onchange = () => pick(picker.value);
     swatchEl = el("span", {className: "swatch", title: "This Mapping's color, as the Canvas view draws it"});
     sizeEl = el("span", {className: "dim"});
     viewBtns = {to: button("Output", "The output, with each surface's corner pin", () => setView("to")),
                 from: button("Input", "The current surface's input picture, with the input regions on it", () => setView("from")),
                 camera: button("Camera", "Camera mapping: scan the projector with a camera, then mark the current surface's corners "
                                + "on the camera's picture and Apply: its corner pin and mesh follow the wall", () => setView("camera"))};
-    head.append(swatchEl, nameEl, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
+    head.append(swatchEl, picker, viewBtns.to, viewBtns.from, viewBtns.camera, sizeEl,
                 button("Undo", "Undo (Ctrl+Z)", () => mid && edit([{op: "map_undo", id: mid}])),
                 button("Redo", "Redo (Ctrl+Y)", () => mid && edit([{op: "map_redo", id: mid}])));
     toggles = {edit: button("Edit", "Draw the outlines and handles on the output itself, the current surface highlighted (E)", () => flip("edit")),
@@ -349,7 +353,10 @@ const mappingPane = (() => {
                 overlapRow, feetRow, blendView, blendSays, fitRow,
                 el("h3", {textContent: "Mapping file"}), fileRow, saveRow, msg, hint);
     body.append(stage, side);
-    box.append(head, buildCamera(), body);
+    where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
+    const lines = el("div", {className: "map-where"});
+    lines.append(where.wall, where.view, where.moving);
+    box.append(head, lines, buildCamera(), body);
     box.hint = hint;
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -699,6 +706,7 @@ const mappingPane = (() => {
   function setMapping(id) {
     if (id === mid || drag || inflight || pending) return;     // not mid-drag: its gesture is this one's
     mid = id; sel = new Set(); current = null; local = null; shown = {src: null, frame: -1}; heard = undefined;
+    drawing = null; kSel = null;            // a mask half drawn, and a corner picked, stay the last one's
   }
   function follow(s) {                      // the Mapping picked (mappingList: the Canvas view's too), unless
     setMapping(mappingList.follow(s));      // mid-drag: then this one stays, and stays picked (the pick is dropped)
@@ -709,7 +717,14 @@ const mappingPane = (() => {
     if (!box) build();
     state = s;
     const inst = follow(s);
-    if (!inst) { nameEl.textContent = "No Mapping in this patch"; swatchEl.hidden = true; return; }
+    drawPicker();
+    if (!inst) {
+      setText(where.wall, "No Mapping in this patch");
+      setText(where.view, ""); setText(where.moving, "");
+      where.wall.classList.remove("live");
+      swatchEl.hidden = true;
+      return;
+    }
     info = inst.mapping;
     swatchEl.hidden = false;
     swatchEl.style.background = info.colour || "transparent";
@@ -737,7 +752,7 @@ const mappingPane = (() => {
       const p = pointsOf(id);
       return p && n <= p.length;
     }));
-    nameEl.textContent = inst.name;
+    drawWhere();                            // said even while the pane is out of sight
     const n = CFG.mapping.nudge;
     box.hint.textContent = `Drag corners or a surface; Shift-click adds; drag the background to select. `
       + `Arrows nudge ${n.step} px (Shift ${n.shift}, Alt ${n.alt}), Tab steps, R / C select a mesh row / column, `
@@ -753,6 +768,131 @@ const mappingPane = (() => {
     }
     drawBlend(s.instances.filter(i => i.mapping));
     afterLayout("mapping", () => { if (box.offsetParent !== null) draw(); });  // on screen (a layout read, after render's writes): draw
+  }
+  // ---- where you are and what you are changing (MagicLumenSynth#956)
+  // Where Mapping `inst` shows: its own projector window, else one of the Outputs its wires lead
+  // to (a Combine's window, a Full Screen's), else who its picture is still sent to. {short: the
+  // picker's words, at: where ("On screen 2"), does: what a drag does there, live: a screen or
+  // window shows it now}; with none live, `at` is the whole line. It never says a wall is
+  // unaffected while the Mapping is sent: it always has a sender name (an empty one is refused),
+  // so a receiver may be showing it.
+  function screenOf(inst) {
+    const wires = (state.graph && state.graph.wires) || [], outputs = new Set((state.outputs || []).map(o => o.id));
+    const reached = new Map([[inst.id, 0]]);      // id -> wires between the Mapping and it
+    for (const [id, far] of reached) for (const w of wires) if (w.from[0] === id && !reached.has(w.to[0])) reached.set(w.to[0], far + 1);
+    const sends = !(inst.output && inst.output.error);      // not when another Output has its sender name
+    const places = [], gets = sends ? [`${inst.sends_over} receivers`] : [];
+    const on = i => { const p = i.params.find(q => q.id === "on"); return !!(p && p.value); };
+    for (const [id, far] of reached) {
+      const out = outputs.has(id) && state.instances.find(i => i.id === id);
+      if (!out) continue;
+      const status = out.output || {}, win = status.projector || status.screen;
+      if (win && win.showing) places.push({far, name: out.name, number: win.number || 0, full: !!out.full_screen});
+      else if (id !== inst.id && (!out.full_screen || on(out))) gets.push(out.name);    // a Full Screen off sends nothing
+    }
+    const rank = p => (p.number ? 0 : p.full ? 1 : 2) * 1000 + p.far;      // a screen before a window, the nearest first
+    const best = places.sort((a, b) => rank(a) - rank(b))[0];
+    if (best) {
+      const screen = best.number ? `screen ${best.number}` : best.full ? "a screen" : "";
+      const does = `changes ${best.far > 1 ? "can show" : "show"} ${screen ? "on the wall" : "there"} now`;    // further: a module between may not pass it
+      if (!best.far) return screen ? {short: screen, at: `On ${screen}`, does, live: true}
+        : {short: "in a window", at: "In a window, on no screen of its own", does, live: true};
+      return screen ? {short: `${screen} via ${best.name}`, at: `On ${screen} through ${best.name}`, does, live: true}
+        : {short: `a window via ${best.name}`, at: `In ${best.name}'s window`, does, live: true};
+    }
+    const own = inst.output && inst.output.projector, asked = inst.mapping.mapping.screen;
+    const still = !gets.length ? `${inst.sends_over} isn't sending it either (see Parameters)`
+      : `${listed(gets)} still ${sends || gets.length > 1 ? "get" : "gets"} your changes`;
+    if (own && own.error) return {short: "no screen", at: `Not showing on a screen (${own.error}). ${still}`};
+    if (!own && asked && asked.window) return {short: "opening", at: `Opening its projector window… ${still}`};
+    return {short: "no screen", at: `On no screen. ${still}`};
+  }
+  const listed = names => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+  function drawPicker() {                   // every Mapping, each with where it shows
+    const all = state.instances.filter(i => i.mapping).map(i => [i.id, `${i.name}, ${screenOf(i).short}`]);
+    const sig = JSON.stringify(all);
+    if (picker.dataset.sig !== sig) {
+      picker.dataset.sig = sig;
+      picker.replaceChildren(...all.map(([id, text]) => new Option(text, id)));
+    }
+    if (picker.value !== (mid || "")) picker.value = mid || "";
+    setHidden(picker, !all.length);
+  }
+  function pick(id) {                       // the picker: the pick the node graph and Canvas view share
+    mappingList.select(id, null, false).catch(() => { /* stopping */ });
+    const drawn = document.querySelector(`#graph .node[data-id="${CSS.escape(id)}"]`);
+    if (drawn && window.graphSelect) window.graphSelect([id]);     // its box highlighted, where the graph shows it
+    update(state);
+  }
+  function boxName(id) {                    // the box wired in, as the node graph shows it: its Group's from outside
+    const group = ((state.graph && state.graph.groups) || []).find(g => g.members.includes(id) && !g.members.includes(mid));
+    const inst = state.instances.find(i => i.id === id);
+    return group ? group.name : inst ? inst.name : id;
+  }
+  // What a drag or the arrows move: [the words, the surfaces that move (the rest are dimmed;
+  // null: none are)]
+  function moving() {
+    if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
+    if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
+    if (view === "to" && keyOn && kSel) return [`Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
+    const picked = new Map();               // owner id -> its picked points
+    for (const k of sel) {
+      const [id, n] = parse(k);
+      picked.set(id, (picked.get(id) || []).concat([n]));
+    }
+    if (!picked.size) {                     // nothing selected: the arrows move the current mask or surface
+      if (focus === "mask" && view === "to" && mask(curMask)) return [`Moving: ${mask(curMask).name}, the whole mask`, new Set()];
+      if (!surface(current)) return ["Nothing to move: this Mapping has no surfaces", null];
+      picked.set(current, [1, 2, 3, 4]);
+    }
+    const owners = [...picked].map(([id, ns]) => {
+      const s = surface(id), m = s ? null : mask(id);
+      const whole = s ? ns.filter(n => !Array.isArray(n)).length === 4 && ns.length === 4 : !!m && ns.length === m.points.length;
+      return {id, ns, s, m, whole, name: (s || m || {name: id}).name};
+    });
+    const moves = new Set(owners.filter(o => o.s).map(o => o.id)), carried = new Set();
+    if (view === "to") for (const o of owners) if (o.s) for (const n of o.ns) if (!Array.isArray(n))
+      for (const [other, k] of welded(o.id, n)) if (!sel.has(key(other, k)) && !(picked.get(other) || []).includes(k) && surface(other)) {
+        carried.add(other); moves.add(other);
+      }
+    let what;
+    if (owners.length === 1) {
+      const [o] = owners, [n] = o.ns;
+      const part = o.whole ? (o.m ? "the whole mask" : view === "from" ? "all of its part of the picture" : "the whole surface")
+        : o.ns.length > 1 ? `${o.ns.length} points` : o.m ? `point ${n}`
+        : Array.isArray(n) ? `mesh point row ${n[0]}, column ${n[1]}` : cornerName(o.s, n);
+      what = `${o.name}, ${part}`;
+    } else {
+      const names = owners.length > 3 ? `${owners.length} shapes` : listed(owners.map(o => o.name));
+      what = owners.every(o => o.whole) ? names : `${owners.reduce((a, o) => a + o.ns.length, 0)} points on ${names}`;
+    }
+    const welds = carried.size ? `, and the corners welded to them on ${listed([...carried].map(id => surface(id).name))}` : "";
+    return [`Moving: ${what}${welds}`, moves];
+  }
+  // corner n's name (CORNERS, as the Point box says it) while it still sits there, else its number
+  // as the stage shows it: turned or folded over, "top left" would name another corner
+  function cornerName(s, n) {
+    const q = s[view], cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+    const [x, y] = q[n - 1], sits = `${y < cy ? "top" : "bottom"}-${x < cx ? "left" : "right"}`;
+    return sits === CORNERS[n - 1] ? `${sits.replace("-", " ")} corner` : `corner ${n}`;
+  }
+  const VIEW_MEANS = {to: "Output: where each surface lands on the projector.", from: "Input: which part of the picture each surface takes.",
+                      camera: "Camera: mark the current surface's corners on what the camera sees."};
+  function drawWhere() {                    // the three lines under the header; returns the surfaces that move
+    const inst = state && state.instances.find(i => i.id === mid);
+    if (!inst || !local) return null;
+    const on = screenOf(inst);
+    setText(where.wall, !on.live ? on.at
+      : `${on.at}: ${view === "camera" ? "dragging these corners changes nothing until you press Apply" : on.does}`);
+    where.wall.classList.toggle("live", !!on.live);
+    const cur = surface(current), n = cur ? cur.input : 1;
+    const wired = ((state.graph && state.graph.wires) || []).filter(w => w.to[0] === mid && /^picture\d+$/.test(w.to[1]));
+    const wire = wired.find(w => w.to[1] === `picture${n}`);
+    const label = n > 1 || wired.length > 1 ? `Picture ${n}` : "Picture";
+    setText(where.view, `${VIEW_MEANS[view]} ${label}: ${wire ? boxName(wire.from[0]) : "nothing is wired in"}.`);
+    const [words, moves] = moving();
+    setText(where.moving, words);
+    return moves;
   }
   function drawBlend(all) {                 // the blend helper's Mappings, every one checked at first
     const sig = JSON.stringify(all.map(i => [i.id, i.name, i.mapping.size, i.mapping.input_size]));
@@ -904,6 +1044,7 @@ const mappingPane = (() => {
         + "Drag the four numbered corners onto the current surface's corners on the wall (1 top-left, then clockwise), "
         + "or stick the printed Markers on them and Detect. Apply sets its corner pin and mesh; Ctrl+Z undoes it.";
       drawCamera();
+      drawWhere();
       return;
     }
     keyBtns.reset.hidden ||= !keyOn;
@@ -959,8 +1100,10 @@ const mappingPane = (() => {
   }
   function drawOverlay() {
     svg.replaceChildren();
+    const moves = drawWhere();
     const order = visible().filter(x => x.id !== current).concat(visible().filter(x => x.id === current));
     for (const x of order) {
+      const drawnBefore = svg.childElementCount;
       const pts = x[view].map(([px, py]) => [px * fw, py * fh]), cur = x.id === current;
       const poly = svgEl("polygon", {points: pts.map(p => p.join(",")).join(" "), class: "surf" + (cur ? " current" : "")});
       poly.dataset.sid = x.id;
@@ -1004,6 +1147,7 @@ const mappingPane = (() => {
           svg.append(n);
         }
       });
+      if (moves && !moves.has(x.id)) for (const e of [...svg.children].slice(drawnBefore)) e.classList.add("other");
     }
     if (view === "to") drawMasks();
     if (view === "to" && keyOn && kframe) {    // the keystone frame, over everything

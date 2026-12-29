@@ -85,6 +85,15 @@ what feeds it, measures this computer, and suggests a size. [The Canvas wizard](
 Add one **Mapping** for each projector, and wire the picture into it. **View > Projector window** puts it on a
 screen. **Identify screens** there shows each screen's number.
 
+The top of the **Mapping** pane says where you are:
+
+- **The picker** names the Mapping you are editing and its screen ("Mapping 2, screen 3"). Pick another to switch to
+  it; clicking a Mapping in the node graph or the Canvas pane switches too.
+- **Whether a drag shows**: "On screen 2: changes show on the wall now", or "On no screen". Spout or Syphon receivers
+  get your changes even then, so a wall fed by one can still show them.
+- **What you are looking at** (Output or Input) and which picture is wired in.
+- **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
+
 In the **Mapping** pane:
 
 1. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it.
