@@ -60,7 +60,7 @@ const mappingList = (() => {
   async function select(id, surface, front) {
     picked = id;
     if (surface) await api("/api/edit", {edits: [{op: "map_select", id, surface, points: []}]});
-    await api("/api/select", {instance: id, show: !!front});
+    await selectBox({instance: id, show: !!front});
   }
   const keep = id => { picked = id; };      // a pane that can't follow the pick now (mid-drag) keeps its own
   return {follow, rows, select, keep, colour, drawn, solo, hide, setColour, lock, flip};

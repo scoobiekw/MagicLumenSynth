@@ -45,6 +45,7 @@ def run_js(app, body, state):
         pytest.skip("no Node.js to run the page's script")
     script = (f"const STATE = {json.dumps(state)};\nconst CFG = {json.dumps(app.json('/api/config'))};\n"
               "const calls = []; const api = async (path, body) => { calls.push([path, body]); return {ok: true}; };\n"
+              "const selectBox = what => api('/api/select', what);\n"
               f"{canvas_source()}\n"
               f"(async () => {{ const out = await (async () => {{ {body} }})(); console.log(JSON.stringify(out)); }})();")
     done = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)

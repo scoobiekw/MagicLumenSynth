@@ -443,7 +443,8 @@ const mappingPane = (() => {
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
     const lines = el("div", {className: "map-where"});
     lines.append(where.wall, where.view, where.moving);
-    box.append(head, lines, buildCamera(), body);
+    box.append(head, lines, mapWizard.element({screenOf, boxName, view: () => view, output: () => setView("to")}),     // #963
+               buildCamera(), body);
     box.hint = hint;
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -807,6 +808,7 @@ const mappingPane = (() => {
     state = s;
     const inst = follow(s);
     drawPicker();
+    mapWizard.update(s, inst);              // the steps under the lines (mapwizard.js)
     if (!inst) {
       setText(where.wall, "No Mapping in this patch");
       setText(where.view, ""); setText(where.moving, "");
@@ -923,8 +925,8 @@ const mappingPane = (() => {
   function moving() {
     if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
-    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];
     if (view === "to" && keyOn && kSel) return [`Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
+    if (mapLocked()) return ["Nothing moves: this Mapping is locked", null];    // but for the keystone, above
     const picked = new Map();               // owner id -> its picked points
     for (const k of sel) {
       const [id, n] = parse(k);
@@ -1782,7 +1784,7 @@ const mappingPane = (() => {
       return;
     }
     let kind = "box";
-    if (mapLocked() && (t.dataset.kcorner || t.dataset.handle)) return;     // locked: nothing to drag
+    if (mapLocked() && t.dataset.handle) return;    // locked: a mask's handle can't move (the keystone can)
     if (t.dataset.kcorner) {                // a keystone corner: the host moves every point after it
       kSel = Number(t.dataset.kcorner);
       drag = {kind: "keystone", n: kSel, start: kframe[kSel - 1].slice(), x0: x, y0: y, x, y, moved: false};

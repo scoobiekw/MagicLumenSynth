@@ -1,0 +1,25 @@
+/* the Mapping pane's projector wizard (#963): mapwizard.js */
+#mapping .map-wizard { flex: none; display: flex; flex-direction: column; gap: 4px; }
+/* a short pane scrolls as one, so the steps never squeeze the picture to nothing */
+#mapping:has(.wiz-box) .map-body { min-height: 160px; }
+@container (max-width: 620px) { #mapping:has(.wiz-box) .map-body { min-height: 220px; } }
+#mapping .wiz-steps { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: flex-end; color: var(--dim); font-size: 12px; }
+#mapping .wiz-step { padding-bottom: 2px; border-bottom: 3px solid transparent; }
+#mapping .wiz-step.now { color: var(--warn); border-bottom-color: var(--warn); font-weight: 600; }
+#mapping .wiz-close { margin-left: auto; background: none; border: 0; padding: 0 4px; color: var(--dim); font-size: 14px; }
+#mapping .wiz-close:hover { color: var(--text); }
+#mapping .wiz-box { display: flex; flex-direction: column; gap: 6px; background: #1d2127; border: 1px solid #343a43; border-radius: 4px; padding: 7px 10px; }
+#mapping .wiz-say { max-width: 90ch; }
+#mapping .wiz-warn { color: var(--warn); font-size: 12px; max-width: 100ch; }
+#mapping .wiz-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+#mapping .wiz-pick { max-width: 100%; }
+#mapping .wiz-btn { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+#mapping .wiz-btn small { color: var(--dim); font-size: 10px; }
+#mapping .wiz-btn.wall small { color: var(--warn); }
+#mapping .wiz-btn.primary { background: #7fb4ff33; border-color: var(--accent); }
+#mapping .wiz-btn.primary small { color: var(--text); }
+#mapping .wiz-btn.primary.wall small { color: var(--warn); }
+#mapping .wiz-btn:disabled { opacity: .45; cursor: default; }
+#mapping .wiz-back { margin-left: auto; }
+#mapping .wiz-about { color: var(--dim); font-size: 11px; }
+#mapping .wiz-flash { outline: 2px solid var(--warn); outline-offset: 2px; }

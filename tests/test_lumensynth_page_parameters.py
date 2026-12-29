@@ -219,9 +219,21 @@ class TestThePane:
         pane.shows(LINES)
         assert pane.page.evaluate("""(e => { e.textContent = 'broken'; const h = e.getBoundingClientRect().height; e.textContent = ''; return h; })
                                      (updaters.mix.err)""") > 0
-        pane.page.evaluate("api('/api/select', {instance: 'mix'}); dropSelection(); 1")      # before the click's word is back
-        time.sleep(0.6)
-        pane.shows(LINES)
+
+    def test_picks_count_in_the_order_they_were_clicked_however_busy_the_app(self, app, pane, monkeypatch):
+        # a box's pick waits for the app, no box's doesn't: sent side by side, the last click lost
+        choose = app.choose_preview
+        monkeypatch.setattr(app, "choose_preview", lambda *a, **k: (time.sleep(0.5 if a[0] == "mix" else 0), choose(*a, **k))[1])
+        for last, then in ((None, LINES), ("dots", {"dots": "open"})):
+            n = app.state()["selection"]["n"]
+            pane.click("#graph .node[data-id=mix]")
+            if last is None:
+                pane.page.evaluate("dropSelection(); 1")    # what a click on the background does
+            else:
+                pane.click("#graph .node[data-id=dots]")
+            assert pane.until(lambda: app.state()["selection"]["n"] >= n + 2), app.state()["selection"]
+            assert app.state()["selection"]["instance"] == last
+            pane.shows(then)
 
     def test_one_box_left_by_a_shift_click_or_a_paste_is_the_one_shown(self, app, pane):
         x, y = pane.page.evaluate(f"{MIDDLE}(document.querySelector('#graph .node[data-id=dots]'))")

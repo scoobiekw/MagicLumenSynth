@@ -101,7 +101,12 @@ HTTP API (JSON in and out):
                               Outputs' names, "locked", "why"} (Host.edit_lock), and
                               "edit_refused": why the node graph can't be edited now even
                               unlocked, or "" (Host.edit_refused), and "gpu_apps": the note about
-                              programs holding a lot of graphics memory, or "" (gpu_apps.py)
+                              programs holding a lot of graphics memory, or "" (gpu_apps.py),
+                              and for the Mapping pane's wizard (#963) "projector_screens":
+                              [{"n", "name", "x", "y", "width", "height", "app": the app's own
+                              window is on it}] as Identify numbers them, "projector_error":
+                              why there are no projector windows here, or null, and
+                              "patches_opened": how many patches have been opened (Host)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -1658,6 +1663,9 @@ class App:
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
                 "thumbs_paused": self.thumbs_paused,
                 "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
+                "projector_screens": [dict(s, app=s["name"] in host.sends.projectors.app_screens)
+                                      for s in host.sends.projectors.screen_list()],
+                "projector_error": host.sends.projectors.why_not(), "patches_opened": host.patches_opened,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "history_memory": _status_memory(status["history_memory"]),

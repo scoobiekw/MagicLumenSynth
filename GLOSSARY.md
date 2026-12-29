@@ -440,6 +440,10 @@ _Avoid_: overlay mode, calibration mode
 A Mapping's `test_card` toggle: a grid, circles, color bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
 _Avoid_: test pattern, test image
 
+**Projector wizard**:
+The Mapping pane's steps that put a Mapping on a projector (Picture, Screen, Aim, Fit, Done), called the guide in the pane: its **Guide** button opens it (#963, `page/mapwizard.js`). The step comes from the patch's state, so closing it loses nothing.
+_Avoid_: setup wizard, blend wizard
+
 **Composition**:
 The picture a patch sends to its Outputs.
 _Avoid_: master, final output
