@@ -142,8 +142,9 @@ class Projectors:
     GLFW, `background`, so it never stalls a frame; it is asked for every LIST_EVERY). Each frame
     the Mappings say what they show (show), then end_frame() opens, moves, draws and closes the
     windows, and present(), once Host.lock is free, swaps the ones it drew. status (written in
-    end_frame only, so under Host.lock): per Mapping, {screen, showing, warning, error, rate, fit}; fit:
-    the screen's (width, height) when the frame isn't that size (it's scaled to fit it).
+    end_frame only, so under Host.lock): per Mapping, {screen, number, showing, warning, error, rate,
+    fit}; number: the screen's as Identify and the View menu number it, None for an ordinary window;
+    fit: the screen's (width, height) when the frame isn't that size (it's scaled to fit it).
     backend: GLFW on this thread (_Glfw, made when first needed); tests give a stand-in.
     enabled: the app has screens to put windows on (not headless). on_closed(owner): a window's
     Esc (or its close box) closed it; the host forgets the screen."""
@@ -196,9 +197,9 @@ class Projectors:
     def statuses(self):
         return {k: dict(v) for k, v in self.status.items()}
 
-    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None, fit=None):
-        self.status[owner] = {"screen": screen, "showing": showing, "warning": warning, "error": error,
-                              "rate": rate, "fit": fit}
+    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None, fit=None, number=None):
+        self.status[owner] = {"screen": screen, "number": number, "showing": showing, "warning": warning,
+                              "error": error, "rate": rate, "fit": fit}
 
     def _start(self):
         if self.backend is None:
@@ -289,7 +290,8 @@ class Projectors:
             warnings = [self._warning(asking[w.owner], w.monitor, placed[w.owner][1]), fit and (
                 f"{size[0]} × {size[1]} shown on a {fit[0]} × {fit[1]} screen: scaled to fit"
                 + (", with black bars" if size[0] * fit[1] != size[1] * fit[0] else ""))]
-            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit,
+            number = self.monitors.index(w.monitor) + 1 if w.monitor in self.monitors else None
+            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit, number=number,
                       warning="; ".join(x for x in warnings if x) or None)
 
     def present(self):
