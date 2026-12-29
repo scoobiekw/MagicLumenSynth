@@ -1867,7 +1867,7 @@ const mappingPane = (() => {
     b.setAttribute("aria-pressed", pressed);
     b.append(icon(kind, off));
     b.onmousedown = e => e.preventDefault();         // the focus stays where it was, so no later key presses it again
-    b.onclick = e => { e.stopPropagation(); fn(); };
+    b.onclick = e => { e.stopPropagation(); if (renaming) renaming.end(false); fn(); };
     return b;
   }
   function toggleHandles(x) {
@@ -2038,8 +2038,8 @@ const mappingPane = (() => {
     before = new Set(surfaces().map(x => x.id));
     if (!(await edit([{op: "map_add", id: mid, ...how}])).ok) before = null;
   }
-  function duplicate() {                    // Ctrl or Cmd+D (#959): a copy of the current surface
-    if (!mid || drag || camDrag || drawing) return;
+  function duplicate(e) {                   // Ctrl or Cmd+D (#959): a copy of the current surface
+    if (!mid || drag || camDrag || drawing || /^(text|number)$/.test(e.target.type)) return;
     if (mapLocked()) msg.textContent = "This Mapping is locked: nothing is duplicated";
     else if (focus === "mask" && view === "to") msg.textContent = "A mask is picked: pick a surface to duplicate";
     else if (current) add({copy: current});
@@ -2408,7 +2408,7 @@ const mappingPane = (() => {
   keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest("#mapping"))});
   keyBindings.on("map_undo", paneKey(() => edit([{op: "map_undo", id: mid}])));
   keyBindings.on("map_redo", paneKey(() => edit([{op: "map_redo", id: mid}])));
-  keyBindings.on("map_duplicate", duplicate);       // always taken: never the browser's bookmark
+  keyBindings.on("map_duplicate", duplicate, {inFields: true});    // always taken: never the bookmark
   for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {
       keyBindings.on(`map_nudge_${way}${size}`, mapKey(() => nudge(d, CFG.mapping.nudge[step])));

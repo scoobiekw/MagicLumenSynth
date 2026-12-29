@@ -112,8 +112,9 @@ ACTIONS = (
     Action("graph_ungroup", "Ungroup the selected Group", NODE_GRAPH, ("Mod+Shift+G",)),
     Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace"), repeats=True),
     Action("graph_bypass", "Bypass the node graph's selected boxes, or bring them back", NODE_GRAPH, ("B",)),
-    # the Mapping pane's, while the focus is inside its stage (its view); in the Camera view only
-    # undo and redo, and none while drawing a mask (its Enter, Esc and Backspace are Fixed keys)
+    # the Mapping pane's, while the focus is inside its stage (its view), and Duplicate, Undo and Redo
+    # anywhere in the pane; in the Camera view none of the stage's but Undo and Redo, and none while
+    # drawing a mask (its Enter, Esc and Backspace are Fixed keys)
     Action("map_undo", "Undo the Mapping pane's Mapping (while the pane has the focus)", MAPPING, ("Mod+Z",), True),
     Action("map_redo", "Redo the Mapping pane's Mapping", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
     *(Action(f"map_nudge_{way}{size}", f"Nudge the Mapping pane's selected points (or the picked keystone corner) "

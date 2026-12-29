@@ -224,6 +224,30 @@ def test_ctrl_d_from_a_button_of_the_pane_and_on_a_locked_mapping(pane):
 
 
 @in_a_browser
+def test_ctrl_d_from_a_tick_box_duplicates_and_from_a_box_typed_in_is_only_taken(pane):
+    s = pane
+    s.click(s.row_name("surface1"))
+    s.page.evaluate("document.querySelector('#mapping .map-fields input[type=checkbox]').focus()")
+    assert s.page.evaluate(CTRL_D)
+    s.comes(s.names, ["Door", "Wall", "Door copy"])
+    s.page.evaluate("document.querySelector('#mapping .map-fields input[type=number]').focus()")
+    assert s.page.evaluate(CTRL_D)                               # no bookmark, and nothing made of a slip in a box
+    time.sleep(0.5)
+    assert s.names() == ["Door", "Wall", "Door copy"]
+
+
+@in_a_browser
+def test_a_row_switch_clicked_during_a_rename_ends_it_and_shows(pane):
+    s = pane
+    s.double_click_name("surface1")
+    s.type("Gate")
+    x, y, w, h = s.rect('#mapping .map-surfaces li[data-sid="surface2"] .row-handles')
+    s.click((x + w / 2, y + h / 2))
+    s.until("!!document.querySelector('#mapping .map-surfaces li[data-sid=\"surface2\"] .row-handles.off')")
+    assert s.renaming() is None and s.names() == ["Door", "Wall"]
+
+
+@in_a_browser
 def test_reset_corners_puts_the_current_surface_over_the_whole_output_as_one_step(pane):
     s = pane
     s.edit({"op": "map_points", "id": "map1", "surface": "surface1", "which": "to",

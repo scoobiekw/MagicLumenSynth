@@ -130,8 +130,8 @@ def test_a_key_another_action_of_the_scope_has_asks_to_move_it():
     # Move: it leaves Duplicate, which keeps its other keys (none here)
     assert edit({}, "add", action="graph_group", binding="Mod+D", move=True) == {
         "graph_group": ["Mod+G", "Mod+D"], "graph_duplicate": []}
-    # Ctrl+Z in the Mapping scope isn't the node graph's: no prompt
-    assert edit({}, "add", action="map_row", binding="Mod+D") == {"map_row": ["R", "Mod+D"]}
+    # a node graph's key in the Mapping scope isn't the node graph's: no prompt
+    assert edit({}, "add", action="map_row", binding="Mod+G") == {"map_row": ["R", "Mod+G"]}
     # Global and Performing keys both act page-wide (Global first): one key can't be both
     with pytest.raises(keys.Taken) as taken:
         edit({}, "add", action="tap_tempo", binding="Mod+S")
