@@ -90,6 +90,7 @@ def from_elsewhere(page, text):
 def test_the_text_box_takes_lines_and_applies_them_on_enter_or_leaving(app):
     with page_probe.Browser(app.url, gpu=False) as page:
         page_probe.settle(page, 1, still=0.5)
+        page.evaluate("api('/api/select', {instance: 'words1'}); 1")
         until_true(page, f"!!{BOX} && {BOX}.value === 'Hello'", why="the message has no text box")
         assert page.evaluate(f"{BOX}.rows") == 2
         assert page.evaluate("document.querySelectorAll('#instances .param > input[type=text]').length") == 1, \

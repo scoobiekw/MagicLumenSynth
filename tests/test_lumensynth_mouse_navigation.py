@@ -193,7 +193,7 @@ def test_the_graph_uses_the_choices():
     assert re.search(r'view\.addEventListener\("mousedown", e => \{.*?graphDrag\(e, e\.target === svg, mouseNav\).*?'
                      r'if \(how === "pan"\) pan\(e\); else marquee\(e, how\);\s*\}, true\);', pane, re.S)
     assert "const mode = selectMode(e, mouseNav);" in pane
-    assert "if (mode) return selectBoxes(clickPick(mode, selected, b.id));" in pane
+    assert "if (mode) return chooseBoxes(clickPick(mode, selected, b.id));" in pane
     assert "if (e.shiftKey) {                     // add it to the selection" not in pane
 
 

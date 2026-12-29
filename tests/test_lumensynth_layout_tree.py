@@ -702,7 +702,8 @@ def test_a_page_edited_when_a_cameras_zoom_was_another_kind_keeps_it(instrument,
     faders, or wheels (scoobiekw/MagicLumenSynth#865), keeps what the user left, whole."""
     root, fresh = instrument[0], copy.deepcopy(instrument[2])
     zoom, focus = shows(fresh, ZOOM), shows(fresh, ZOOM.replace("zoom", "focus"))
-    assert zoom["kind"] == focus["kind"] == "zoom_rocker" and zoom["settings"] == {"step": 0.02, "repeat": 0.1, "inputs": [3]}
+    assert zoom["kind"] == focus["kind"] == "zoom_rocker" and zoom["settings"] == {"step": 0.02, "repeat": 0.0, "inputs": [3]}
+    assert focus["settings"] == {"step": 0.005, "repeat": 0.0, "inputs": [3]}
     was = frames(fresh)[ZOOM]
     nest = fresh["pages"][1]
     controller_layout.mark_edited(nest, [None])

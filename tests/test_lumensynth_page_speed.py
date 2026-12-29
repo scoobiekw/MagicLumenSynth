@@ -47,7 +47,7 @@ def test_a_speed_slider_let_go_stops_and_max_speed_stays(tmp_path, monkeypatch):
 
         with page_probe.Browser(app.url, gpu=False) as page:
             page_probe.settle(page, 1)
-            page.evaluate("cards.show('p1')")
+            page.evaluate("api('/api/select', {instance: 'p1'}); 1")
             for pid, held, after in (("pan_speed", 0.5, 0.0), ("max_speed", None, None)):
                 slider = (f"[...document.querySelectorAll('.param')].find(r => r.querySelector('.label')?.title"
                           f".includes('/p1/{pid}'))?.querySelector('input[type=range]')")

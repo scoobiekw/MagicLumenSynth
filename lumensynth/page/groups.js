@@ -235,7 +235,8 @@ function groupPanel(state, g) {
     group.append(row);
     rows[c.id] = {update, param: c.param, row};
   }
-  const u = groupUpdaters[g.id] = {rows, title: names.firstChild, short: shortUpdate, touched: 0};
+  const u = groupUpdaters[g.id] = {rows, box, title: names.firstChild, short: shortUpdate, touched: 0,
+                                   rowEls: Object.fromEntries(Object.entries(rows).map(([id, r]) => [id, r.row]))};
   for (const t of ["pointerdown", "pointerup", "keydown", "input", "change", "focusout"])     // as an instance's card
     box.addEventListener(t, () => { u.touched = performance.now(); }, true);
   return box;
