@@ -534,6 +534,7 @@ with a message that names the file. **It ignores keys it doesn't know.** A missp
 | `id` | Lowercase letters, digits and `_`, starting with a letter (`_ID` in `manifest.py`). Patches and OSC use it, so it is for good. |
 | `version` | `"MAJOR.MINOR.PATCH"` (`_VERSION` in `manifest.py`). See [Versions](#versions-and-old-patches). |
 | `name` | What the performer sees. Without it, the id. |
+| `search` | Other words the add menu's search finds the module by, such as Geometry's `["crop"]`. Matches by name are listed first (`menuSearch` in `page/menus.js`). |
 | `inputs`, `outputs` | Lists of ports. The first of each is the **main** one (but see an input's `main`, [below](#ports)). |
 | `parameters` | A list of parameters. |
 | `passes` | A list of passes. The last one draws the outputs. A module with outputs needs one, and a module without outputs has none (`load_manifest` in `manifest.py`). |
