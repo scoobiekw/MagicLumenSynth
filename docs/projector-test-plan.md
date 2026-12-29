@@ -281,16 +281,15 @@ that leaks between tiles, and the Combine's frame rate in its Parameters.
 
 ### 4.1 Test card, tiles and size
 
-- [ ] Press **Test card** in the Mapping pane head (or T). Route A: one card across the whole
-  3840 × 2160 output, cut into quarters by the controller: each projector shows a quarter of it,
-  so check edges and sharpness, not names. Route B: one card per Mapping, with its
-  name.
+- [ ] Press **Test card** in the Mapping pane head (or T). Route A: a whole card on each
+  surface, all with the one Mapping's name, so with one surface to a projector each projector shows
+  a card of its own. Route B: one card per Mapping, with its name.
 
 **Good**: every edge of the card reaches the edge of each projector's picture (nothing cut off
 by overscan or the splitter); the lines are sharp (a soft card means a mode isn't native: a
 projector scaling, or a window stretching a Mapping whose size isn't its screen's, #346); the
-circles are round on the wall. Route A: each projector shows exactly its quarter, with the
-card's edge on its outer sides and no repeat of the neighbouring quarter's edge. **Write down**: anything cut off, soft or stretched, and
+circles are round on the wall. Route A: each projector shows exactly its own card, with no strip of its
+neighbour's. **Write down**: anything cut off, soft or stretched, and
 on which projector.
 
 ### 4.2 Rough placement, and measuring the overlap

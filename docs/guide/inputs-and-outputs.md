@@ -108,7 +108,8 @@ button, and each button says under its name whether it changes the wall.
    screen N** fills that screen with the Mapping. On a Mac there are no projector windows: send the picture to the
    projector with other software, over Syphon, and go on.
 3. **Aim**: **Show test card**, then move and focus the projector.
-4. **Fit**: drag the four corners until the edges on the wall sit where you want them.
+4. **Fit**: drag the four corners until the edges on the wall sit where you want them. The test card on the wall follows
+   each corner as you drag it.
 5. **Done**: **Finish** turns the test card and outlines off. **Another projector** sets up the next one. With two or
    more, **Show the blend helper** takes you to where overlapping projectors are blended.
 

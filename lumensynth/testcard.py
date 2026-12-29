@@ -1,6 +1,8 @@
 """A Mapping's test card (#68; MagicLumenSynth#64, story 40): what its output shows in place of
 the picture while its `test_card` toggle is on, for checking focus, keystone and overlap on the
-projector. Drawn on the CPU once per name and size (services.MappingService keeps it):
+projector. Each surface shows it whole, through its corners and mesh, so it follows them as they are
+set; round them the output's own edge shows faintly (frame). Drawn on the CPU once per name and size
+(services.MappingService keeps it):
 
 - a dark grey ground, a white border on the output's edges and a grid of squares centred on
   the output, with a cross at its centre;
@@ -24,8 +26,20 @@ BARS = ((255, 255, 255), (255, 255, 0), (0, 255, 255), (0, 255, 0), (255, 0, 255
 CELLS = 8                       # grid squares across the shorter side
 
 
+FRAME_GROUND, FRAME_LINE = (14, 14, 14), (110, 110, 110)    # what the projector covers, round the cards
+
+
 def label(name, size):
     return f"{name} · {size[0]} x {size[1]}"      # the default font has no ×
+
+
+def frame(size):
+    """The output's own edge at `size`, faint on a near black ground, as draw() gives a card: what
+    the projector covers, shown where no surface is."""
+    w, h = size
+    img = Image.new("RGB", (w, h), FRAME_GROUND)
+    ImageDraw.Draw(img).rectangle([0, 0, w - 1, h - 1], outline=FRAME_LINE, width=2 * max(1, round(min(w, h) / 540)))
+    return np.dstack([np.asarray(img, dtype=np.uint8), np.full((h, w), 255, np.uint8)])
 
 
 def draw(name, size, label_size=None):

@@ -37,7 +37,7 @@ mapping A Mapping's output (mapping.py; #64): before the pass, draws the instanc
         pass, that texture is encoded as Video Out's frames are (with `highlights`) at its own
         size and sent under `sender` (empty: nothing), and shown in its projector window when
         its mapping's `screen` asks for one (projectors.py). With `test_card` on, the test card
-        (testcard.py) is drawn in place of the surfaces, under the masks (#71). While a
+        (testcard.py) is drawn on the surfaces in place of their pictures, under the masks (#71). While a
         camera-mapping scan runs on it (Graph.scan_patterns, the Host's start_scan, #342), its
         pattern (scan.py) is drawn instead of everything, masks, black level and edit overlay
         included, so the projector shows exactly the pattern. With `edit` on, every surface's outline
@@ -851,6 +851,8 @@ EDGE_PX, HANDLE_PX = 1.0, 10.0          # at a 1080 px output
 OUTLINE = (1.0, 1.0, 1.0)               # linear
 SELECTED = (1.0, 0.35, 0.0)             # amber, sRGB about (255, 160, 0)
 SELECTED_TINT = 0.05
+# a surface's uniforms for all of its picture and no soft edge: the test card's
+WHOLE = (("to_input", (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)), ("soft", (0.0, 0.0, 0.0, 0.0)))
 CARD_MAX = 4096                         # px: a larger output's test card is drawn at this and scaled up
 CARD = """#version 330 core
 uniform sampler2D card;
@@ -903,7 +905,7 @@ class MappingService(SendService):
         self.cross_vao = ctx.vertex_array(self.cross_program, [])
         self.pointer_program = graph.program(vertex_shader=POINTER_VERTEX, fragment_shader=POINTER)
         self.pointer_vao = ctx.vertex_array(self.pointer_program, [])
-        self.card = self._card_key = None       # the test card, as last drawn
+        self.card = self.card_frame = self._card_key = None     # the test card and the edge round it, as last drawn
         self.pattern = self._pattern_key = None     # a scan's pattern, as last drawn (#342)
         self.blend = self._blend_key = None     # the blend map's texture, and the field it is of (#365)
         self.card_program = graph.program(vertex_shader=VERTEX, fragment_shader=CARD)
@@ -961,12 +963,13 @@ class MappingService(SendService):
         self._raw, self._surfaces = raw, out
         return out
 
-    def _draw(self, inst, mapping, size, params):
+    def _draw(self, inst, mapping, size, params, card=None):
         """Each visible surface in order, times its soft edges through the blend curve (the
         blend_* parameters) and its opacity (its per-surface parameters, <surface id>_visible
         and _opacity), premultiplied over those beneath; each marks its soft edges in self.zone.
         With a blend check (#304), each draws its flat colour (BLEND_CHECK) in place of its
-        picture, wired or not."""
+        picture, wired or not. With `card`, a texture (the test card), each shows all of that instead,
+        at full strength: no opacity, soft edge, blend map or blend check."""
         ctx, prog = self.graph.ctx, self.surface_program
         surfaces = self._geometry(inst.extra.get(mapping_module.FIELD))
         prog["out_size"].value = (float(size[0]), float(size[1]))
@@ -975,8 +978,8 @@ class MappingService(SendService):
                             ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
             if prog.get(name, None) is not None:
                 prog[name].value = value
-        check = BLEND_CHECK[params.get("blend_check", "off")]
-        blend = self._blend_map(mapping.get(mapping_module.BLEND_MAP))
+        check = BLEND_CHECK["off" if card is not None else params.get("blend_check", "off")]
+        blend = None if card is not None else self._blend_map(mapping.get(mapping_module.BLEND_MAP))
         if blend is not None:
             blend.use(1)
         for name, value in (("blend_map", 1), ("blend_mapped", int(blend is not None))):
@@ -987,7 +990,9 @@ class MappingService(SendService):
         try:
             for s, mesh_vao, fixed in surfaces:
                 opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
-                wire = self.graph.wire_texture(inst, f"picture{s['input']}")
+                wire = self.graph.wire_texture(inst, f"picture{s['input']}") if card is None else (card, 0)
+                if card is not None and opacity > 0.0:
+                    opacity = 1.0
                 if (wire is None and check < 0) or opacity <= 0.0:
                     continue
                 texture, kind = wire if wire is not None else (self.blank, 0)     # a check samples nothing
@@ -997,7 +1002,7 @@ class MappingService(SendService):
                                     ("opacity", float(min(opacity, 1.0)))):
                     if prog.get(name, None) is not None:
                         prog[name].value = value
-                for name, value in fixed:
+                for name, value in fixed if card is None else (*fixed, *WHOLE):
                     prog[name].value = value
                 if mesh_vao is not None:
                     mesh_vao.render(moderngl.TRIANGLES)
@@ -1094,23 +1099,33 @@ class MappingService(SendService):
             ctx.blend_func = moderngl.DEFAULT_BLENDING
             ctx.disable(moderngl.BLEND)
 
-    def _test_card(self, inst, size):
+    def _test_card(self, inst, mapping, size, params):
         """Draw the test card for this name and size into the output (made again only when
-        either changes)."""
+        either changes): on every surface that shows, over the output's own edge, so it follows a
+        corner as it is dragged; over the whole output where there is no surface."""
         key = (inst.name, size)
         if key != self._card_key:
-            if self.card is not None:
-                self.card.release()
+            for obj in (self.card, self.card_frame):
+                if obj is not None:
+                    obj.release()
             k = min(1.0, CARD_MAX / max(size))          # drawn at most CARD_MAX px, scaled up past it
             drawn = (max(1, round(size[0] * k)), max(1, round(size[1] * k)))
-            pixels = testcard.linear(testcard.draw(inst.name, drawn, label_size=size))[::-1]   # GL: bottom row first
-            self.card = self.graph.ctx.texture(drawn, 4, np.ascontiguousarray(pixels).tobytes(), dtype="f2")
-            self.card.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            self.card, self.card_frame = (self._card_texture(drawn, rgba) for rgba in (
+                testcard.draw(inst.name, drawn, label_size=size), testcard.frame(drawn)))
             self._card_key = key
-        self.card.use(0)
+        surfaces = bool(self._geometry(inst.extra.get(mapping_module.FIELD)))
+        (self.card_frame if surfaces else self.card).use(0)
         self.card_program["card"].value = 0
         self.card_program["out_size"].value = (float(size[0]), float(size[1]))
         self.card_vao.render(moderngl.TRIANGLES, vertices=3)
+        if surfaces:
+            self._draw(inst, mapping, size, params, card=self.card)
+
+    def _card_texture(self, size, rgba):
+        pixels = np.ascontiguousarray(testcard.linear(rgba)[::-1])      # GL: bottom row first
+        texture = self.graph.ctx.texture(size, 4, pixels.tobytes(), dtype="f2")
+        texture.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        return texture
 
     def _scan_pattern(self, pattern, size):
         """Draw a camera-mapping scan's pattern into the output, pixel for pixel: a scan.Pattern
@@ -1215,7 +1230,7 @@ class MappingService(SendService):
             mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
             if params["test_card"]:
                 self.picture_fbo.use()
-                self._test_card(inst, size)     # instead of the picture
+                self._test_card(inst, mapping, size, params)     # instead of the picture
             else:
                 self._draw(inst, mapping, size, params)
             if params["black_level"] > 0 and not params["test_card"]:
@@ -1250,7 +1265,7 @@ class MappingService(SendService):
 
     def release(self):
         for obj in (*self._meshes, self.surface_vao, self.black_vao, self.sampler, self.blank,
-                    self.overlay_vao, self.cross_vao, self.pointer_vao, self.card_vao, self.card, self.pattern, self.blend,
+                    self.overlay_vao, self.cross_vao, self.pointer_vao, self.card_vao, self.card, self.card_frame, self.pattern, self.blend,
                     self.picture_fbo, self.output_fbo, self.output, self.zone, self.mask_vao,
                     self.apply_vao, self.coverage_fbo, self.coverage):
             if obj is not None:
