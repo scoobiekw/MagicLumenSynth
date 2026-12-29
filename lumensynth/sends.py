@@ -627,6 +627,8 @@ class Sends:
         fits = w <= most_w and h <= most_h
         sender = self._sender(system, name, owner, make=fits)
         if not fits:
+            if sender is not None:
+                self._release((system, name))       # not left showing the last frame that fit
             status = self.status[owner]
             status["error"] = status["error"] or f"{SYSTEMS[system]} can't send {w} × {h}: {why}"
             return

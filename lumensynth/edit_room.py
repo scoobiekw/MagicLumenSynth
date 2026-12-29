@@ -18,7 +18,7 @@ drawing to 4 GB, 10.2 GB asked for, 1 GB "free", and the same edit held it 2.3 t
     memory.free             # bytes of room on the card, or None where the driver doesn't tell
     needed(pictures, spare, grows)
     refusal(names, free, need) -> why not, or ""
-    canvas_warning(pictures, spare, free) -> why a canvas size may not fit, or ""
+    canvas_warning(pictures, free) -> why a canvas size may not fit, or ""
     spares(pictures, spare, free)   # bytes of spare pictures the pool (gl_pool.py) may keep for the next edit
 
 The driver's figure is NVIDIA's GL_NVX_gpu_memory_info, on Windows. Elsewhere nothing is refused."""
@@ -163,12 +163,12 @@ def refusal(names, free, need, exact=False):
             + (". With Quality at Medium (File > Settings), an edit needs half as much" if exact else ""))
 
 
-def canvas_warning(pictures, spare, free, exact=False):
+def canvas_warning(pictures, free, exact=False):
     """Why the running patch may not run well at a canvas size, or "": `pictures` are the bytes its
     own pictures take at that size (Graph.canvas_bytes), which loading it at that size makes beside
     the running ones; `exact` as refusal()'s. Nothing where the driver doesn't tell what is `free`.
     It only warns: the size may still be set."""
-    need = needed(pictures, spare)
+    need = needed(pictures, 0)     # the pool's spares are of the old size: none of them is one of these
     if free is None or free >= need:
         return ""
     return (f"This patch's pictures would need about {_gb(need)} at this size and the graphics card has {_gb(free)} "

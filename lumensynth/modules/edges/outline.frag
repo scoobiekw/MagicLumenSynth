@@ -6,7 +6,7 @@
 //   1 ..   each run looks a step away in the 8 directions (and here) and keeps the nearest seed
 //          seen; the steps halve from half the canvas's longer side (rounded up to a power of
 //          two) down to 1, so after them every pixel holds the nearest seed, give or take a
-//          pixel. The manifest's 1 + 14 runs cover canvases up to 16384 px; runs past step 1 copy
+//          pixel. The manifest's 1 + 15 runs cover canvases up to 32768 px; runs past step 1 copy
 //          through.
 // edges.frag turns it into the Outline wire. The direction is the line's, in turns: 0 along the
 // canvas's x, 0.25 up it (0 .. 0.5: a line has no way round).

@@ -18,12 +18,14 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+import moderngl  # noqa: E402
 import numpy as np  # noqa: E402
 
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
 from lumensynth import host as host_module  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.host import CANVAS_ADDRESS  # noqa: E402
 from lumensynth.host import MAX_CANVAS  # noqa: E402
 from lumensynth.host import canvas_size  # noqa: E402
@@ -260,3 +262,31 @@ def test_a_small_patch_draws_right_at_16384_by_1080(ctx):
     edge = source[:, -1024:]                # lines out to the far edge
     assert edge.max() > 0.5 and edge.min() < 0.5
     assert np.abs(flipped[::8] - source[::8, ::-1]).mean() < 0.02
+
+
+def test_spare_textures_of_the_old_size_dont_count_as_room(ctx, monkeypatch):
+    with make_host(ctx) as host:
+        host.set_quality({"level": "medium"})
+        host.load_patch(WIRED)
+        host.memory.free = 300 << 20
+        monkeypatch.setattr(type(host.pool), "spare_bytes", property(lambda self: 1 << 30))
+        assert host.canvas_cost(BIGGER)["warning"]          # no picture of BIGGER can be one of them
+
+
+def test_a_canvas_the_card_has_no_room_for_leaves_the_patch_running(ctx, tmp_path, monkeypatch, caplog):
+    """A warned-of size is still set, so the card may have no room for it: over OSC, on the frame
+    thread, the next frame too, and a patch loaded over OSC."""
+    def no_room(*args, **kwargs):
+        raise moderngl.Error("cannot create texture")
+
+    (tmp_path / "wide.json").write_text('{"format": 1, "canvas": [80, 40], "instances": []}', encoding="utf-8")
+    with make_host(ctx) as host:
+        host.load_patch(PATCH)
+        monkeypatch.setattr(Graph, "warm_up", no_room)
+        assert host.apply_control_message(CANVAS_ADDRESS, list(CUSTOM)) is False
+        for args in ((CANVAS_ADDRESS, list(CUSTOM)), ("/lumensynth/patch/load", [str(tmp_path / "wide.json")])):
+            t = threading.Thread(target=host.apply_control_message, args=args)
+            t.start()
+            t.join()
+            assert frame(host).shape[:2] == (36, 64) and host.size == (64, 36)
+    assert "cannot create texture" in caplog.text

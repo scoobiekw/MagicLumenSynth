@@ -1026,3 +1026,18 @@ def test_an_output_on_a_canvas_too_wide_for_it_says_so_on_its_card(ctx, module, 
         said = host.status()["outputs"]["out1"]["error"]        # what the page puts on the card
     assert said and said.startswith(why), said
     assert not [f for sender in senders.opened for f in sender.frames]
+
+
+def test_a_sender_is_let_go_when_the_frame_grows_past_what_it_carries():
+    taken, released = [], []
+
+    class Sender(Taking):
+        def release(self):
+            released.append(True)
+
+    sends = Sends(lambda system, name: Sender(taken))
+    sends.send("spout", "Out", Sized(64, 36), "out1")
+    sends.send("spout", "Out", Sized(16385, 36), "out1")
+    assert released and not sends.senders                   # no receiver left with a frozen picture
+    sends.send("spout", "Out", Sized(64, 36), "out1")       # and back: opened again
+    assert taken == [(64, 36), (64, 36)]

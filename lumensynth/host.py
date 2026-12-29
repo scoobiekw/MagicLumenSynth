@@ -1718,7 +1718,7 @@ class Host:
             if pending is not None:
                 try:
                     self.load_patch(pending[1])
-                except ValueError as e:                     # ManifestError is a ValueError
+                except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
             size, self._pending_canvas = self._pending_canvas, None
@@ -2716,7 +2716,7 @@ class Host:
             return True, ""
         try:
             self.load_patch(patch)
-        except ValueError as e:                             # ManifestError is a ValueError
+        except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room on the card
             return False, f"can't load the patch: {e}"
         return True, ""
 
@@ -2745,8 +2745,8 @@ class Host:
                     f"size (Quality {level.name}).")
             warning = None
             if self.graph is not None and size[0] * size[1] > self.size[0] * self.size[1]:
-                warning = edit_room.canvas_warning(self.graph.canvas_bytes(size), self.pool.spare_bytes,
-                                                   self.memory.free, exact=level.wires == "f4") or None
+                warning = edit_room.canvas_warning(self.graph.canvas_bytes(size), self.memory.free,
+                                                   exact=level.wires == "f4") or None
         return {"says": says, "warning": warning}
 
     def _resize(self, size):
@@ -2755,7 +2755,7 @@ class Host:
         patch["canvas"] = list(size)
         try:
             self.load_patch(patch, opened=False)
-        except ValueError as e:                             # ManifestError is a ValueError
+        except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room on the card
             return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""
 

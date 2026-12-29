@@ -84,7 +84,8 @@ screen's own size.
 **Custom…** takes any width and height, up to what your graphics card can draw a side (often 16384 or 32768 px). As
 you type, it says how much graphics memory each picture wire takes at that size, at the **Quality** you have on: at
 5760 × 1080, 47 MiB at Medium or Low and 95 MiB at High. It warns you when the patch's pictures may not fit what the
-card has free. The warning stops nothing: you can set the size anyway. A patch saved at a canvas larger than this
+card has free. It counts the patch's pictures, not the past frames a **Delay** or **Frame Step** keeps. The warning
+stops nothing: you can set the size anyway. A patch saved at a canvas larger than this
 computer's graphics card can draw doesn't open here.
 
 For a wide surface or several projectors, use **File > Canvas wizard…**. It asks what shape the surface is and
