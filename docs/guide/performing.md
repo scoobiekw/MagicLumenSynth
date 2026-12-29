@@ -65,7 +65,7 @@ with an LFO without stepping. Left and right that add up to 1 leave nothing, and
 | **clamp** | The outermost row or column that is left, drawn out |
 | **repeat** | Copies of what is left |
 | **mirror** | Reflections of what is left |
-| **zoom** | No cut shows: what is left is enlarged until it fills the frame. It keeps its shape, so the ends of its longer side fall outside |
+| **zoom** | No cut shows: what is left is enlarged until it fills the frame. It keeps its shape, so where you kept a bigger share of the width than of the height, the ends of the width fall outside, and the other way round |
 
 To play a side from a controller, right-click it and put it on its Group or in the Perform view.
 
