@@ -65,7 +65,7 @@ FAMILY_KEY = "1-9"
 # what a family (Preview input n) may be bound with: its modifiers, the digit after them
 FAMILY_MODIFIERS = ("", "Shift", "Alt", "Mod", "Alt+Shift", "Mod+Shift", "Mod+Alt")
 SHOWN = {FAMILY_KEY: "1 – 9", "Delete": "Del", "Escape": "Esc", "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left",
-         "ArrowRight": "Right", "PageUp": "PgUp", "PageDown": "PgDn"}
+         "ArrowRight": "Right", "PageUp": "PgUp", "PageDown": "PgDn", "Equal": "=", "Minus": "-"}
 
 
 @dataclass(frozen=True)
@@ -129,6 +129,10 @@ ACTIONS = (
     Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
     Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
            MAPPING, ("T",)),
+    # its view's (#955), in the Camera view and while drawing a mask too
+    Action("map_fit", "Fit the Mapping pane's view to the picture and every handle", MAPPING, ("F", "Mod+0")),
+    Action("map_zoom_in", "Zoom the Mapping pane's view in", MAPPING, ("Mod+Equal", "Mod+Shift+Equal"), True),
+    Action("map_zoom_out", "Zoom the Mapping pane's view out", MAPPING, ("Mod+Minus",), True),
     # the Canvas view's (#466), while the focus is inside its picture: one Mapping per edit
     Action("canvas_undo", "Undo the last Mapping the Canvas view edited (while its picture has the focus)", CANVAS,
            ("Mod+Z",), True),
@@ -167,8 +171,9 @@ FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes
          ("Esc", "Leave Fullscreen, every window of the app's together, when nothing else here wants it"),
          ("Esc", "Close a projector window")]
 # Mouse navigation (#455; GLOSSARY.md): four choices for how the node graph answers the mouse, each
-# from a short list, its LumenSynth Profile's option first; the Mapping stage's Shift-click follows
-# the Selection modifiers. "{mod}" in a label is Ctrl, or Cmd on a Mac.
+# from a short list, its LumenSynth Profile's option first. The Mapping stage pans, zooms and box
+# selects by them too, and its Shift-click follows the Selection modifiers. "{mod}" in a label is
+# Ctrl, or Cmd on a Mac.
 @dataclass(frozen=True)
 class MouseChoice:
     id: str
@@ -261,18 +266,21 @@ def mouse_help(choices=None, mac=None):
     mod = _mod_name(mac)
     adds, removes = ("Shift", mod) if m["selection"] == "shift_adds" else (mod, "Shift")
     pans = "Middle-drag / Right-drag" if m["pan"] == "middle_right" else "Middle-drag / Alt+drag"
-    rows = [("Drag the background", "Pan the node graph; a click there selects none" if m["background_drag"] == "pan"
-             else "Draw a box in the node graph: the boxes it touches are selected; a click there selects none"),
+    views = "the node graph or the Mapping stage"       # the stage pans and zooms as the graph does (#955)
+    rows = [("Drag the background", f"Pan {views}; a click there selects none" if m["background_drag"] == "pan"
+             else "Draw a box in the node graph or on the Mapping stage: what it touches is selected; a click there "
+                  "selects none"),
             (f"{adds}+drag / {removes}+drag", "Add the boxes it touches to the node graph's selection / take them out"),
             (f"{adds}+click / {removes}+click", "Add a box to the node graph's selection, or take it out / take it out; "
                                                "a point or surface on the Mapping stage too"),
             ("Drag a selected box", "Move every selected box with it (one undo step)"),
-            (pans, "Pan the node graph" + ("; a right click still opens the add menu" if m["pan"] == "middle_right" else ""))]
+            (pans, f"Pan {views}" + ("; a right click in the node graph still opens the add menu"
+                                     if m["pan"] == "middle_right" else ""))]
     if m["wheel"] == "pan":
-        rows += [("Wheel / Shift+wheel", "Pan the node graph up and down / sideways"),
-                 (f"{mod}+wheel, pinch", "Zoom the node graph at the pointer")]
+        rows += [("Wheel / Shift+wheel", f"Pan {views} up and down / sideways"),
+                 (f"{mod}+wheel, pinch", f"Zoom {views} at the pointer")]
     else:
-        rows += [("Wheel", "Zoom the node graph at the pointer")]
+        rows += [("Wheel", f"Zoom {views} at the pointer")]
     rows += [("Double-click", "Open the node graph's Group (Tab too)")]
     return rows
 

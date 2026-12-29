@@ -95,6 +95,17 @@ In the **Mapping** pane:
 
 **Keystone** moves every surface of a projector together.
 
+### Move around the Mapping pane
+
+The pane's view moves as the node graph's does:
+
+- The wheel, or <kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>, zooms up to 8 times.
+- Drag with the middle button, or hold <kbd>Alt</kbd> and drag, to pan, even from on a corner. **File > Settings >
+  Performing > Change keys…** has the mouse choices: a right drag to pan, a background drag that pans, and a wheel
+  that pans.
+- A corner may go past the edge of the view. The view stays where it is, and scrollbars show there is more.
+- **Fit** (<kbd>F</kbd>) brings the whole picture and every handle back into view. Opening a Mapping does the same.
+
 ### Blend projectors
 
 Where two projectors overlap, a **soft edge** on each makes the light even. The Mapping pane's **blend helper** sets

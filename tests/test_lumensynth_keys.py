@@ -404,13 +404,15 @@ MAPPING = {"map_undo": ("Mod+Z",), "map_redo": ("Mod+Y", "Mod+Shift+Z"),
            "map_nudge_up_less": ("Alt+ArrowUp",), "map_nudge_down_less": ("Alt+ArrowDown",),
            "map_next_point": ("Tab",), "map_previous_point": ("Shift+Tab",),
            "map_row": ("R",), "map_column": ("C",), "map_remove": ("Delete", "Backspace"),
-           "map_edit": ("E",), "map_test_card": ("T",)}
+           "map_edit": ("E",), "map_test_card": ("T",),
+           "map_fit": ("F", "Mod+0"), "map_zoom_in": ("Mod+Equal", "Mod+Shift+Equal"), "map_zoom_out": ("Mod+Minus",)}
 
 
 def test_the_mapping_scope_holds_the_mapping_panes_keys():
     assert {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.MAPPING} == MAPPING
     held = {a.id for a in keys.ACTIONS if a.scope == keys.MAPPING and a.repeats}
-    assert held == {i for i in MAPPING if i.startswith(("map_nudge", "map_next", "map_previous", "map_undo", "map_redo"))}
+    assert held == {i for i in MAPPING if i.startswith(("map_nudge", "map_next", "map_previous", "map_undo", "map_redo",
+                                                        "map_zoom"))}
 
 
 def test_every_mapping_action_has_a_handler_and_the_stage_keeps_only_the_fixed_keys():
