@@ -7,12 +7,17 @@
 // off where the canvas ends; and a border at the canvas's edge. Everything is measured in canvas
 // px, so squares and circles are true at any canvas shape.
 //
-// The others: eight color bars at full strength; a gray ramp, smooth on top and in eleven steps
-// below, even in the signal the projector is sent; and full red, green and blue.
-uniform int pattern;            // 0 grid, 1 color bars, 2 gray ramp, 3 red, 4 green, 5 blue
+// The others: eight color bars at full strength; a gray ramp in eleven steps, rising across the top
+// half and falling across the bottom (a stepped X on a waveform monitor), even in the signal that is
+// sent; full red, green and blue; and a checkerboard with lines and a name on every square, for LED
+// walls.
+uniform int pattern;            // 0 grid, 1 color bars, 2 gray ramp, 3 red, 4 green, 5 blue, 6 checkerboard
 uniform vec3 background;        // the grid's, linear
 uniform vec3 line_color;        // linear
-uniform float squares;          // whole: how many grid squares go down the height
+uniform vec3 checker_1;         // the checkerboard's two, linear
+uniform vec3 checker_2;
+uniform int labels;             // the checkerboard squares' names: 0 "A1", 1 "1.1", 2 none
+uniform float squares;          // whole: how many squares go down the height
 uniform float line_width;       // px on a 1080-line canvas
 uniform int circles;            // 1: draw them
 uniform float lines;            // how strongly the lines, circles and border show, 0..1
@@ -40,11 +45,96 @@ vec3 color_bars()
 
 vec3 gray_ramp()
 {
-    vec2 p = gl_FragCoord.xy;
-    float v = p.y > 0.5 * resolution.y                        // y goes up: the top half
-        ? (p.x - 0.5) / (resolution.x - 1.0)                    // smooth: first column black, last white
-        : floor(11.0 * p.x / resolution.x) / 10.0;              // 0, 10 .. 100 %
-    return vec3(linear_light(v));
+    float v = floor(11.0 * gl_FragCoord.x / resolution.x) / 10.0;          // 0, 10 .. 100 %
+    bool top = gl_FragCoord.y > 0.5 * resolution.y;                         // y goes up
+    return vec3(linear_light(top ? v : 1.0 - v));
+}
+
+// A 5 x 7 font: 0 .. 9, A .. Z and a full stop. A glyph is five columns of seven bits, the lowest
+// the top; the first four are packed in x.
+const ivec2 GLYPHS[37] = ivec2[37](
+    ivec2(0x8B268BE, 0x3E), ivec2(0x81FE100, 0x00), ivec2(0x93264F2, 0x46), ivec2(0x9B260A1, 0x33),
+    ivec2(0xFE48A18, 0x10), ivec2(0x8B162A7, 0x39), ivec2(0x932653C, 0x31), ivec2(0x12450C1, 0x07),
+    ivec2(0x93264B6, 0x36), ivec2(0x53264C6, 0x1E), ivec2(0x244497C, 0x7C), ivec2(0x93264FF, 0x36),
+    ivec2(0x83060BE, 0x22), ivec2(0x83060FF, 0x3E), ivec2(0x93264FF, 0x41), ivec2(0x12244FF, 0x01),
+    ivec2(0xA3060BE, 0x73), ivec2(0x102047F, 0x7F), ivec2(0x83FE080, 0x00), ivec2(0x7F06020, 0x01),
+    ivec2(0x445047F, 0x41), ivec2(0x810207F, 0x40), ivec2(0x047017F, 0x7F), ivec2(0x202027F, 0x7F),
+    ivec2(0x83060BE, 0x3E), ivec2(0x12244FF, 0x06), ivec2(0x43460BE, 0x5E), ivec2(0x52644FF, 0x46),
+    ivec2(0x93264A6, 0x32), ivec2(0x03FC083, 0x03), ivec2(0x810203F, 0x3F), ivec2(0x410101F, 0x1F),
+    ivec2(0x80E203F, 0x3F), ivec2(0x2820A63, 0x63), ivec2(0x09E0203, 0x03), ivec2(0x9B26CE1, 0x43),
+    ivec2(0x0183000, 0x00));
+
+// Whether font pixel (`col` 0..4, `row` 0..6, from the top) of glyph `g` is on.
+bool glyph(int g, int col, int row)
+{
+    int bits = col < 4 ? GLYPHS[g].x >> (7 * col) : GLYPHS[g].y;
+    return ((bits >> row) & 1) == 1;
+}
+
+int digits(int n) { return n < 10 ? 1 : n < 100 ? 2 : n < 1000 ? 3 : 4; }
+int letters(int n) { return n < 26 ? 1 : n < 702 ? 2 : 3; }     // of column n, from 0
+
+// The `k`th digit of `n` from the left, of its `count`.
+int digit(int n, int count, int k)
+{
+    for (int j = k + 1; j < count; j++) n /= 10;
+    return n % 10;
+}
+
+// The `k`th letter of column `n`'s name from the left, of its `count`: A .. Z, then AA, AB ..
+int letter(int n, int count, int k)
+{
+    for (int j = k + 1; j < count; j++) n = n / 26 - 1;
+    return n % 26;
+}
+
+// Whether the pixel `px` (from the top left) is on the name of the square at column and row `i`.
+bool label(vec2 px, vec2 i, float cell)
+{
+    bool a1 = labels == 0;
+    int columns = int(ceil(resolution.x / cell - 0.001)), rows = int(squares);
+    int longest = a1 ? letters(columns - 1) + digits(rows) : digits(columns) + 1 + digits(rows);
+    // one size for every square: a font px is whole canvas px, a twentieth of the square, less where
+    // the longest name needs it, and there are no names where even one px doesn't fit
+    float s = min(max(floor(cell / 20.0), 1.0), floor((cell - 4.0) / float(6 * longest - 1)));
+    if (s < 1.0) return false;
+
+    int column = int(i.x), row = int(i.y);
+    int head = a1 ? letters(column) : digits(column + 1);       // the column's part of the name
+    int dot = a1 ? 0 : 1;
+    int count = head + dot + digits(row + 1);
+    vec2 size = s * vec2(6 * count - 1, 7);
+    vec2 at = px - floor(i * cell + 0.5) - floor((cell - size) / 2.0);
+    if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, size))) return false;
+    ivec2 u = ivec2(at) / int(s);                               // font px
+    int k = u.x / 6, col = u.x % 6;
+    if (col == 5) return false;                                 // between two glyphs
+    int g;
+    if (k < head) g = a1 ? 10 + letter(column, head, k) : digit(column + 1, head, k);
+    else if (k < head + dot) g = 36;
+    else g = digit(row + 1, count - head - dot, k - head - dot);
+    return glyph(g, col, u.y);
+}
+
+// Squares counted from the top left corner, as an LED wall's panels are, with a line on every
+// square's edge and round the canvas, and each square's name in its middle. No pixel is in between:
+// a wall shows each one as it is.
+vec3 checkerboard()
+{
+    vec2 p = vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y);           // px from the top left
+    float cell = resolution.y / squares;
+    vec2 i = floor((floor(p) + 0.499) / cell);                              // starts where its line is
+    vec3 c = mod(i.x + i.y, 2.0) < 0.5 ? checker_1 : checker_2;
+
+    // the line, `n` whole px of it, around the first pixel of the nearest square
+    float n = max(floor(line_width * resolution.y / 1080.0 + 0.5), 1.0);
+    vec2 first = floor(floor(p / cell + 0.5) * cell + 0.5);
+    vec2 offset = floor(p) - first + floor(n / 2.0);
+    bvec2 on = bvec2(offset.x >= 0.0 && offset.x < n, offset.y >= 0.0 && offset.y < n);
+    // the right and bottom edges, as wide as the top and left ones
+    bvec2 far = greaterThan(p, resolution - ceil(n / 2.0));
+    c = mix(c, line_color, any(on) || any(far) ? lines : 0.0);
+    return labels != 2 && label(floor(p), i, cell) ? line_color : c;
 }
 
 vec3 grid()
@@ -79,6 +169,7 @@ void main()
     if (pattern == 0) c = grid();
     else if (pattern == 1) c = color_bars();
     else if (pattern == 2) c = gray_ramp();
+    else if (pattern == 6) c = checkerboard();
     else c = vec3(pattern == 3, pattern == 4, pattern == 5);
     picture = vec4(c, 1.0);
 }

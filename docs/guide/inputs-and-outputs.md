@@ -255,15 +255,21 @@ show you.
 3. Fade **lines** to 0, leaving the flat **background** color, and judge the blend. A darker band in the overlap:
    raise the **blend gamma** on those Mappings; a lighter one: lower it.
 
-**squares** sets how many grid squares go down the canvas, and **circles** turns the circles off. **pattern** switches
+**squares** sets how many grid or checkerboard squares go down the canvas, and **circles** turns the circles off. **pattern** switches
 the whole canvas to something else:
 
 | pattern | what it shows | use it to check |
 |---|---|---|
 | grid | squares, circles and a border on the background color | geometry, alignment, the blend |
 | color bars | white, yellow, cyan, green, magenta, red, blue and black | that the projectors' colors match |
-| gray ramp | a smooth ramp on top, 0 to 100 % in eleven steps below | brightness and contrast: the end steps stay apart |
+| gray ramp | 0 to 100 % in eleven steps, rising across the top and falling across the bottom | levels and color balance: a waveform monitor shows a stepped X |
 | red, green, blue | the whole canvas in one full color | color uniformity and dead pixels |
+| checkerboard | two colors (**checker 1** and **checker 2**), a line on every square's edge and its name | an LED wall's panels: their order, position and edge pixels |
+
+The checkerboard's squares are counted from the top left corner. **labels** names them **A1** (a letter for the column,
+a number for the row: A1, B1, C1 across the top), **1.1** (the column's number, then the row's) or not at all; squares
+too small to hold a name have none. To put one square on each LED panel, set **squares** to the
+number of panels down the wall, with the canvas at the wall's own size in pixels.
 
 These patches are ready to start from: [two projectors](../patches/mapping_two_projector_blend.md),
 [three projectors](../patches/mapping_three_projector_blend.md) and
