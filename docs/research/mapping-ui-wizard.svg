@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 360" width="560" height="360" font-family="system-ui, sans-serif" font-size="13">
+  <title>A projector wizard as a strip of steps inside the Mapping pane</title>
+  <rect width="560" height="360" fill="#15171b"/>
+  <text x="16" y="24" fill="#e8eaed" font-weight="600">Mapping 1</text>
+
+  <!-- the steps -->
+  <g fill="#9aa0a8">
+    <text x="16" y="52">1 Picture</text>
+    <text x="96" y="52" fill="#e6d36a" font-weight="600">2 Screen</text>
+    <text x="180" y="52">3 Aim</text>
+    <text x="236" y="52">4 Fit</text>
+    <text x="288" y="52">5 Done</text>
+    <text x="520" y="52">✕</text>
+  </g>
+  <rect x="96" y="59" width="62" height="3" fill="#e6d36a"/>
+
+  <!-- the one thing this step needs -->
+  <rect x="16" y="70" width="528" height="76" rx="4" fill="#1d2127" stroke="#343a43"/>
+  <text x="28" y="92" fill="#e8eaed">Which screen is the projector?</text>
+  <rect x="28" y="104" width="150" height="28" rx="4" fill="#0e1013" stroke="#343a43"/>
+  <text x="40" y="123" fill="#e8eaed">2: 1920 × 1080</text>
+  <rect x="188" y="104" width="124" height="28" rx="4" fill="#22262d" stroke="#343a43"/>
+  <text x="200" y="123" fill="#e8eaed">Identify screens</text>
+  <rect x="322" y="104" width="136" height="28" rx="4" fill="#7fb4ff33" stroke="#7fb4ff"/>
+  <text x="336" y="123" fill="#e8eaed">Open on screen 2</text>
+  <text x="486" y="123" fill="#9aa0a8">Back</text>
+
+  <!-- the pane's own stage, unchanged -->
+  <rect x="16" y="158" width="528" height="166" fill="#0e1013" stroke="#343a43"/>
+  <rect x="150" y="172" width="260" height="138" fill="#000" stroke="#555"/>
+  <rect x="150" y="172" width="260" height="138" fill="#7fb4ff14" stroke="#7fb4ff" stroke-width="2"/>
+  <g fill="#0b0c0e" stroke="#7fb4ff" stroke-width="2"><circle cx="150" cy="172" r="6"/><circle cx="410" cy="172" r="6"/><circle cx="410" cy="310" r="6"/><circle cx="150" cy="310" r="6"/></g>
+  <text x="16" y="346" fill="#9aa0a8">The steps sit above the pane's own stage. Close them and nothing is lost.</text>
+</svg>

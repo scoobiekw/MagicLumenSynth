@@ -3,7 +3,11 @@
 Research for [#951](https://github.com/scoobiekw/MagicLumenSynth/issues/951), 2026-12-28, to decide what to build after
 the shows. It starts from a corner dragged outside the drawn viewport that can't be reached again, and asks for the
 patterns users of other mapping software already know. No code changed. Our pane was read from the code at `e6cab1b4`,
-not tried in a running copy.
+and its first-time workflow was walked in a throwaway copy.
+
+Since the first draft the maintainer has said: drag should work as in the node graph; they know **MadMapper and
+Resolume**; they map with a **mouse and a trackpad**; the workflow wasn't intuitive or discoverable; and the pane
+should be **designed for full screen use**.
 
 ## The answer first
 
@@ -12,7 +16,10 @@ not tried in a running copy.
 - No maker's page I read says what a user does about a point dragged out of view. So the corner design below follows
   our own node graph, not another maker, and the node graph's drag was read from the code, not tried.
 - HeavyM refused automated fetching. Its column comes from a search engine's summaries of its help pages.
-- None of the programs was run, and no video was watched.
+- None of the other programs was run, and no video was watched. Neither MadMapper's nor Resolume's pages say what
+  a trackpad does in their mapping views.
+- Our walk used the browser page, not the app's window, and couldn't open a projector window.
+- The full-screen layout and the wizard are sketches. Nobody has tried either.
 
 **What nearly all of them share**
 
@@ -27,16 +34,23 @@ not tried in a running copy.
 
 **Where our pane differs**
 
-- **Behind:** no zoom, pan or fit command, and the view cuts off whatever is past its edge; nothing in the surface list
+- **Behind:** the picture behind the handles is a small still; no zoom, pan or fit command, and the view cuts off
+  whatever is past its edge; nothing in the surface list
   to hide or lock one; Shift and Ctrl do nothing once a drag has started; corners snap only to other corners; mesh rows
   and columns are only typed counts; no way to reset a surface's corners.
 - **Level or ahead:** corners, mesh, bezier masks, undo, test card and Input/Output views are all there. A 0.1 px nudge
   step (none of the others documents one under 1 px), a typed position for any one point, a crosshair on the wall at
   the picked points, a blend helper and camera mapping.
 
-**Build first:** drag, pan, zoom, scrollbars and Fit on the stage, as the node graph has them. Then hide and lock in
-the surface list, Shift and Ctrl while dragging, a "reset corners" button, and snapping to the output's edges.
-[Ranked list](#recommendations-ranked).
+**A bug found on the way:** the Mapping pane's picture is a still, not live, and with default settings it isn't
+retaken while any output is on air, which a Mapping is as soon as it exists. **Wire a picture into a new one and its
+Output view stays black.** Until that is fixed, File > Settings' "Update the modules' thumbnails while an Output is on
+air" brings the still back.
+
+**Build first:** drag, pan, zoom, scrollbars and Fit on the stage, as the node graph has them. Then give the pane a
+larger live picture of its own, [lay it out for the full screen](#designed-for-the-full-screen) and put it in the View
+menu (today [no menu leads to it](#our-workflow-walked)), and then add [a projector wizard](#a-projector-wizard)
+inside it. [Ranked list](#recommendations-ranked).
 
 ## How sure each claim is
 
@@ -123,6 +137,44 @@ before touching any point, and CamSchnappr has you pick its screen first.
 - **Ours** ([guide](../guide/inputs-and-outputs.md)): add a Mapping, wire a picture in, open the projector window,
   turn on edit (E), drag the corners, then bend, mesh or mask; T for the test card.
 
+## Our workflow, walked
+
+A fresh throwaway copy with the starter patch, in the browser page, at 1280 × 800 and 1920 × 1080.
+
+1. With no Mapping in the patch, the File, View and Window menus don't lead to one. View > Projector window is greyed;
+   only its tooltip says to add a Mapping under Outputs.
+2. You add it in the node graph: right-click or Tab, then Outputs (or type "map").
+3. Its pane opens by itself. The stage is small: 271 × 164 px at 1280 × 800, 417 × 271 px at 1920 × 1080.
+4. The new Mapping has no picture wired in, so the stage is black. The pane opens on Output, which doesn't say why;
+   only the Input view says "Nothing is wired into picture 1".
+5. **Wiring a picture in leaves the Output view black.** The pane [shows the box's thumbnail][o-picture], a still
+   [retaken after an edit][o-still] and [not retaken while anything is on air][o-thumbs-pause]. Six seconds after
+   wiring it was still black while the Mapping's full preview showed the picture. Turning on File > Settings'
+   "Update the modules' thumbnails while an Output is on air" made the picture appear. It still doesn't move, and the
+   setting's frame-time cost wasn't measured.
+6. Neither the pane nor its parameters card says that it is on no screen. The card says it is on air over Spout. The
+   way to a projector is View > Projector window ([Windows only][o-win]).
+7. The side panel shows **a fifth of its controls** at 1920 × 1080 and a ninth at 1280 × 800.
+8. **The surface list is 4 px tall**, at both sizes: it can't be read or clicked. It [shrinks to make room][o-list-css]
+   for everything below it. This is a bug whatever else is decided.
+9. The only instructions are one paragraph of small text at the bottom of that side panel.
+10. The lost corner happens: a corner dragged past the stage could not be clicked again.
+
+## What a MadMapper or Resolume user will try
+
+| Habit | Whose | Here, as recommended |
+|---|---|---|
+| Wheel zooms | [Resolume][rz-keys] | the same |
+| Ctrl/Cmd + and − zoom | both ([MadMapper][mm-keys], [Resolume][rz-keys]) | the same (today: nothing) |
+| Ctrl/Cmd+0 fits the window | [MadMapper][mm-keys] | the same, beside F |
+| Space+drag pans | [Resolume][rz-keys] | **No, and it can bite**: Space is [Take][o-take] here, today too |
+| Shift keeps one axis, Ctrl stops snapping, while dragging | [Resolume][rz-keys] | the same, pressed once the drag is under way |
+| Ctrl/Cmd+D duplicates | both ([MadMapper][mm-surf], [Resolume][rz-keys]) | the same |
+| Alt+drag duplicates | [Resolume][rz-keys] | pans, as in the node graph |
+| Alt+click adds mesh points | [MadMapper][mm5-mesh] | the same; a click that doesn't move isn't a pan |
+| Double-click a name renames | [MadMapper][mm-surf] | the same |
+| Arrows nudge | both ([MadMapper (f)][mm-full], [Resolume][rz-keys]) | already the same |
+
 ## Recommendations, ranked
 
 Sizes: **small** is the page only; **medium** is page and host, or a new interaction with its tests; **large** is
@@ -130,19 +182,49 @@ several pull requests.
 
 | # | Change | Fixes | Who already does it | Size | Changes how something works today? |
 |---|---|---|---|---|---|
-| 1 | Drag, pan, zoom, scrollbars and Fit on the stage as in the node graph; [design below](#the-unreachable-corner-what-to-build) | The lost corner; fine work on a small pane | Our node graph. Fit: [MadMapper][mm-keys], [Millumin][ml-ws], [disguise][dg-keys], [WATCHOUT][wo-stage], [IzzyMap][iz-start] | Medium | Alt+drag, which moves a point today, would pan. With Background drag set to Pan, so would a drag on the empty stage |
-| 2 | Eye and padlock on each row of the surface list ([drawing](mapping-ui-surface-list.svg)) | Knocking a calibrated surface; hiding one to reach another's corner | [MadMapper][mm5-ui], [Millumin][ml-layers], [HeavyM (s)][hm-panels] (both); [kantanMapper][td-kan] (eye) | Eye small, lock medium | The eye is today's `visible` parameter, so it changes the wall. The lock changes nothing until pressed |
-| 3 | Press Shift once a drag is under way for one axis, Ctrl/Cmd for no snapping | Squaring an edge; placing a corner near another without it jumping | [Resolume][rz-keys] (both); [QLab][ql-vo] (⌘, no snap) | Small | No. Held at the press they stay the node graph's selection modifiers |
-| 4 | "Reset corners" for the current surface (back to the whole output, one undo step) | A surface dragged into a mess, or partly off the stage | [Resolume][rz-keys], [QLab][ql-vo], [kantanMapper][td-kan] | Small | No |
-| 5 | Snap to the output's edges and centre too, and show what it snapped to | Filling a projector or centring by eye | [Resolume][rz-in], [QLab][ql-vo] | Medium | Yes: with Snap on, a corner let go near an edge jumps to it |
-| 6 | Double-click on a meshed surface adds a row or column there; a way to remove one | Bending one spot without re-counting the whole grid | [Millumin][ml-map], [MadMapper][mm5-mesh], [WATCHOUT][wo-warp], [kantanMapper][td-kan] | Medium | A double-click does nothing there today |
-| 7 | Tab steps through mesh points too; Ctrl+arrows picks the neighbouring point | Mesh points are skipped by Tab | [WATCHOUT][wo-keys] (neighbour) | Small | Tab's round gets longer on a meshed surface |
-| 8 | Double-click a name to rename; Ctrl/Cmd+D duplicates the surface | Habits from other tools | [MadMapper][mm-surf], [Millumin][ml-layers], [Resolume][rz-keys] | Small | No |
-| 9 | A pointer on the wall, under the mouse, while edit is on | Aiming at a corner while watching the wall | [HeavyM (s)][hm-warp]; [MadMapper][mm-keys] lists a video cursor (what it shows is unconfirmed) | Medium | Only while edit is on |
-| 10 | Guide: test card first; and tile the Canvas view beside the Mapping pane to see input and output together | The first five minutes; side-by-side views | [MadMapper][mm5-first] and [Millumin][ml-start] (test card); [MadMapper][mm5-ui], [IzzyMap][iz-start] (side by side) | Small, words only | No |
+| 1 | Drag, pan, zoom, scrollbars and Fit on the stage as in the node graph; [design below](#the-unreachable-corner-what-to-build) | The lost corner; fine work on a small pane | Our node graph; [MadMapper][mm-keys] and [Resolume][rz-keys] zoom | Medium | Alt+drag, which moves a point today, would pan. With Background drag set to Pan, so would a drag on the empty stage |
+| 2 | A larger, live picture for the pane, its own and not the box's thumbnail; [below](#designed-for-the-full-screen) | The black or still stage; blur at full screen | [MadMapper][mm5-ui], [Resolume][rz-in] (i) | Medium | The pane's picture moves, at a frame-time cost while shown |
+| 3 | Lay the pane out for the full screen, opened from View > Mapping even with no Mapping; it says what is missing (no picture, no screen); [design below](#designed-for-the-full-screen) | [What a newcomer meets](#our-workflow-walked): no way in, a tiny stage, controls and surface list out of sight | [MadMapper][mm5-ui], [Resolume][rz-screens] | Large | Yes: the pane's controls move |
+| 4 | A projector wizard inside the Mapping pane; [design below](#a-projector-wizard) | A setup spread over three places | None of the programs, in what I read | Medium | No: it starts only when asked |
+| 5 | Eye and padlock on each row of the surface list ([drawing](mapping-ui-surface-list.svg)) | Knocking a calibrated surface; hiding one to reach another's corner | [MadMapper][mm5-ui], [Millumin][ml-layers], [HeavyM (s)][hm-panels] (both); [kantanMapper][td-kan] (eye) | Eye small, lock medium | The eye is today's `visible` parameter, so it changes the wall. The lock changes nothing until pressed |
+| 6 | Double-click a name to rename; Ctrl/Cmd+D duplicates the surface | Habits from both | [MadMapper][mm-surf], [Resolume][rz-keys], [Millumin][ml-layers] | Small | No |
+| 7 | Press Shift once a drag is under way for one axis, Ctrl/Cmd for no snapping | Squaring an edge; placing a corner near another without it jumping | [Resolume][rz-keys] (both); [QLab][ql-vo] (⌘, no snap) | Small | No. Held at the press they stay the node graph's selection modifiers |
+| 8 | "Reset corners" for the current surface (back to the whole output, one undo step) | A surface dragged into a mess, or partly off the stage | [Resolume][rz-keys], [QLab][ql-vo], [kantanMapper][td-kan] | Small | No |
+| 9 | Snap to the output's edges and centre too, and show what it snapped to | Filling a projector or centring by eye | [Resolume][rz-in], [QLab][ql-vo] | Medium | Yes: with Snap on, a corner let go near an edge jumps to it |
+| 10 | Alt+click or double-click on a meshed surface adds a row or column there; a way to remove one | Bending one spot without re-counting the whole grid | [MadMapper][mm5-mesh], [Millumin][ml-map], [WATCHOUT][wo-warp], [kantanMapper][td-kan] | Medium | Neither does anything there today |
+| 11 | Tab steps through mesh points too; Ctrl+arrows picks the neighbouring point | Mesh points are skipped by Tab | [WATCHOUT][wo-keys] (neighbour) | Small | Tab's round gets longer on a meshed surface |
+| 12 | A pointer on the wall, under the mouse, while edit is on | Aiming at a corner while watching the wall | [HeavyM (s)][hm-warp]; [MadMapper][mm-keys] lists a video cursor (what it shows is unconfirmed) | Medium | Only while edit is on |
+| 13 | Guide: test card first; and tile the Canvas view beside the Mapping pane to see input and output together | The first five minutes; side-by-side views | [MadMapper][mm5-first] and [Millumin][ml-start] (test card); [MadMapper][mm5-ui], [IzzyMap][iz-start] (side by side) | Small, words only | No |
 
 Not recommended: **Space+drag to pan**, though Resolume and HeavyM use it. The node graph doesn't, and Space is
 [Take][o-take] here, so a slip could put the next picture on air.
+
+## Designed for the full screen
+
+Both programs you know give mapping a whole window with the list at the left. MadMapper shows the surfaces, each with
+show and lock, the selected one's settings under them, and input and output side by side with zoom and fit above
+([manual, v5][mm5-ui]). Resolume lists screens and slices at the left ([Screens][rz-screens]) and puts the selected
+one's numbers at the right ([Input Selection][rz-in]).
+
+![Toolbar on top, surfaces left, input and output in the middle, the selection's settings right](mapping-ui-fullscreen.svg)
+
+| Part | Holds |
+|---|---|
+| Top bar | which Mapping; Input, Output, Both or Camera; Edit, Test card, Blend check, Snap; Fit, Undo, Redo; Set up |
+| Left | the screen it is on; surfaces with eye and padlock; masks |
+| Middle | the stage, as large as it can be; Both shows input and output together, stacked or side by side, as MadMapper can |
+| Right | the selected surface's point, input, soft edge, mesh and corners, in sections that fold; with none selected, the projector's keystone, blend helper and mapping file |
+| Bottom | one line of hints, as the node graph has |
+
+- **Opening it:** View > Mapping, there with or without a Mapping, and a button on the pane. It fills the app window;
+  the same item goes back. Space still Takes, and blackout still works.
+- **In a small tile** it still works: the side columns fold away.
+- **A larger preview texture** (the maintainer's call). Today's picture is a [240 × 135 thumbnail][o-thumb], which a
+  single view in a 1920 px window would stretch about five times, and which is [a still][o-still], on air or off.
+  Don't enlarge the thumbnails, which every box pays for. Give the pane its own picture, the way a
+  [Viewer pane's feed][o-feed] does: a copy scaled on the graphics card to the stage's size, made only while the pane
+  shows it. I would start at no more than 1280 px wide and 15 fps (2.8 MB a frame, sent raw), then measure frame time
+  on the show machine before raising either. Zoomed in further it softens; the points stay exact.
 
 ## The unreachable corner: what to build
 
@@ -180,6 +262,11 @@ keystone frame's corners (Reset frame brings those back).
 - **Wheel** zooms about the pointer, or pans, as Mouse navigation's Wheel says. The node graph stops at 3 times; a
   small pane needs more for pixel work, so allow 8 (my figure).
 - Tab, R and C that pick a point out of view pan to it, as the node graph's find box brings a box into view.
+- **Ctrl/Cmd + and −** zoom and **Ctrl/Cmd+0** fits, the MadMapper and Resolume keys. Nothing in our keys uses them;
+  the stage would take them from the browser's page zoom while it has the focus.
+- **Trackpad:** pinch zooms, Alt+drag pans, and the scrollbars work. A two-finger swipe zooms, as in the node graph,
+  unless Mouse navigation's Wheel is set to Pan, which makes a mouse wheel pan too. Middle drag needs a mouse. None of
+  this was tried on a trackpad.
 - The view belongs to the window and is not saved in the patch.
 
 **What stays the same.** Handles, lines and the 3 px drag threshold keep their size on screen. The snap distance stays
@@ -189,9 +276,8 @@ keystone frame's corners (Reset frame brings those back).
 
 - The Canvas view drags input regions on a [stage that clips the same way][o-css-canvas]: give it the same, or ticket it
   apart. The Camera view already keeps its corners on the picture.
-- The picture behind the handles is a [240 × 135 preview][o-thumb], so it blurs when zoomed. The points stay exact and
-  the wall is the reference; a sharper preview is a separate, later choice.
-- Touch (the pane in a tablet's browser) needs pinch and two-finger pan as well. Extra work, only if you map that way.
+- Zooming needs the [larger preview](#designed-for-the-full-screen); today's blurs.
+- Touch screens are left out: you map with a mouse and a trackpad.
 
 **Done when** a test drags a surface corner, a mesh point and a mask point out past the stage, in Output and (for a
 corner) Input, lets go, finds the view unmoved and a scrollbar there, presses F and drags each handle back; and another
@@ -204,16 +290,42 @@ middle-drags and Alt+drags from on a handle and finds the view panned and the po
 - Stopping a drag at the stage's edge: simplest, but typed values, OSC, the keystone and mapping files can still put a
   point outside, and going further would need several drags.
 
+## A projector wizard
+
+**Worth building, as a strip of steps inside the Mapping pane, after recommendations 1 to 3.** Setting up is rare
+and goes in a fixed order, which is when [NN/g][nng-wiz] and [Microsoft][ms-wiz] say a wizard helps. Both warn that
+one takes you away from the real interface, and Microsoft that one shouldn't cover for a badly designed feature. So it
+is not a dialog box: it uses the pane's own stage and buttons, and teaches them.
+
+![The wizard as a strip of steps above the stage](mapping-ui-wizard.svg)
+
+| Step | You do | The app does |
+|---|---|---|
+| 1 Picture | confirm what goes on the projector (Video Out's picture, picked) | adds a Mapping and wires it |
+| 2 Screen | pick a screen (with Identify screens), press "Open on screen 2" | opens the projector window; Esc closes it |
+| 3 Aim | move and focus the projector | turns the test card and edit on |
+| 4 Fit | drag the four corners, watching the wall | nothing new |
+| 5 Done | "Another projector" or "Finish" | turns both off; offers the blend helper for two or more |
+
+- It starts from a menu item or the empty pane's button, never by itself. Anyone who knows the pane never sees it.
+- The step shown comes from the patch's state, so closing it loses nothing and reopening carries on.
+- The list of steps is visible, with the current one marked. Back returns to a step.
+- It makes ordinary edits, so it obeys the on-air edit lock. It is a setup tool.
+- On a Mac, step 2 has to say that projector windows are [Windows only][o-win] for now.
+
+What it won't fix: finding hide, mask or mesh again later. That is the full-screen layout's job.
+
 ## Questions for you
 
-1. Which mapping software do you, and anyone you expect to use this, already know? It decides between, say, Resolume's
-   and MadMapper's habits.
-2. Do you map with a mouse, a trackpad, or touch? That decides which gestures must work first.
-3. Should a surface's lock stop only the mouse in the pane, or also nudges, OSC, MIDI and the keystone? Should the
+1. Where did you get stuck: adding a Mapping, getting it onto the projector, or somewhere later? A wizard helps the
+   first two only.
+2. While the Mapping pane fills the screen, what else must stay in sight: viewers, Take, nothing?
+3. Space+drag pans in Resolume, and here Space is Take, so that habit can put the next picture on air. Leave Space as
+   it is (my advice: it is a show key), or should Space over the stage pan and never Take?
+4. Should a surface's lock stop only the mouse in the pane, or also nudges, OSC, MIDI and the keystone? Should the
    pane then honour the Mapping's lock too, which today [stops only the Canvas view][o-adr]?
-4. Should the eye in the list turn a surface off on the wall (the `visible` parameter, as other tools do), or only in
+5. Should the eye in the list turn a surface off on the wall (the `visible` parameter, as other tools do), or only in
    the editor?
-5. The ticket speaks of many ease-of-use things and names one. What else bothered you at the last setup?
 
 ## What I couldn't confirm
 
@@ -224,8 +336,10 @@ middle-drags and Alt+drags from on a handle and finds the view panned and the po
   seen only as a search summary.
 - **WATCHOUT 6:** its manual page returned 404; only version 7 was read.
 - **disguise, WATCHOUT:** no zoom or pan is documented inside their warp editors.
-- **MadMapper 6:** wheel and trackpad gestures, and whether its views still sit as the version 5 manual shows.
-- **Ours:** that the corner is lost is the maintainer's report plus the code; I did not reproduce it.
+- **MadMapper 6:** how its views pan, what the wheel and a trackpad do, and whether they still sit as the version 5
+  manual shows.
+- **Resolume:** nothing about a trackpad in the Advanced Output pages read.
+- **Ours:** the projector window step, the app's own window, a trackpad and the Mac build weren't tried.
 
 [o-fit]: ../../lumensynth/page/mapping.js#L924
 [o-css]: ../../lumensynth/page.html#L509
@@ -243,6 +357,14 @@ middle-drags and Alt+drags from on a handle and finds the view panned and the po
 [o-graph]: ../../lumensynth/page/graph.js#L43
 [o-bars]: ../../lumensynth/page/graph.js#L214
 [o-take]: ../../lumensynth/keys.py#L94
+[o-win]: ../../lumensynth/projectors.py#L178
+[o-picture]: ../../lumensynth/page/mapping.js#L932
+[o-thumbs-pause]: ../../lumensynth/app.py#L1200
+[o-feed]: ../../lumensynth/viewer_feed.py
+[o-still]: ../../lumensynth/thumbs.py#L1
+[o-list-css]: ../../lumensynth/page.html#L555
+[nng-wiz]: https://www.nngroup.com/articles/wizards/
+[ms-wiz]: https://learn.microsoft.com/en-us/windows/win32/uxguide/win-wizards
 [o-thumb]: ../../lumensynth/app.py#L614
 [o-adr]: ../adr/0011-the-canvas-view-is-a-pane-over-the-mapping-instances.md
 [o-gloss]: ../../GLOSSARY.md
