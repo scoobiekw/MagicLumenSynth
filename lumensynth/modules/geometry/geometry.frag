@@ -18,9 +18,12 @@
 // picture: the edge mode then says what is past the new edges, made from what is left. An edge may
 // lie inside a texel, so a crop glides without stepping: with edge black that texel is drawn by
 // the share of it that is kept; the others read what is left, never closer to an edge than half a
-// texel, and repeat crossfades across its seam, a texel wide. Edge zoom fills the frame with the
-// middle of what is left, by the smaller of the two shares kept, then moves and turns it as it
-// would a whole picture. Sides that meet or cross leave nothing.
+// texel, and repeat crossfades across its seam, a texel wide. Edge zoom keeps the frame inside
+// what is left: position, turn and scale are done as on a whole picture, then it zooms in only as far
+// as they need to stay inside the crop's own edges, and at position 0 the crop's middle is in the
+// frame's middle. Tiles, quad flipped and the kaleidoscope spread the frame over the whole of a
+// picture, so what is left fills it first, by the smaller of the two shares kept, its middle shown.
+// Sides that meet or cross leave nothing.
 //
 // With every value neutral (the manifest's "rests", scoobiekw/MagicLumenSynth#887: nothing cropped,
 // flipped, moved, turned, scaled, mirrored or tiled; the pivot and the edge mode then change nothing) the
@@ -125,14 +128,15 @@ vec4 cropped(vec2 p, vec2 lo, vec2 hi, ivec2 size)
 }
 
 // Edge zoom: how much further in the picture must be for the frame, moved, turned and scaled as it
-// is, to lie inside it: the frame's place in the source is a turned rectangle, and the box round it
-// must fit. It zooms about the source's middle, so any position has an answer (one frame's pan: 3x).
-float needed(vec2 res, vec2 pivot, vec2 sized, float angle)
+// is, to lie within `within` of its middle (shares of the source either side: a half for the whole
+// of it): the frame's place in the source is a turned rectangle, and the box round it must fit. It
+// zooms about the source's middle, so any position has an answer (one frame's pan: 3x).
+float needed(vec2 res, vec2 pivot, vec2 sized, float angle, vec2 within)
 {
     vec2 a = turn(vec2(0.5 * res.x / sized.x, 0.0), angle), b = turn(vec2(0.0, 0.5 * res.y / sized.y), angle);
     vec2 reach = (abs(a) + abs(b)) / res;
     vec2 middle = (turn((0.5 * res - pivot) / sized, angle) + pivot) / res - vec2(position_x, -position_y) - 0.5;
-    vec2 z = 2.0 * (abs(middle) + reach);
+    vec2 z = (abs(middle) + reach) / within;
     return max(1.0, max(z.x, z.y));
 }
 
@@ -164,7 +168,13 @@ void main()
     float angle = (rotate / 360.0 + spin) * TAU;
     vec2 d = turn((gl_FragCoord.xy - pivot) / sized, angle);      // undoing a clockwise turn: counter-clockwise in GL
     vec2 s = (d + pivot - vec2(position_x, -position_y) * res) / res;    // 0..1 across the source
-    if (edge == 4) s = (s - 0.5) / needed(res, pivot, sized, angle) + 0.5;
+    // tiles, quad flipped and the kaleidoscope reach every part of the picture, however near its
+    // middle the frame is: there a zoom can't keep them inside a crop, so what is left fills it first
+    bool all_over = tiles != 1.0 || mirror >= 6;
+    if (edge == 4) {
+        vec2 within = crops && !all_over ? 0.5 * (hi - lo) / res : vec2(0.5);
+        s = (s - 0.5) / needed(res, pivot, sized, angle, within) + 0.5;
+    }
     // the mirror fold
     if (mirror == 1 && s.x > 0.5) s.x = 1.0 - s.x;
     else if (mirror == 2 && s.x < 0.5) s.x = 1.0 - s.x;
@@ -192,9 +202,9 @@ void main()
     if (flip_v == 1) s.y = 1.0 - s.y;
     if (crops) {
         vec2 p = s * res;               // where in the source, in texels
-        if (edge == 4) {                // zoom: the frame's picture is the middle of what is left, its shape kept
+        if (edge == 4) {                // zoom: the source's middle is the crop's
             vec2 share = (hi - lo) / res;
-            p = 0.5 * (lo + hi) + (p - 0.5 * res) * min(share.x, share.y);
+            p = 0.5 * (lo + hi) + (p - 0.5 * res) * (all_over ? min(share.x, share.y) : 1.0);
         }
         picture = cropped(p, lo, hi, size);
         return;
