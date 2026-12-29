@@ -43,7 +43,8 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         rename is. Every batch ends with mapping.with_colours, so a Mapping added (or pasted, or
         a Group's) without a colour gets the first one free.
     {"op": "lock", "id": "mapping1", "locked": true}: a Mapping's Lock (#465, docs/adr/0011), kept
-        as "locked": true (false: the field left out). Only the Canvas view respects it. Compiles
+        as "locked": true (false: the field left out). The Canvas view and the Mapping pane's edits
+        ({"hand": true}, mapping.py) respect it. Compiles
         nothing; a step of the node graph's Undo, as colour is. A Mapping added (a copy, a
         Group's) starts unlocked.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
@@ -353,7 +354,8 @@ def apply(patch, edits, main_ports=None, base_name=None):
             if inst.get("module") != mapping.MODULE:
                 raise ManifestError(f"{iid} isn't a Mapping")
             try:
-                inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit)
+                inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit,
+                                                    locked=inst.get(mapping.LOCKED) is True)
             except mapping.MappingError as e:
                 raise ManifestError(f"{iid}: {e}") from None
         elif op == ORDER_OP:

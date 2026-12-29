@@ -1909,18 +1909,31 @@ class Host:
             self.saved(patch)
             return result
 
-    def apply_control_message(self, address, args, source=None, sender=None):
+    def apply_control_message(self, address, args, source=None, sender=None, hand=False):
         """Apply one control message (see the module docstring); True if it changed something
         the host knows. This is the path the page and MIDI use (OSC: apply_control_messages).
+        hand: the Mapping pane's eye, refused for a locked surface (mapping.eye_refusal).
         source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
         who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
         it out of the monitor."""
         touched = []
         with self.lock:
+            if hand and self._eye_refused(address):
+                return False
             ok = self._control_message(address, args, source, sender, touched)
         if ok:
             self._changed(set(touched) or None)
         return ok
+
+    def _eye_refused(self, address):
+        """Whether `address` is the <surface>_visible of a locked surface (host locked)."""
+        found = self.resolve(address)
+        if found is None:
+            return False
+        inst, p, _ = found
+        sid, _, kind = p.id.rpartition("_")
+        return (kind == "visible" and mapping_module.is_mapping(inst)
+                and bool(mapping_module.eye_refusal(inst.extra, sid)))
 
     def apply_control_messages(self, messages, source=None, sender=None):
         """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
@@ -4512,7 +4525,8 @@ class Host:
                     moves = mapping_module.transform(mapping_module.of(raw), e, size)
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
-                out += [{**m, "id": raw["id"]} for m in moves]
+                hand = {mapping_module.HAND: True} if e.get(mapping_module.HAND) is True else {}
+                out += [{**m, "id": raw["id"], **hand} for m in moves]     # the pane's move stays the pane's
                 continue
             if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
                 inst = self.graph.instances[raw["id"]]

@@ -95,6 +95,22 @@ In the **Mapping** pane:
 
 **Keystone** moves every surface of a projector together.
 
+### Hide and lock surfaces
+
+Each row of the surface list has three switches:
+
+| Switch | What it does | Changes the wall |
+| --- | --- | --- |
+| Eye | Turns the surface off | Yes |
+| Handles | Hides its outline and handles in the pane, to reach a corner under them | No |
+| Padlock | Stops drags, arrow keys, typed values, <kbd>Delete</kbd> and the eye for that surface | No |
+
+A padlock is saved with the patch. It protects against slips in the pane only: OSC, MIDI, the **keystone**, camera
+mapping, the blend helper, a mapping file, Undo and the Canvas pane can still move a locked surface.
+
+The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
+changes by hand until you press **Unlock** above the surface list.
+
 ### Blend projectors
 
 Where two projectors overlap, a **soft edge** on each makes the light even. The Mapping pane's **blend helper** sets
