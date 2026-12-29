@@ -128,6 +128,9 @@
   "router": {
     "quantize": ["immediate", "next_beat", "next_bar", "global"]
   },
+  "test_grid": {
+    "square_size": ["1/16", "1/32"]
+  },
   "text_plus": {
     "align": ["left", "center", "right"]
   },

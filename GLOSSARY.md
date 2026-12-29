@@ -441,7 +441,7 @@ A Mapping's `test_card` toggle: a grid, circles, color bars and the Mapping's na
 _Avoid_: test pattern, test image
 
 **Test grid**:
-A source module for setting up several projectors: a picture at the canvas's size with a flat ground color, a grid of true squares centered on the canvas (heavier lines through the center, a line on the edge), one large circle and three touching rows of circles an eighth of the canvas's height across (a quarter, half and three quarters of the way down). It is wired into Mappings like any picture, so it goes through their input regions, soft edges, blend maps and corners, and blended projectors show one continuous grid; its `lines` fades to 0 to leave the ground alone for judging the blend. Unlike a **Test card**, it covers the whole canvas rather than one Mapping's surfaces, and it is a module in the patch, not a toggle on a Mapping.
+A source module for setting up several projectors: a picture at the canvas's size with a flat ground color, a grid of true squares a sixteenth (or a thirty-second) of the canvas's height, heavier lines through the center, circles a canvas height across (one in the middle and more side by side out to both edges, cut off where the canvas ends) and a border at the canvas's edge. It is wired into Mappings like any picture, so it goes through their input regions, soft edges, blend maps and corners, and blended projectors show one continuous grid; its `lines` fades to 0 to leave the ground alone for judging the blend. Unlike a **Test card**, it covers the whole canvas rather than one Mapping's surfaces, and it is a module in the patch, not a toggle on a Mapping.
 _Avoid_: test card (the Mapping's), test pattern, alignment grid
 
 **Projector wizard**:
