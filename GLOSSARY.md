@@ -788,7 +788,7 @@ Two Actions on one key in one Scope that the performer didn't make on the Keys p
 _Avoid_: clash, collision
 
 **Mouse navigation**:
-Four choices, each from a short list, for how the node graph (and the Mapping pane's view) answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
+Four choices, each from a short list, for how the node graph (and the Mapping pane's view and the Canvas view) answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
 _Avoid_: mouse bindings, gestures (in general)
 
 **Cheat sheet**:

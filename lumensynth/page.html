@@ -471,9 +471,18 @@
   #canvas { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
   #canvas .hint, #canvas .dim { color: var(--dim); font-size: 11px; }
   #canvas .canvas-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
-  #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
-                          background: #0e1013; overflow: hidden; }
-  #canvas .canvas-frame { position: relative; background: #000; outline: 1px solid #343a43; }
+  #canvas .canvas-head { display: flex; gap: 6px; align-items: center; }
+  #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013;
+                          overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#958) */
+  #canvas .canvas-stage.panning, #canvas .canvas-stage.panning * { cursor: grabbing; }
+  /* its scrollbars, as the Mapping pane's */
+  #canvas .canvas-scroll { position: absolute; z-index: 1; background: #0e1013e6; }
+  #canvas .canvas-scroll[hidden] { display: none; }
+  #canvas .canvas-scroll.h { left: 0; right: 10px; bottom: 0; height: 10px; }
+  #canvas .canvas-scroll.v { top: 0; bottom: 10px; right: 0; width: 10px; }
+  #canvas .canvas-scroll .thumb { position: absolute; inset: 2px; border-radius: 3px; background: #6b7280; }
+  #canvas .canvas-scroll .thumb:hover, #canvas .canvas-scroll .thumb.held { background: #9ca3af; }
+  #canvas .canvas-frame { position: absolute; background: #000; outline: 1px solid #343a43; }
   #canvas .canvas-frame img, #canvas .canvas-frame canvas.shade { position: absolute; inset: 0; width: 100%; height: 100%; }
   #canvas .canvas-frame canvas.shade { pointer-events: none; }
   #canvas .canvas-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
@@ -505,7 +514,7 @@
   #canvas .handle { fill: #000; stroke-width: 2; cursor: crosshair; }
   #canvas .canvas-stage:focus { outline: none; }
   #canvas .canvas-list .takes { width: 100%; padding-left: 18px; font-style: italic; }   /* "takes Bus 2" (#467) */
-  #canvas .picture-pick { align-self: flex-start; max-width: 100%; }
+  #canvas .picture-pick { min-width: 0; max-width: 100%; }
   #canvas .picture-pick[hidden] { display: none; }
   #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* the Mapping editor (#66) */

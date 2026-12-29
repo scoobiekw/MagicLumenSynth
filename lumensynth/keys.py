@@ -143,6 +143,10 @@ ACTIONS = (
              (mod + key,), True)
       for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
       for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
+    # its view's (#958), as the Mapping pane's
+    Action("canvas_fit", "Fit the Canvas view to the picture and every region", CANVAS, ("F", "Mod+0")),
+    Action("canvas_zoom_in", "Zoom the Canvas view in", CANVAS, ("Mod+Equal", "Mod+Shift+Equal"), True),
+    Action("canvas_zoom_out", "Zoom the Canvas view out", CANVAS, ("Mod+Minus",), True),
 )
 BY_ID = {a.id: a for a in ACTIONS}
 
@@ -174,7 +178,8 @@ FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes
          ("Esc", "Close a projector window")]
 # Mouse navigation (#455; GLOSSARY.md): four choices for how the node graph answers the mouse, each
 # from a short list, its LumenSynth Profile's option first. The Mapping stage pans, zooms and box
-# selects by them too, and its Shift-click follows the Selection modifiers. "{mod}" in a label is
+# selects by them too, and its Shift-click follows the Selection modifiers; the Canvas view pans and
+# zooms by them (#958). "{mod}" in a label is
 # Ctrl, or Cmd on a Mac.
 @dataclass(frozen=True)
 class MouseChoice:
@@ -268,8 +273,9 @@ def mouse_help(choices=None, mac=None):
     mod = _mod_name(mac)
     adds, removes = ("Shift", mod) if m["selection"] == "shift_adds" else (mod, "Shift")
     pans = "Middle-drag / Right-drag" if m["pan"] == "middle_right" else "Middle-drag / Alt+drag"
-    views = "the node graph or the Mapping stage"       # the stage pans and zooms as the graph does (#955)
-    rows = [("Drag the background", f"Pan {views}; a click there selects none" if m["background_drag"] == "pan"
+    # the Mapping stage and the Canvas view pan and zoom as the graph does (#955, #958)
+    views = "the node graph, the Mapping stage or the Canvas view"
+    rows = [("Drag the background", f"Pan {views}; a click in the first two selects none" if m["background_drag"] == "pan"
              else "Draw a box in the node graph or on the Mapping stage: what it touches is selected; a click there "
                   "selects none"),
             (f"{adds}+drag / {removes}+drag", "Add the boxes it touches to the node graph's selection / take them out"),

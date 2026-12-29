@@ -209,7 +209,12 @@ Where two projectors overlap, a **soft edge** on each makes the light even. The 
 up a row or grid of projectors for you. **Blend check** shows a flat white or gray, so you can judge the overlap with
 no picture in the way.
 
-The **Canvas** pane shows one picture with every projector's part drawn over it.
+The **Canvas** pane shows one picture with every projector's part drawn over it. Drag a part, or a corner of the one
+you picked, to move it. The view moves as the Mapping pane's does, with the same mouse choices: the wheel, or
+<kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>, zooms, and a middle or <kbd>Alt</kbd> drag pans. A
+part may go past the edge of the view, and scrollbars show there is more. **Fit** (<kbd>F</kbd>) brings the picture
+and every part back. Zoomed in, the picture gets soft, as it is a small copy of the one playing; the outlines stay
+sharp.
 
 These patches are ready to start from: [two projectors](../patches/mapping_two_projector_blend.md),
 [three projectors](../patches/mapping_three_projector_blend.md) and
