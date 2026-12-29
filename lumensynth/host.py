@@ -179,7 +179,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/saved_color/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
                                            "#rrggbb" or red, green and blue, 0 to 1
-    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
+    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to max_canvas px a side
                                            (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
                                            pause at 0 s (Triggers); a Media with follow on plays
@@ -539,7 +539,7 @@ RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
-MAX_CANVAS = 8192                               # px a side (canvas_size)
+MAX_CANVAS = 8192                               # px a side a canvas may be, where no card is known (card_limit)
 FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every projector off; again: back on (Ctrl+Shift+D)
 BLACKOUT_ADDRESS = PREFIX + "/blackout"         # [<1|0>]: every Output to black and back (Ctrl+Shift+B)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
@@ -628,10 +628,21 @@ def _canvas(size):
     return w, h
 
 
-def canvas_size(width, height):
+def card_limit(ctx):
+    """The most px a side of a texture on the card `ctx` draws with: the most a canvas may be."""
+    return int(ctx.info.get("GL_MAX_TEXTURE_SIZE", MAX_CANVAS))     # (MAX_CANVAS: it doesn't say)
+
+
+def _mib(n):
+    """`n` bytes, as the canvas dialog says them: whole MiB from 10."""
+    mib = n / (1 << 20)
+    return f"{mib:.0f} MiB" if mib >= 10 else f"{mib:.1f} MiB"
+
+
+def canvas_size(width, height, most=MAX_CANVAS):
     """A canvas the page, OSC or the HTTP API asked for, as (width, height): whole pixels, 1 to
-    MAX_CANVAS a side, each an int, a whole float or its text ("5000", as a form or an OSCQuery
-    client sends it). ValueError says why one isn't."""
+    `most` a side (the running host's: Host.max_canvas), each an int, a whole float or its text
+    ("5000", as a form or an OSCQuery client sends it). ValueError says why one isn't."""
     def side(arg):
         v = arg
         if isinstance(v, str):
@@ -644,8 +655,8 @@ def canvas_size(width, height):
             raise ValueError(f"a canvas is whole pixels, not {arg!r}")
         return n
     w, h = side(width), side(height)
-    if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
-        raise ValueError(f"a canvas is 1 to {MAX_CANVAS} px a side, not {w} × {h}")
+    if not (1 <= w <= most and 1 <= h <= most):
+        raise ValueError(f"a canvas is 1 to {most} px a side, not {w} × {h}")
     return w, h
 
 
@@ -775,6 +786,7 @@ class Host:
         self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
         self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
         self.memory = edit_room.Memory(self.ctx)    # the graphics card's free memory: whether a live edit fits
+        self.max_canvas = card_limit(self.ctx)      # px a side: canvas_size's `most` here
         self._trimming = False                  # whether the pool may have spares over its limit
         self._pictures = 0                      # bytes the running graph's pictures took when it was last read
         self._edit_lock = edit_lock.EditLock()  # on air nothing rebuilds the patch until it is unlocked
@@ -1143,6 +1155,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        if max(size) > self.max_canvas:         # a patch from a computer whose card draws a larger one
+            raise ManifestError(f"this patch's canvas is {size[0]} × {size[1]}, and on this computer's graphics "
+                                f"card a canvas is 1 to {self.max_canvas} px a side")
         patch = old_names.bring_up_to_date(patch, self.registry)    # what 0.3 and earlier called things
         if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
             patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
@@ -1704,7 +1719,7 @@ class Host:
             if pending is not None:
                 try:
                     self.load_patch(pending[1])
-                except ValueError as e:                     # ManifestError is a ValueError
+                except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
             size, self._pending_canvas = self._pending_canvas, None
@@ -2702,7 +2717,7 @@ class Host:
             return True, ""
         try:
             self.load_patch(patch)
-        except ValueError as e:                             # ManifestError is a ValueError
+        except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room on the card
             return False, f"can't load the patch: {e}"
         return True, ""
 
@@ -2712,7 +2727,7 @@ class Host:
         if len(args) != 2:
             return False, "not a canvas: <width> <height>"
         try:
-            size = canvas_size(*args)
+            size = canvas_size(*args, most=self.max_canvas)
             self.check_unlocked()
         except ValueError as e:                             # ManifestError is a ValueError
             return False, str(e)
@@ -2721,13 +2736,27 @@ class Host:
             return True, ""
         return self._resize(size)
 
+    def canvas_cost(self, size):
+        """What a canvas of `size` (width, height) takes in graphics memory, for the canvas dialog:
+        {"says": what one picture wire holds at the Quality in use, "warning": why the running
+        patch's pictures may not fit what the card has free, or None}. It warns only."""
+        with self.lock:
+            level = quality_module.LEVELS[self.quality]
+            says = (f"Each picture wire holds {_mib(texture_bytes(size, level.wires))} of graphics memory at this "
+                    f"size (Quality {level.name}).")
+            warning = None
+            if self.graph is not None and size[0] * size[1] > self.size[0] * self.size[1]:
+                warning = edit_room.canvas_warning(self.graph.canvas_bytes(size), self.memory.free,
+                                                   exact=level.wires == "f4") or None
+        return {"says": says, "warning": warning}
+
     def _resize(self, size):
         """The running patch, as it is now, loaded again at canvas `size` (GL thread, locked)."""
         patch = self.patch()
         patch["canvas"] = list(size)
         try:
             self.load_patch(patch, opened=False)
-        except ValueError as e:                             # ManifestError is a ValueError
+        except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room on the card
             return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""
 

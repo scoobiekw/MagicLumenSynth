@@ -72,10 +72,21 @@ of it there is, as Measurements that a [Follower](performing.md#movement-modulat
 
 A patch can have several Outputs. **View > Full preview** shows exactly what one of them sends.
 
+A very large frame may not go out. Spout (**Video Out** and **Full Screen** on Windows) takes up to 16384 px a side,
+and OMT up to 7680 × 4320 px. A larger frame isn't sent, and the Output's card says why. A **Mapping** sends its own
+size, whatever the canvas.
+
 ## The canvas
 
 The **canvas** is the size the patch is drawn at. Set it in **Edit > Canvas size**. For an ordinary screen, use the
 screen's own size.
+
+**Custom…** takes any width and height, up to what your graphics card can draw a side (often 16384 or 32768 px). As
+you type, it says how much graphics memory each picture wire takes at that size, at the **Quality** you have on: at
+5760 × 1080, 47 MiB at Medium or Low and 95 MiB at High. It warns you when the patch's pictures may not fit what the
+card has free. It counts the patch's pictures, not the past frames a **Delay** or **Frame Step** keeps. The warning
+stops nothing: you can set the size anyway. A patch saved at a canvas larger than this
+computer's graphics card can draw doesn't open here.
 
 For a wide surface or several projectors, use **File > Canvas wizard…**. It asks what shape the surface is and
 what feeds it, measures this computer, and suggests a size. [The Canvas wizard](../canvas-wizard.md) explains it.

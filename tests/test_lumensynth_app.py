@@ -995,7 +995,7 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
 
 
-@pytest.mark.parametrize("width, height", [(0, 480), (640, 0), (lumen_app.MAX_CANVAS + 1, 480),
+@pytest.mark.parametrize("width, height", [(0, 480), (640, 0), (1 << 20, 480),       # past any card's limit
                                            (640.5, 480), ("wide", 480), (None, 480), (True, 480)])
 def test_a_canvas_that_isnt_one_is_refused_and_says_why(app, width, height):
     before = app.json("/api/state")["canvas"]
@@ -1008,7 +1008,7 @@ def test_a_custom_canvas_is_typed_in_and_listed_while_it_runs(app):
     # scoobiekw/MagicLumenSynth#353: Edit > Canvas size > Custom... takes any size up to the most
     needs_real_time(app)
     config = app.json("/api/config")
-    assert config["max_canvas"] == lumen_app.MAX_CANVAS
+    assert config["max_canvas"] >= 8192             # what the card draws, a side (#970)
     assert config["control"]["canvas"] == "/lumensynth/canvas"
     try:
         done = app.post("/api/canvas", {"width": "1000", "height": "300"})     # as the dialog's fields give them

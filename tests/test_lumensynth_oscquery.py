@@ -20,7 +20,6 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import oscquery  # noqa: E402
-from lumensynth.host import MAX_CANVAS  # noqa: E402
 from lumensynth.osc import parse_packet  # noqa: E402
 from lumensynth.viewer_feed import OPCODE_BINARY  # noqa: E402
 from lumensynth.viewer_feed import OPCODE_TEXT  # noqa: E402
@@ -232,7 +231,8 @@ def test_the_canvas_size_is_a_node_of_two_whole_numbers(server, host):
     # scoobiekw/MagicLumenSynth#353: a controller sets the canvas, /lumensynth/canvas <w> <h>
     status, node = get(server, "/lumensynth/canvas")
     assert status == 200 and node["TYPE"] == "ii" and node["VALUE"] == list(host.size)
-    assert node["RANGE"] == [{"MIN": 1, "MAX": MAX_CANVAS}] * 2 and node["ACCESS"] == 3
+    most = host.max_canvas              # what the graphics card can draw, a side (#970)
+    assert node["RANGE"] == [{"MIN": 1, "MAX": most}] * 2 and node["ACCESS"] == 3
 
 
 def test_every_value_in_the_tree_is_one_its_osc_address_takes(server, host):

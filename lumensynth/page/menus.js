@@ -236,13 +236,17 @@ const menubar = (() => {
   }
   // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
   // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
-  // The host checks it (host.canvas_size); a size it refuses opens this again with what was typed
-  // and why. The canvas is the patch's, so it is kept with the patch as a preset size is.
+  // As a size is typed it says what the size takes in graphics memory, and warns where the patch may
+  // not fit the card (GET /api/canvas/cost, host.canvas_cost). The host checks it (host.canvas_size);
+  // a size it refuses opens this again with what was typed and why. The canvas is the patch's, so it
+  // is kept with the patch as a preset size is.
   function canvasDialog(width, height, error) {
     const box = document.createElement("div");
     box.className = "canvas-custom";
-    if (error) box.append(Object.assign(document.createElement("p"), {className: "bad",
-      textContent: error[0].toUpperCase() + error.slice(1) + "."}));
+    const sentence = text => text[0].toUpperCase() + text.slice(1) + ".";
+    const refused = Object.assign(document.createElement("p"), {className: "bad"});
+    if (error) refused.textContent = sentence(error);
+    box.append(refused);
     const field = (label, value) => {
       const input = Object.assign(document.createElement("input"),
         {type: "number", min: 1, max: CFG.max_canvas, step: 1, value: value === undefined ? "" : value, required: true});
@@ -254,6 +258,19 @@ const menubar = (() => {
     const w = field("Width", width), h = field("Height", height);
     box.append(Object.assign(document.createElement("p"), {className: "dim",
       textContent: `1 to ${CFG.max_canvas} px a side: the shape of the screen it fills.`}));
+    const says = document.createElement("p"), warns = Object.assign(document.createElement("p"), {className: "warn"});
+    box.append(says, warns);
+    let asked = 0;
+    const cost = async () => {
+      const mine = ++asked;
+      const r = w.value && h.value
+        ? await api(`/api/canvas/cost?${new URLSearchParams({width: w.value, height: h.value})}`) : {ok: true};
+      if (mine !== asked) return;       // a later size was typed meanwhile
+      says.className = r.ok ? "" : "bad";
+      says.textContent = r.ok ? r.says || "" : sentence(r.error);
+      warns.textContent = r.warning || "";
+    };
+    for (const input of [w, h]) input.oninput = () => { refused.textContent = ""; cost(); };
     const set = async () => {
       const r = await api("/api/canvas", {width: w.value, height: h.value});
       if (r && r.ok === false) canvasDialog(w.value, h.value, r.error || "the canvas can't be that size");
@@ -263,6 +280,7 @@ const menubar = (() => {
     };
     dialog("Canvas size", box, [["Set", set], ["Cancel", null]]);
     w.focus(); w.select();
+    if (!error) cost();
   }
   // The Canvas wizard (scoobiekw/MagicLumenSynth#591, canvas_wizard.py), in File and in Edit >
   // Canvas size: three steps for whoever sets up a projection surface. 1, the surface's shape (any

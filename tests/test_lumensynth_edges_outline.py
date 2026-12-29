@@ -19,6 +19,7 @@ sys.path.insert(0, ROOT)
 from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
+from lumensynth import Host  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
 from test_lumensynth_edges_effect import BLACK  # noqa: E402
@@ -182,3 +183,27 @@ def test_distance_alone_wired_runs_the_passes_and_with_no_line_is_transparent(ct
         r.frame(flat(GREY))
         r.frame()
         assert distance(r)[..., 3].max() == 0
+
+
+def test_the_nearest_line_is_found_on_a_canvas_over_16384_px(ctx):
+    """scoobiekw/MagicLumenSynth#970: the canvas may be wider than 14 jump flooding steps reach."""
+    wide = (16400, 8)
+    if ctx.info["GL_MAX_TEXTURE_SIZE"] < wide[0]:
+        pytest.skip(f"this card draws no {wide[0]} px")
+    patch = {"format": 1, "canvas": list(wide), "instances": [
+        {"id": "pattern1", "module": "pattern", "params": {"spacing": 0.25}},
+        {"id": "edges1", "module": "edges", "params": {"operator": "canny", "steady": 0}}],
+        "wires": [{"from": ["pattern1", "picture"], "to": ["edges1", "picture"]}]}
+    with Host((64, 36), ctx=ctx) as host:
+        host.load_patch(patch)
+        host.read_output("edges1", "lines")
+        host.read_output("edges1", "outline")
+        host.run_frame()
+        lines, o = host.read_output("edges1", "lines")[4, :, 0], host.read_output("edges1", "outline")[4]
+    at = np.flatnonzero(lines > 0.5)
+    assert at.size > 1, "no lines to find"
+    columns = np.arange(wide[0])
+    after = np.clip(np.searchsorted(at, columns), 1, at.size - 1)
+    true = np.minimum(np.abs(columns - at[after]), np.abs(columns - at[after - 1]))
+    wrong = np.abs(o[:, 0] * wide[0] - true) > 2
+    assert not wrong[16:-16].any(), f"{wrong.sum()} of {wide[0]} px have the wrong nearest line"

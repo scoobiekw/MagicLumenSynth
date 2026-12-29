@@ -30,6 +30,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import live  # noqa: E402
 from lumensynth import ndi_runtime  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.sends import Sends  # noqa: E402
 from lumensynth.sends import open_sender  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
@@ -956,3 +957,87 @@ def test_a_full_screen_output_shares_its_frame_and_asks_for_its_window_while_on(
         host.run_frame()
         host.run_frame()
         assert len(screens.shown) == asked
+
+
+# --- A frame too big for what carries it (scoobiekw/MagicLumenSynth#970): Spout shares a Direct3D
+# 11 texture, at most 16384 px a side; OMT's codec (libvmx) takes at most 7680 x 4320 px. NDI's
+# documentation gives no limit, and none is made up here.
+
+class Sized:
+    """A texture's size alone, so nothing this big is made."""
+
+    def __init__(self, w, h):
+        self.size = (w, h)
+
+
+class Taking:
+    """A sender that notes the sizes it is given."""
+
+    def __init__(self, taken):
+        self.taken = taken
+
+    def send(self, texture):
+        self.taken.append(texture.size)
+
+    def release(self):
+        pass
+
+
+def sending(taken):
+    return Sends(lambda system, name: Taking(taken))
+
+
+@pytest.mark.parametrize("system, w, h", [("spout", 16384, 16384), ("omt", 7680, 4320), ("ndi", 24576, 17280),
+                                          ("syphon", 16384, 16384)])
+def test_a_frame_its_system_carries_is_sent(system, w, h):
+    taken = []
+    sends = sending(taken)
+    sends.send(system, "Out", Sized(w, h), "out1")
+    assert taken == [(w, h)] and sends.status["out1"]["sending"] and sends.status["out1"]["error"] is None
+
+
+@pytest.mark.parametrize("system, w, h, why", [
+    ("spout", 16385, 1080, "Spout can't send 16385 × 1080: a Direct3D 11 texture"),
+    ("spout", 1920, 16385, "Spout can't send 1920 × 16385: a Direct3D 11 texture"),
+    ("omt", 7682, 1080, "OMT can't send 7682 × 1080: its codec takes at most 7680 × 4320 px"),
+    ("omt", 1920, 4321, "OMT can't send 1920 × 4321: its codec takes at most 7680 × 4320 px"),
+])
+def test_a_frame_too_big_for_its_system_is_not_sent_and_the_output_says_why(system, w, h, why):
+    taken = []
+    sends = sending(taken)
+    sends.send(system, "Out", Sized(w, h), "out1")
+    assert not taken and not sends.status["out1"]["sending"]
+    assert sends.status["out1"]["error"].startswith(why), sends.status["out1"]["error"]
+    sends.send(system, "Out", Sized(64, 36), "out1")        # a size it carries again: sent, nothing said
+    assert taken == [(64, 36)] and sends.status["out1"]["error"] is None
+
+
+@pytest.mark.parametrize("module, canvas, why", [
+    ("video_out", (16385, 4), "Spout can't send 16385 × 4"),
+    ("omt_out", (7682, 4), "OMT can't send 7682 × 4"),
+])
+def test_an_output_on_a_canvas_too_wide_for_it_says_so_on_its_card(ctx, module, canvas, why):
+    if ctx.info["GL_MAX_TEXTURE_SIZE"] < canvas[0]:
+        pytest.skip(f"this card draws no {canvas[0]} px")
+    senders = Senders()
+    with make_host(ctx, senders) as host:
+        host.load_patch({**flat_into_output(0.5, module=module), "canvas": list(canvas)})
+        host.run_frame()
+        said = host.status()["outputs"]["out1"]["error"]        # what the page puts on the card
+    assert said and said.startswith(why), said
+    assert not [f for sender in senders.opened for f in sender.frames]
+
+
+def test_a_sender_is_let_go_when_the_frame_grows_past_what_it_carries():
+    taken, released = [], []
+
+    class Sender(Taking):
+        def release(self):
+            released.append(True)
+
+    sends = Sends(lambda system, name: Sender(taken))
+    sends.send("spout", "Out", Sized(64, 36), "out1")
+    sends.send("spout", "Out", Sized(16385, 36), "out1")
+    assert released and not sends.senders                   # no receiver left with a frozen picture
+    sends.send("spout", "Out", Sized(64, 36), "out1")       # and back: opened again
+    assert taken == [(64, 36), (64, 36)]
