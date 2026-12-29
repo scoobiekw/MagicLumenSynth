@@ -48,7 +48,8 @@ curved fringes across the whole frame.
   colored right across the frame, where white light would wash out to white away from the
   centers.
 - **The Geometry order**: position, then rotate (and spin), then scale, about the pivot; then the
-  mirror fold, tiling, flips, and last the edge mode for whatever falls outside the source. So:
+  mirror fold, tiling, flips, the crop, and last the edge mode for whatever falls outside what the
+  crop leaves. So:
   - **Spin off-center** turns round its **Pivot** (0.25, 0.3: frame-relative, from the top
     left), not the center. **Scale** 0.6 shrinks the picture so its edges come into view, and
     **Edge repeat** fills the space with copies, so you can see the turning frame.

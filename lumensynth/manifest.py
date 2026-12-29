@@ -166,6 +166,8 @@ the host reads the manifest and runs the passes. A manifest says:
   renamed           {"<old parameter id>": "<its id now>"}: a parameter that was renamed still
                     answers to its old id, in patches, Presets, modulators, OSC and MIDI maps
                     (Color's amount became mix).
+  search            ["<word>", ...], other words the node graph's add menu finds the module by,
+                    besides its name (Geometry's "crop"). Matches by name come first.
   passes            [{"fragment": "x.frag", "include": ["MoireField.glsl"]}]: the last is the
                     module's own pass, drawing its outputs. Any before it (scoobiekw/MagicLumenSynth#291)
                     each draw into a named picture of the canvas's size, "target" (an id, not
@@ -431,6 +433,7 @@ class Manifest:
     cuts: tuple = None          # ((parameter or per-port declaration's id, (values, ...)), ...): what must hold
                                 # for it to cut to the one input its picture is ("cuts"); None: it never cuts
     missing: str = None         # a stand-in's: what is missing, its error (missing.py, #430)
+    search: tuple = ()          # other words the add menu's search finds it by ("search")
 
     def __post_init__(self):
         own = any(p is not BYPASS and p.id.lower() == BYPASS.id for p in self.parameters)
@@ -1027,6 +1030,14 @@ def _renamed(raw, params, where):
     return tuple(sorted(renamed.items()))
 
 
+def _search(raw, where):
+    """A manifest's other search words ("search"), as a tuple."""
+    words = raw.get("search", [])
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+        raise ManifestError(f"{where}: search is a list of words the add menu finds it by, not {words!r}")
+    return tuple(words)
+
+
 def _history(raw, inputs, outputs, params, where):
     """A manifest's histories ("history"), checked against its ports and parameters."""
     found = raw.get("history", [])
@@ -1245,7 +1256,7 @@ def load_manifest(folder):
                     outputs, params, src, services, mix, renamed, history=histories, prepasses=prepasses, vertex=vertex,
                     rests=_rests(raw, mix, params, where),
                     neutral=_neutral(raw, mix, params, histories, prepasses, where),
-                    cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where))
+                    cuts=_cuts(raw, inputs, outputs, params, histories, prepasses, where), search=_search(raw, where))
 
 
 class Registry:

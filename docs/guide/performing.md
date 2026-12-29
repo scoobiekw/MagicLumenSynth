@@ -44,6 +44,31 @@ changes wait until you press **Take**, then land together. A **Salvo** is a save
 **shading** is how much of the logo's own gray and white still shows in the light parts: at 0 they fill alike.
 Set **rest** to **clear** to see through the parts that aren't filled.
 
+### Crop a layer
+
+**Geometry** moves a picture, and crops it. To crop one layer of a Compositor:
+
+1. Add a **Geometry** onto the wire into the layer: right-click the wire and type *crop*.
+2. Under **Crop**, set **crop left**, **crop right**, **crop top** or **crop bottom**. Each is the share cut from
+   that side, so 0.25 cuts a quarter off.
+
+What is left stays where it was, and the layers below show where the rest was. The crop cuts the picture as it
+comes in, so the same Geometry's position, scale, turn, flips, mirror and tiles take the cut with them: **crop
+left** is the picture's own left, even when **flip h** shows it on the right. An edge can be moved slowly or
+with an LFO without stepping. Left and right that add up to 1 leave nothing, and so do top and bottom.
+
+**edge** says what shows past the new edges:
+
+| edge | Past the cut |
+|---|---|
+| **black** | Nothing: it is clear, so a layer below shows |
+| **clamp** | The outermost row or column that is left, drawn out |
+| **repeat** | Copies of what is left |
+| **mirror** | Reflections of what is left |
+| **zoom** | No cut shows: what is left is enlarged until it fills the frame. It keeps its shape, so the ends of its longer side fall outside |
+
+To play a side from a controller, right-click it and put it on its Group or in the Perform view.
+
 ## Strobe
 
 A **Strobe** cuts its picture to black in time with the master clock. **Flashing light can trigger seizures in
