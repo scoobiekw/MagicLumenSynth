@@ -4236,6 +4236,7 @@ class Host:
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
                 self._graph_history.moved(back)
+                self._record_mappings(before, edited, edits, set())     # a lock it turned is a Mapping's step too
             elif not self._edit(before, edits, label):
                 return
         self._changed()                         # outside the lock, as load_patch's
@@ -4425,7 +4426,7 @@ class Host:
                         inst.extra.pop(matrix_module.LABELS, None)
                 if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
                     inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
-                for lock in (mapping_module.LOCKED, mapping_module.KEYSTONE_LOCKED):   # a Mapping's locks (#465)
+                for lock in mapping_module.LOCKS:       # a Mapping's locks (#465)
                     if raw.get(lock) is True:
                         inst.extra[lock] = True
                     else:
@@ -4493,6 +4494,15 @@ class Host:
         (None, ()) when nothing is left to apply. Raises ManifestError."""
         if not isinstance(edits, (list, tuple)):
             return edits, ()
+        # an undone Mapping records no step, so a lock turned in the same batch would be none, and
+        # Undo could then take back what was done before it while it is on
+        dicts = [e for e in edits if isinstance(e, dict)]
+        stepped = {str(e.get("id", "")).lower() for e in dicts
+                   if e.get("op") in (mapping_module.MAP_UNDO, mapping_module.MAP_REDO)}
+        for e in dicts:
+            turns = e.get("op") == mapping_module.LOCK_OP or mapping_module.LOCKED in e     # or a padlock
+            if turns and str(e.get("id", "")).lower() in stepped:
+                raise ManifestError(f'{e.get("id")}: send its Undo or Redo apart from an edit that sets "locked"')
         out, undoing = [], set()
         for e in edits:
             op = e.get("op") if isinstance(e, dict) else None
@@ -4547,16 +4557,16 @@ class Host:
                     raise ManifestError(f"a gesture starts or ends, not {e.get('gesture')!r}")
                 history.start() if e["gesture"] == "start" else history.end()
                 continue
-            if e.get(mapping_module.HAND) is True and raw.get(mapping_module.LOCKED) is True:     # before it steps
-                raise ManifestError(f"{raw['id']}: this Mapping is locked: unlock it above its surfaces")
-            if e.get(mapping_module.HAND) is True and raw.get(mapping_module.KEYSTONE_LOCKED) is True:
-                then = history.peek(back=op == mapping_module.MAP_UNDO)
-                if then is not None and mapping_module.frame(then) != mapping_module.frame(mapping_module.of(raw)):
-                    raise ManifestError(f"{raw['id']}: the keystone is locked: unlock it to undo or redo its move")
             to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
-            if to is not None:              # else nothing to undo (or redo): nothing changes
+            if to is None:                  # nothing to undo (or redo): nothing changes
+                continue
+            if isinstance(to, tuple):       # a lock turned: turn it back
+                field, on = to
+                part = {"part": mapping_module.KEYSTONE} if field == mapping_module.KEYSTONE_LOCKED else {}
+                out.append({"op": mapping_module.LOCK_OP, "id": raw["id"], "locked": on, **part})
+            else:
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
-                undoing.add(raw["id"])
+            undoing.add(raw["id"])
         return (None if edits and not out else out), undoing
 
     def _blend_edits(self, before, e):
@@ -4616,17 +4626,29 @@ class Host:
                 raise ValueError(str(err)) from None
 
     def _record_mappings(self, before, edited, edits, undoing):
-        """Keep each changed Mapping's mapping as it was, for its undo (host locked)."""
+        """Keep each changed Mapping's mapping as it was, and each of its locks turned on or off, for
+        its undo (host locked)."""
         was = {raw["id"]: raw for raw in before["instances"] if raw.get("module") == mapping_module.MODULE}
         for raw in edited["instances"]:
             old = was.get(raw["id"])
-            if old is None or raw["id"] in undoing or old.get(mapping_module.FIELD) == raw.get(mapping_module.FIELD):
+            if old is None or raw["id"] in undoing:
                 continue
-            ops = {e.get("op") for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
-            if ops == {mapping_module.MAP_SCREEN}:
-                continue                        # the machine's screen, not the calibration: no undo step
-            self._history(raw["id"]).record(mapping_module.of(old),     # a keystone drag: points and its frame
-                                            bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
+            turned = [f for f in mapping_module.LOCKS if (old.get(f) is True) != (raw.get(f) is True)]
+            # a lock taken off is a step before the change it came with, one put on a step after it:
+            # so Undo never takes back under a lock what was done before it
+            for f in turned:
+                if old.get(f) is True:
+                    self._history(raw["id"]).record_lock(f, True)
+            if old.get(mapping_module.FIELD) != raw.get(mapping_module.FIELD):
+                ops = {e.get("op") for e in edits
+                       if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
+                if ops != {mapping_module.MAP_SCREEN}:      # the machine's screen, not the calibration: no step
+                    self._history(raw["id"]).record(        # a keystone drag: points and its frame
+                        mapping_module.of(old),
+                        bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
+            for f in turned:
+                if old.get(f) is not True:
+                    self._history(raw["id"]).record_lock(f, False)
 
     def _rename_sources(self, before, edited):
         """Followers of a renamed instance's Measurements follow its new name (host locked)."""

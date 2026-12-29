@@ -48,14 +48,18 @@ A surface may be `locked` (its padlock in the pane, #957), kept as true and left
 isn't. An edit with `"hand": true` (the Mapping pane's, and only the pane's) leaves a locked
 surface exactly as it is, removing it included, whether it moves it itself or through a weld, and
 the pane's eye is refused for it (Host.apply_control_message). With the Mapping's own lock (#465)
-a hand edit changes no surface, mask or weld at all, adding, removing and reordering included,
-and the pane's undo and redo are refused. Neither lock stops anything else: OSC, MIDI, the
+a hand edit changes no surface, mask or weld at all, adding, removing and reordering included.
+Neither lock stops anything else: OSC, MIDI, the
 keystone, camera mapping, the blend helper, mapping files and the Canvas view (which has its own
 rule for the Mapping's lock) change locked surfaces as ever, as undo does a padlocked one.
 
 The keystone has a lock of its own (KEYSTONE_LOCKED), since a knocked projector is what a locked
-Mapping still needs it for: with it a hand edit can't move or reset the keystone frame, and the
-pane's undo and redo are refused where their step would. It stops nothing else either.
+Mapping still needs it for: with it a hand edit can't move or reset the keystone frame. It stops
+nothing else either.
+
+Turning a lock on or off is a step of the Mapping's Undo (History), so Undo needs no refusing
+while something is locked: the history is one line, and what was done before a lock is only
+reached by taking the lock off first.
 
 Each surface also has two parameters, `<surface id>_opacity` and `<surface id>_visible` (#72):
 the Mapping manifest declares them "per_item" on its surfaces (manifest.py, items()), so they
@@ -206,6 +210,7 @@ LOCKED = "locked"               # a Mapping instance's field: true where it is l
                                 # it isn't; also a surface's field, its padlock (#957)
 KEYSTONE_LOCKED = "keystone_locked"  # a Mapping instance's field: true where the pane's hands leave its
                                      # keystone be; a lock of its own, which LOCKED doesn't set
+LOCKS = (LOCKED, KEYSTONE_LOCKED)    # a Mapping instance's locks: each turn of one is an Undo step
 HAND = "hand"                   # an edit's field: true on the Mapping pane's, which respects locks
 LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
 PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
@@ -1531,6 +1536,7 @@ class Mappings:
 
 class History:
     """A Mapping's undo and redo: its mappings as they were before each edit, one step per edit,
+    or for a lock turned on or off (field, on): the lock to set to take it back,
     or per gesture (a drag: the map_points edits between its start and end). Any other edit ends
     a gesture, and so does GESTURE_IDLE seconds without one, so a lost end never folds the rest
     of the session into one step. `clock`: seconds, monotonic (tests give their own)."""
@@ -1568,17 +1574,20 @@ class History:
         self.undo = (self.undo + [before])[-UNDO_DEPTH:]
         self.redo = []
 
-    def peek(self, back=True):
-        """The mapping step() would go to, or None; changes nothing."""
-        take = self.undo if back else self.redo
-        return take[-1] if take else None
+    def record_lock(self, field, was):
+        """A lock of the Mapping's (LOCKS) was turned on or off from `was`: a step of its own,
+        which ends a gesture."""
+        self.end()
+        self.undo = (self.undo + [(field, was)])[-UNDO_DEPTH:]
+        self.redo = []
 
     def step(self, current, back=True):
-        """Undo (back) or redo: the mapping to go to, or None when there is nothing to; `current`
-        goes onto the other list."""
+        """Undo (back) or redo: the mapping to go to, or a lock to set, (field, on), or None when
+        there is nothing to; `current`, or the lock the other way, goes onto the other list."""
         self.end()
         take, give = (self.undo, self.redo) if back else (self.redo, self.undo)
         if not take:
             return None
-        give.append(current)
-        return take.pop()
+        to = take.pop()
+        give.append((to[0], not to[1]) if isinstance(to, tuple) else current)
+        return to

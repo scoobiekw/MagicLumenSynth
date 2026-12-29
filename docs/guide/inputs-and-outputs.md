@@ -165,13 +165,18 @@ Each row of the surface list has three switches:
 | Padlock | Stops drags, arrow keys, typed values, <kbd>Delete</kbd> and the eye for that surface | No |
 
 A padlock is saved with the patch. It protects against slips in the pane only: OSC, MIDI, the **keystone**, camera
-mapping, the blend helper, a mapping file, Undo and the Canvas pane can still move a locked surface.
+mapping, the blend helper, a mapping file and the Canvas pane can still move a locked surface, and Undo can take those
+moves back.
 
 The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
-changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list (in a small pane,
-under **Surfaces**). The **keystone** is the exception: it still moves everything on a locked Mapping, so a knocked projector can be put right
+changes by hand until you press **Unlock** above the surface list (in a small pane, under **Surfaces**). The
+**keystone** is the exception: it still moves everything on a locked Mapping, so a knocked projector can be put right
 without unlocking. **Lock keystone**, in the Keystone section, stops that too: while it is on, nothing in the pane moves
-or resets the keystone, Undo included. OSC and controllers still move it.
+or resets the keystone. OSC and controllers still move it.
+
+Turning any of these locks on or off is a step of the Mapping's **Undo**. After a stray keystone drag on a locked
+Mapping, one Undo puts it back with the lock still on, and a second takes the lock off. Nothing done before a lock is
+taken back while it is on.
 
 ### Blend projectors
 

@@ -46,7 +46,8 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         as "locked": true (false: the field left out). The Canvas view and the Mapping pane's edits
         ({"hand": true}, mapping.py) respect it. With "part": "keystone" it is the keystone's own
         lock instead ("keystone_locked"), which the pane's edits respect. Compiles
-        nothing; a step of the node graph's Undo, as colour is. A Mapping added (a copy, a
+        nothing; a step of the node graph's Undo, as colour is, and of the Mapping's own
+        (mapping.History). A Mapping added (a copy, a
         Group's) starts unlocked.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
         custom tiles (combine.py), kept in its "combine" field, as is its projector window's

@@ -286,8 +286,9 @@ const mappingPane = (() => {
                  keyOn = !keyOn; kSel = null; draw(); }),
                reset: button("Reset frame", "Put the keystone frame back on the output's corners. It moves nothing (Ctrl+Z undoes a keystone, and a reset)",
                              () => mid && edit([{op: "map_keystone", id: mid, reset: true}])),
-               lock: button("Lock keystone", "Nothing in this pane moves or resets the keystone while this is on, Undo included. "
-                          + "The Mapping's own lock leaves the keystone free; OSC and controllers still move it",
+               lock: button("Lock keystone", "Nothing in this pane moves or resets the keystone while this is on; Undo takes the lock "
+                          + "off before it reaches an earlier move. The Mapping's own lock leaves the keystone free; OSC "
+                          + "and controllers still move it",
                           () => mid && edit([{op: "lock", id: mid, locked: !keyLocked(), part: "keystone"}]))};
     checkSel = el("select", {ariaLabel: "Blend check",
                              title: "Blend check: a flat color through the soft edges in place of the picture, to see the overlap on the wall. "

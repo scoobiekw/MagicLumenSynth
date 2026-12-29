@@ -1,7 +1,8 @@
 """A surface's padlock and the Mapping pane's respect for it and for the Mapping's own lock
 (MagicLumenSynth#957), through the headless Host: the pane's edits ("hand": true) can't change a
 locked surface, its eye included, while OSC, MIDI, the keystone, mapping files and undo still can
-(the pane's undo not on a locked Mapping).
+(locking and unlocking are steps of the
+Mapping's Undo, so it needs no refusing).
 The patch keeps the padlock, one undo step, and one without it loads as before. The pane's side of
 it is in test_lumensynth_surface_lock_page.py."""
 import json
@@ -237,17 +238,6 @@ def test_a_locked_mapping_refuses_the_panes_changes_to_its_surfaces_and_masks(ho
     refused(host, edit)
 
 
-@pytest.mark.parametrize("op", ["map_undo", "map_redo"])
-def test_a_locked_mapping_refuses_the_panes_undo_and_redo_and_keeps_its_history(host, op):
-    for x in (0.1, 0.2):
-        host.apply_edits([hand("map_points", surface="surface1", which="to", points=[[1, x, x]])])
-    host.apply_edits([hand("map_undo")])                      # one step to undo, one to redo
-    mapping_locked(host)
-    refused(host, hand(op))
-    host.apply_edits([{"op": "lock", "id": "map1", "locked": False}])
-    host.apply_edits([hand("map_remove", mask="mask1"), hand("map_undo"), hand("map_undo")])
-
-
 def test_a_locked_mapping_refuses_the_panes_unweld(host):
     host.apply_edits([hand("map_weld", points=[["surface1", 2], ["surface2", 1]])])
     mapping_locked(host)
@@ -293,20 +283,6 @@ def test_the_mappings_lock_leaves_the_keystone_free_and_its_own_lock_holds_it(ho
     assert box(host)["keystone_locked"] is True and "locked" not in box(host)
 
 
-def test_with_the_keystone_locked_undo_takes_back_surfaces_but_no_keystone_move(host):
-    start = field(host)["to"]
-    host.apply_edits([hand("map_keystone", points=[[1, 0.1, 0.1]])])
-    keyed = field(host)["to"]
-    lock_keystone(host)
-    host.apply_edits([hand("map_points", surface="surface1", which="to", points=[[2, 0.6, 0.1]])])
-    host.apply_edits([hand("map_undo")])                  # the drag: the keystone stays as it is
-    assert field(host)["to"] == keyed
-    refused(host, hand("map_undo"))                       # the next step back would move it
-    lock_keystone(host, False)
-    host.apply_edits([hand("map_undo")])
-    assert field(host)["to"] == start
-
-
 def test_the_keystones_lock_is_saved_with_the_patch_and_a_copy_starts_without(host):
     lock_keystone(host)
     host.load_patch(host.patch())
@@ -318,3 +294,131 @@ def test_the_keystones_lock_is_saved_with_the_patch_and_a_copy_starts_without(ho
     assert "keystone_locked" not in box(host)
     with pytest.raises(ManifestError, match="part"):
         host.apply_edits([{"op": "lock", "id": "map1", "locked": True, "part": "surfaces"}])
+
+
+# --- Locking is a step of the Mapping's Undo
+
+def undo(host):
+    host.apply_edits([hand("map_undo")])
+
+
+def redo(host):
+    host.apply_edits([hand("map_redo")])
+
+
+def keystone_drag(host, at=0.1):
+    host.apply_edits([hand("map_keystone", points=[[1, at, at]])])
+
+
+def drag(host, at):
+    host.apply_edits([hand("map_points", surface="surface1", which="to", points=[[1, at, at]])])
+
+
+def corners(host):
+    return field(host)["to"]
+
+
+def lock_mapping(host):
+    host.apply_edits([{"op": "lock", "id": "map1", "locked": True}])
+
+
+# each lock: how it is put on, and whether it is
+LOCKS = {"mapping": (lock_mapping, lambda h: box(h).get("locked", False)),
+         "keystone": (lambda h: lock_keystone(h), lambda h: box(h).get("keystone_locked", False)),
+         "padlock": (lambda h: lock(h), lambda h: field(h).get("locked", False))}
+
+
+@pytest.mark.parametrize("name", ["mapping", "padlock"])     # neither stops a keystone drag
+def test_two_undos_take_back_a_stray_keystone_drag_and_then_the_lock(host, name):
+    on, is_on = LOCKS[name]
+    start = corners(host)
+    on(host)
+    keystone_drag(host)
+    moved = corners(host)
+    undo(host)
+    assert corners(host) == start and is_on(host)
+    undo(host)
+    assert corners(host) == start and not is_on(host)
+    redo(host)
+    assert corners(host) == start and is_on(host)
+    redo(host)
+    assert corners(host) == moved and is_on(host)
+
+
+@pytest.mark.parametrize("name", list(LOCKS))
+def test_nothing_from_before_a_lock_is_taken_back_while_it_is_on(host, name):
+    on, is_on = LOCKS[name]
+    start = corners(host)
+    keystone_drag(host)
+    moved = corners(host)
+    on(host)
+    undo(host)                              # the lock first
+    assert not is_on(host) and corners(host) == moved
+    undo(host)
+    assert corners(host) == start
+    redo(host)
+    assert not is_on(host) and corners(host) == moved
+    redo(host)
+    assert is_on(host) and corners(host) == moved
+
+
+def test_a_lock_pressed_again_adds_no_step(host):
+    start = corners(host)
+    keystone_drag(host)
+    moved = corners(host)
+    for on, _ in LOCKS.values():
+        on(host)
+        on(host)
+    for _ in LOCKS:
+        undo(host)
+    assert not any(is_on(host) for _, is_on in LOCKS.values()) and corners(host) == moved
+    undo(host)
+    assert corners(host) == start
+
+
+def test_a_lock_press_is_never_folded_into_the_drag_under_way(host):
+    start = corners(host)
+    host.apply_edits([hand("map_gesture", gesture="start")])
+    drag(host, 0.1)
+    first = corners(host)
+    lock_keystone(host)                     # leaves surfaces free
+    drag(host, 0.2)
+    host.apply_edits([hand("map_gesture", gesture="end")])
+    undo(host)
+    assert corners(host) == first and box(host)["keystone_locked"] is True
+    undo(host)
+    assert corners(host) == first and "keystone_locked" not in box(host)
+    undo(host)
+    assert corners(host) == start
+
+
+def test_a_lock_the_node_graphs_undo_turns_is_a_step_too(host):
+    start = corners(host)
+    keystone_drag(host)
+    moved = corners(host)
+    lock_mapping(host)
+    host.apply_edits([{"op": "undo"}])      # the node graph's: the lock off
+    assert "locked" not in box(host)
+    host.apply_edits([{"op": "redo"}])      # and on again
+    assert box(host)["locked"] is True
+    for _ in range(6):
+        undo(host)
+        if box(host).get("locked"):
+            assert corners(host) == moved   # nothing moves under the lock
+    assert corners(host) == start
+
+
+@pytest.mark.parametrize("turn", [
+    {"op": "lock", "id": "map1", "locked": True},
+    {"op": "lock", "id": "map1", "locked": True, "part": "keystone"},
+    {"op": "map_surface", "id": "MAP1", "surface": "surface1", "locked": True},
+])
+def test_a_lock_and_an_undo_dont_go_in_one_batch(host, turn):
+    start = corners(host)
+    keystone_drag(host)
+    moved = corners(host)
+    for batch in ([hand("map_undo"), turn], [turn, hand("map_undo")]):
+        refused(host, *batch)                   # else the lock would be no step of its own
+    assert corners(host) == moved
+    undo(host)
+    assert corners(host) == start

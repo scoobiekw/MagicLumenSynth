@@ -337,7 +337,7 @@ One region of a Mapping's input placed, warped, on its output; later surfaces dr
 _Avoid_: slice, layer, quad
 
 **Padlock**:
-A surface's `locked` field, saved in the patch (#957): the Mapping pane's hands can't change that surface (drag, nudge, typed value, Delete, its eye), while OSC, MIDI, the keystone, camera mapping, the blend helper, mapping files, Undo and the Canvas view still can. The **Mapping**'s own lock (#465) holds every surface and mask in the pane the same way, and its regions on the Canvas view, but not its **Keystone**, which has a lock of its own.
+A surface's `locked` field, saved in the patch (#957): the Mapping pane's hands can't change that surface (drag, nudge, typed value, Delete, its eye), while OSC, MIDI, the keystone, camera mapping, the blend helper, mapping files and the Canvas view still can, and Undo takes those back. Turning a padlock, the **Mapping**'s lock or **Lock keystone** on or off is a step of the Mapping's Undo. The **Mapping**'s own lock (#465) holds every surface and mask in the pane the same way, and its regions on the Canvas view, but not its **Keystone**, which has a lock of its own.
 _Avoid_: freeze, protect
 
 **Input region**:
@@ -349,7 +349,7 @@ A surface's four corners on the output, mapped with a true perspective (homograp
 _Avoid_: quad warp; keystone (that is the whole output's)
 
 **Keystone**:
-A perspective correction of a whole Mapping's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back. The frame is kept in the Mapping's mapping, so the patch, Swap and mapping files keep it (#314). The **Mapping**'s lock leaves it free; **Lock keystone** (`keystone_locked`, kept on the box in the patch) stops the pane's hands and Undo moving it, not OSC or a controller.
+A perspective correction of a whole Mapping's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back. The frame is kept in the Mapping's mapping, so the patch, Swap and mapping files keep it (#314). The **Mapping**'s lock leaves it free; **Lock keystone** (`keystone_locked`, kept on the box in the patch) stops the pane's hands moving it, not OSC or a controller.
 _Avoid_: output pin, master pin
 
 **Mesh warp**:
