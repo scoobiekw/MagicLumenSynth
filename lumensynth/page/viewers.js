@@ -82,6 +82,7 @@ const viewerPanes = (() => {
     }
     tell(false);
   }
+  let opened = null;                       // the card a click on its line has just opened: {id, at}
   let lastPreview;                         // the instance last-preview was last drawn for
   function update(s) {
     if (!root) {
@@ -89,8 +90,22 @@ const viewerPanes = (() => {
       document.addEventListener("visibilitychange", () => tell(false));
       document.addEventListener("click", e => {
         const head = e.target.closest(".instance .head");
-        if (head) api("/api/last_preview", {instance: head.closest(".instance").dataset.id});
+        if (!head) return;
+        const instance = head.closest(".instance").dataset.id;      // a card's header: that box, as a click on it in the node graph
+        if (e.target.closest("button, input, select, a")) return api("/api/last_preview", {instance});     // a control in it: only the last Preview
+        if (head.closest(".folded, .some")) opened = {id: instance, at: performance.now()};
+        api("/api/select", {instance, show: false});
       });
+      // A double-click on a line of the Parameters pane's list renames that box. The first click opens its card, so
+      // the second one would press whatever stands there by then (a Bypass on air): it is taken here instead
+      for (const t of ["mousedown", "click", "dblclick"]) document.addEventListener(t, e => {
+        if (!opened || e.detail < 2 || performance.now() - opened.at > 800 || !e.target.closest("#instances")) return;
+        e.preventDefault(); e.stopPropagation();
+        if (t !== "dblclick") return;
+        const title = document.querySelector(`#instances .instance[data-id="${CSS.escape(opened.id)}"] .title`);
+        if (title) renamePanel(title, opened.id);
+        opened = null;
+      }, true);
       connect();
     }
     const viewers = s.viewers || [], now = viewers.map(v => v.id).join(",");

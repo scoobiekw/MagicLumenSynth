@@ -133,8 +133,8 @@ def test_every_word_typed_must_match():
 def test_tab_opens_the_add_menu_at_the_pointer_and_help_lists_it():
     text = page()
     pane = text[text.index("const graphPane = (() => {"):]
-    add_menu = pane[pane.index("  function addMenu(e) {"):pane.index("  function height(b)")]
-    assert "menubar.popup(items(graph.menu || []), e.clientX, e.clientY, {search: true})" in add_menu
+    add_menu = pane[pane.index("  function addMenu(e, "):pane.index("  function height(b)")]
+    assert "menubar.popup([...back, ...items(graph.menu || [])], e.clientX, e.clientY, {search: true})" in add_menu
     assert "function addMenuAtPointer()" in add_menu and "pointerAt ||" in add_menu
     # Tab: a selected Group first (it opens), else the add menu
     tab = pane[pane.index('keyBindings.on("graph_open",'):]
@@ -176,5 +176,5 @@ def test_favourites_come_first_and_are_listed_once_and_hidden_ones_never():
 def test_the_add_menu_carries_each_items_favourite_mark_to_the_search():
     text = page()
     pane = text[text.index("const graphPane = (() => {"):]
-    add_menu = pane[pane.index("  function addMenu(e) {"):pane.index("  function height(b)")]
+    add_menu = pane[pane.index("  function addMenu(e, "):pane.index("  function height(b)")]
     assert "favorite: it.favorite" in add_menu

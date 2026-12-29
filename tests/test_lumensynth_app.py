@@ -661,6 +661,8 @@ def test_selecting_a_box_brings_the_parameters_tab_forward_and_tells_every_windo
         again = a.post("/api/select", {"instance": "pattern2"})
         hidden = a.json("/api/state")
         refused = a.post("/api/select", {"instance": "nope"})
+        none = a.post("/api/select", {"instance": None})            # a click on the node graph's background
+        let_go = a.json("/api/state")
     finally:
         a.close()
     assert picked["ok"] and state["last_preview"] == "pattern1"
@@ -671,6 +673,8 @@ def test_selecting_a_box_brings_the_parameters_tab_forward_and_tells_every_windo
     assert state["selection"]["instance"] == "pattern1" and state["selection"]["n"] > first["n"]
     assert again["ok"] and hidden["selection"] == {"instance": "pattern2", "n": state["selection"]["n"] + 1}
     assert "parameters" in [h["pane"] for h in hidden["layout"]["hidden"]]        # selecting doesn't unhide it
+    assert none["ok"] and let_go["selection"] == {"instance": None, "n": hidden["selection"]["n"] + 1}
+    assert let_go["last_preview"] == "pattern2"                                   # the Viewers go on showing it
     assert refused["ok"] is False and refused["error"]
 
 
@@ -2131,15 +2135,12 @@ def test_the_clock_pane_shows_the_source_that_leads_and_settings_orders_them(app
     assert app.json("/api/state")["clock"]["leader"] == "tap"
 
 
-def test_the_parameters_pane_can_show_the_selected_box_only_and_narrows(app):
-    # scoobiekw/MagicLumenSynth#403: other cards fold to one line unless pinned; a narrow pane puts
-    # the value under the slider; a module's Take and Bypass go to the Perform view together
+def test_the_parameters_pane_narrows_and_take_and_bypass_go_to_the_perform_view_together(app):
+    # scoobiekw/MagicLumenSynth#403: a narrow pane puts the value under the slider (what the pane
+    # shows is in test_lumensynth_page_parameters.py)
     page = app.get("/")[0].decode()
-    for hook in ("paramsFocus", "Selected box only", "pinButton(inst.id)", "foldCards(s)", ".box.instance.folded",
-                 "@container (max-width: 420px)", "Show Take and Bypass in Perform view"):
+    for hook in ("@container (max-width: 420px)", "Show Take and Bypass in Perform view"):
         assert hook in page, hook
-    state = app.json("/api/state")
-    assert "last_preview" in state and "selection" in state           # what keeps a card open
 
 
 def test_a_card_names_its_group_and_a_routers_buses_are_buttons_only(app):

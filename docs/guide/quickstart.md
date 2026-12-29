@@ -26,7 +26,7 @@ The app opens the **Starter rig**: four small light effects, ready to mix.
 
 - **Viewers**, along the top, show pictures from the patch.
 - The **Node graph** is the patch itself: boxes, and wires between them.
-- **Parameters** has the settings of every box. Click a box to go to its own.
+- **Parameters** shows the settings of the box you click. Click an empty part of the graph to see the list of all boxes.
 - The **Master clock** keeps the tempo.
 - The **Group library** holds ready-made effects.
 
@@ -34,7 +34,7 @@ The app opens the **Starter rig**: four small light effects, ready to mix.
 
 1. Press <kbd>Space</kbd>. This is a **Take**: Router A swaps the picture that is on air for the one
    waiting. It lands on the next beat.
-2. Find the Mixer in **Parameters** and move its **crossfade** from A to B.
+2. Click the Mixer in the node graph. In **Parameters**, move its **crossfade** from A to B.
 3. Press <kbd>T</kbd> in time with some music, a few times. The master clock follows you.
 
 ## 4. Open something bigger
@@ -44,7 +44,7 @@ thin film**.
 
 ![The Soap film patch: the film in color, its path difference in gray, and the three boxes that make it](images/app-soap-film.webp)
 
-In **Parameters**, move **drain**, **swirl** and **stir x**. Each parameter has a tip: hold the pointer
+Click the **Thin film** box. In **Parameters**, move **drain**, **swirl** and **stir x**. Each parameter has a tip: hold the pointer
 over its name. [The patch's guide](../patches/soap_film.md) explains what you are seeing.
 
 The bundled patches open unsaved, so you can change anything and still get the original back.

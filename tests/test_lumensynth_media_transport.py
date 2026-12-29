@@ -386,7 +386,7 @@ def test_the_transport_bar_plays_by_hand_and_shows_what_is_in_force(tmp_path, cl
         assert app.open_patch_file(str(patch))["ok"]
         with page_probe.Browser(app.url, gpu=False) as page:
             page_probe.settle(page, 2)
-            page.evaluate("cards.show('m1')")
+            page.evaluate("api('/api/select', {instance: 'm1'}); 1")
             until(page, f"!!{BAR}", True)
             until(page, LIT, "Stop")
             until(page, f"{BAR}.querySelector('.media-times').textContent", "Played 0:00.0Remaining 0:02.0Total 0:02.0")

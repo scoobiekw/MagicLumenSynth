@@ -32,7 +32,7 @@
 // Ctrl+Shift+G ungroups. Double-click a Group's box (or select it and press Tab) to open it: only
 // its members show, with an In box (a point per source outside, by its name, to drag wires from) and
 // an Out box standing for its Group ports, and a breadcrumb (Patch ›
-// Group 1); Esc or the breadcrumb goes back. A Group's box moves, renames, copies, duplicates and
+// Group 1); Esc, the breadcrumb or any right-click menu's "Back to the patch" goes back. A Group's box moves, renames, copies, duplicates and
 // deletes (its members) as a box does; wires drawn to its ports are the patch's own wires into and
 // out of the members inside. Each is one live edit, one undo step.
 // A Group's inputs (groups.py): a wire dropped on a closed Group's box, or on an input of it that is
@@ -149,6 +149,8 @@ const graphPane = (() => {
   // ids a paste made, selected once the graph shows them; pointer: the last pointer in the graph
   let selected = new Set(), wire = null, pending = null, pointer = null, pointerAt = null, pasteInputs = false;
   let busy = false, clicked = null, panned = false;
+  // something its card says is wrong: its own error, or its output's, screen's or projector window's
+  const wrong = i => { const o = i && i.output; return !!(i && (i.error || o && (o.error || o.screen && o.screen.error || o.projector && o.projector.error))); };
   let rightDrag = null, rightPanned = false;     // a right press panning, and whether the last one moved (#455)
   // added: the box just added from the add menu, chosen (Parameters shows it) once it is drawn (#436)
   let added = null;
@@ -327,7 +329,7 @@ const graphPane = (() => {
         if (menu && !moved) menu.target.dispatchEvent(new MouseEvent("contextmenu", menu));   // held back from the press (macOS, Linux)
         return;
       }
-      if (!moved && e.button === 0 && e.target === svg) select(null);
+      if (!moved && e.button === 0 && e.target === svg) chooseNone();
       if (moved || e.target !== svg) {      // an Alt+drag or Alt+click on a box: its click doesn't choose it
         panned = true; setTimeout(() => { panned = false; });
       }
@@ -355,7 +357,8 @@ const graphPane = (() => {
     };
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove();
-      if (!moved && mode === "select") select(null);       // a click on the background
+      if (moved) chooseBoxes([...selected]);
+      else if (mode === "select") chooseNone();                 // a click on the background
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
@@ -584,11 +587,14 @@ const graphPane = (() => {
     keyBindings.on("graph_paste", e => { if (!inView(e)) return false; pasteInputs = false; }, {keepDefault: true});
     keyBindings.on("graph_paste_inputs", e => { if (!inView(e)) return false; pasteInputs = true; }, {keepDefault: true});
   }
+  // The first line of every right-click menu while a Group is open: out of it again (as Esc and the breadcrumb)
+  const wayBack = () => opened ? [{label: "Back to the patch", title: "Close this Group and show the whole patch (Esc)",
+                                   fn: () => openGroup(null)}, {separator: true}] : [];
   // Right-click on the canvas: the modules by group (node_graph.add_menu: Shaders by kind, their
   // folders nested), then the Group library's Groups; the one picked is added where the click was,
   // or onto the wire clicked (main input to main output; a Group's first input and output port),
   // its box centred on the click and selected, Parameters showing it (#436).
-  function addMenu(e) {
+  function addMenu(e, back = wayBack()) {
     const p = point(e), wire = wireAt(e.target);
     // (dataset.to is the patch's own wire: one drawn to a Group port is the member's)
     const add = module => addModule(module, p, wire);
@@ -597,7 +603,7 @@ const graphPane = (() => {
                                          : it.library_group ? {label: it.label, title: it.title,     // a library Group
                                                                fn: () => placeGroup(it.library_group, at, wire ? {on: wire} : {})}
                                          : it.items ? {...it, items: items(it.items)} : it);
-    menubar.popup(items(graph.menu || []), e.clientX, e.clientY, {search: true});
+    menubar.popup([...back, ...items(graph.menu || [])], e.clientX, e.clientY, {search: true});
   }
   // Tab's add menu (#435): where the pointer is over the view, else its middle; onto the wire under
   // it, as a right-click there would
@@ -605,7 +611,7 @@ const graphPane = (() => {
     const r = view.getBoundingClientRect();
     const at = pointerAt || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
     const under = document.elementFromPoint(at.clientX, at.clientY);
-    addMenu({...at, target: under && under.classList.contains("hit") ? under : svg});
+    addMenu({...at, target: under && under.classList.contains("hit") ? under : svg}, []);     // it only adds: Tab, then Enter
   }
   // a module's new box centred on p (graph units), onto `wire` ([instance, input]) if given: the
   // add menu's, the Shader manager's Add and its drop (#472)
@@ -676,7 +682,7 @@ const graphPane = (() => {
     const router = dir === "in" && !b.members && (STATE.instances || []).find(i => i.id === b.id && i.inputs);
     if (router && router.inputs.includes(p.id)) hit.addEventListener("contextmenu", e => {   // a Bus router input
       e.preventDefault(); e.stopPropagation();
-      menubar.popup([{label: "Save chain to library…", title: "Group the chain wired into this input (unless it is a "
+      menubar.popup([...wayBack(), {label: "Save chain to library…", title: "Group the chain wired into this input (unless it is a "
         + "Group) and keep it in the Group library", fn: () => saveChain(b.id, p.id).then(r => r && say(r.ok ? "" : r.error))}],
         e.clientX, e.clientY);
     });
@@ -720,10 +726,11 @@ const graphPane = (() => {
       if (!inst) return;
       e.preventDefault(); e.stopPropagation();
       const told = r => say(r && r.ok === false ? r.error : (r && r.message) || "");
-      menubar.popup([...settingsItems(inst, told), {separator: true}, ...valuesItems(inst, told),
+      menubar.popup([...wayBack(), ...settingsItems(inst, told), {separator: true}, ...valuesItems(inst, told),
                      ...(inst.pasted ? [{separator: true}, {label: "Edit code…", title: "Open its code in the Paste Shadertoy shader dialog",
                                          fn: () => menubar.editShaderCode(b.id)}] : [])], e.clientX, e.clientY);
     });
+    if (edge) g.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); menubar.popup(wayBack().slice(0, 1), e.clientX, e.clientY); });
     g.append(head, module, img, badge, clip);
     let y = HEAD + THUMB_H + PORTS + ROW / 2;
     for (const port of b.inputs) { addPort(g, b, "in", port, 0, y, false); y += ROW; }
@@ -735,7 +742,7 @@ const graphPane = (() => {
       if (edge) return;
       if (g.dataset.moved) { delete g.dataset.moved; return; }
       const mode = selectMode(e, mouseNav);  // add it to the selection, or take it out (#455)
-      if (mode) return selectBoxes(clickPick(mode, selected, b.id));
+      if (mode) return chooseBoxes(clickPick(mode, selected, b.id));
       choose(b.id);
     });
     boxesG.append(g);
@@ -1013,7 +1020,7 @@ const graphPane = (() => {
       const g = (graph.groups || []).find(g => grouping.every(id => g.members.includes(id)));
       if (g) { selected = new Set([g.id]); grouping = null; }
     }
-    if (pending) { selected = new Set(pending.filter(id => places[id])); pending = null; }   // a paste's
+    if (pending) { selected = new Set(pending.filter(id => places[id])); if (pending.length === 1) added = pending[0]; pending = null; }   // a paste's; one box: chosen below
     selected = new Set([...selected].filter(id => places[id]));
     if (wire && ![...graph.wires, ...shown.wires.map(w => w.real)].some(w => w.to.join("/") === wire)) wire = null;
     select(selected.size ? {boxes: [...selected]} : wire ? {wire} : null);
@@ -1027,7 +1034,10 @@ const graphPane = (() => {
     wiresG.querySelectorAll(".wire").forEach(p => p.classList.toggle("selected", wire === p.dataset.to));
     removeBtn.disabled = !(selected.size || wire);
   }
+  function chooseNone() { select(null); dropSelection(); }      // no box selected, here or in Parameters
   const selectBoxes = ids => select(ids.length ? {boxes: ids} : null);
+  // Several boxes selected at once: Parameters keeps the one it shows. One left alone is shown there, none lets go
+  const chooseBoxes = ids => ids.length === 1 ? choose(ids[0]) : ids.length ? selectBoxes(ids) : chooseNone();
   function chooseAdded(id) {                // a box just added: chosen now if drawn, else when it is (build)
     added = null;
     if (places[id]) choose(id); else added = id;
@@ -1090,7 +1100,7 @@ const graphPane = (() => {
     if (!r.ok) return say(r.error || "Can't paste that");
     say("");
     pending = r.ids;
-    if (pending.every(id => places[id])) { selectBoxes(pending); pending = null; }   // the graph came first
+    if (pending.every(id => places[id])) { chooseBoxes(pending); pending = null; }   // the graph came first
   }
   async function pasteText(text, inputs) {
     if (!text || !text.trim()) return say("The clipboard has no boxes to paste: copy boxes in the node graph first");
@@ -1232,7 +1242,7 @@ const graphPane = (() => {
       showTallyClass(g, inst);
       g.classList.toggle("armed", !!(inst.pending && inst.pending.length));
       const members = g.dataset.id !== id && groupById(g.dataset.id) ? groupById(g.dataset.id).members : [];
-      g.classList.toggle("error", !!inst.error || members.some(m => byId[m] && byId[m].error));   // a Group: any member's
+      g.classList.toggle("error", wrong(inst) || members.some(m => wrong(byId[m])));   // a Group: any member's
       g.classList.toggle("last-preview", g.dataset.id === s.last_preview);
       if (inst.thumb_frame >= 0 && thumbs[id] !== inst.thumb_frame) {     // static: fetched only when it changes
         thumbs[id] = inst.thumb_frame;
@@ -1291,6 +1301,7 @@ const graphPane = (() => {
     return edit([{op: "add_instance", instance, ...inside}]);
   };
   window.graphSaveGroup = id => saveGroup(id || [...selected].find(groupById));
+  window.graphSelectNone = () => select(null);
   window.graphOpen = id => openGroup(id || null);   // a Group's id; null: back to the top level
   // Edit > Find in node graph: the pane shown first if it's hidden or behind another tab (in its own
   // window, if that is where it was: that window's Ctrl+F finds there), then its find box focused
