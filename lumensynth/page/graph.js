@@ -357,7 +357,8 @@ const graphPane = (() => {
     };
     const up = () => {
       removeEventListener("mousemove", move); removeEventListener("mouseup", up); rect.remove();
-      if (!moved && mode === "select") chooseNone();            // a click on the background
+      if (moved) chooseBoxes([...selected]);
+      else if (mode === "select") chooseNone();                 // a click on the background
     };
     addEventListener("mousemove", move); addEventListener("mouseup", up);
   }
@@ -1035,7 +1036,8 @@ const graphPane = (() => {
   }
   function chooseNone() { select(null); dropSelection(); }      // no box selected, here or in Parameters
   const selectBoxes = ids => select(ids.length ? {boxes: ids} : null);
-  const chooseBoxes = ids => ids.length === 1 ? choose(ids[0]) : selectBoxes(ids);      // one alone: Parameters shows it
+  // Several boxes selected at once: Parameters keeps the one it shows. One left alone is shown there, none lets go
+  const chooseBoxes = ids => ids.length === 1 ? choose(ids[0]) : ids.length ? selectBoxes(ids) : chooseNone();
   function chooseAdded(id) {                // a box just added: chosen now if drawn, else when it is (build)
     added = null;
     if (places[id]) choose(id); else added = id;

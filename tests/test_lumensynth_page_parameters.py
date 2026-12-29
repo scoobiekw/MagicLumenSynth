@@ -234,6 +234,14 @@ class TestThePane:
         assert pane.until(lambda: app.state()["selection"]["instance"] not in (None, "dots")), app.state()["selection"]
         pane.shows({app.state()["selection"]["instance"]: "open"})
 
+    def test_a_drag_round_one_box_shows_it_and_a_drag_round_none_lets_go(self, app, pane):
+        x0, y0, x1, y1 = pane.page.evaluate("(r => [r.left, r.top, r.right, r.bottom])(document.querySelector('#graph .node[data-id=dots] .frame').getBoundingClientRect())")
+        assert app.state()["selection"]["instance"] is None
+        pane.page.drag((x0 - 6, y1 + 8), (x0 + 12, y1 - 8))          # over its lower left corner
+        pane.shows({"dots": "open"})
+        pane.page.drag((x0 - 6, y1 + 8), (x0 - 20, y1 + 24))         # over nothing
+        pane.shows(LINES)
+
     def test_a_pinned_card_stays_and_a_removed_box_leaves_the_list(self, app, pane):
         pane.click("#graph .node[data-id=rings]")
         pane.shows({"rings": "open"})
