@@ -50,6 +50,11 @@ def test_a_zoom_goes_from_a_quarter_of_todays_view_or_what_fit_needs_to_eight_ti
                    return [z(1000, 2), z(0.001, 2), z(0.001, 0.1)];""") == [16, 0.5, 0.1]
 
 
+def test_a_view_past_eight_times_after_a_resize_never_zooms_the_wrong_way():
+    assert view("""const z = factor => mapZoom({s: 20, x: 0, y: 0}, [0, 0], factor, 2, 2).s;
+                   return [z(1.25), z(0.8)];""") == [20, 16]
+
+
 def test_a_scrollbar_is_there_only_while_something_is_out_of_view():
     assert view("return mapReach(16, 184, 200);") is None
     got = view("return mapReach(-100, 200, 200);")
@@ -312,3 +317,51 @@ def test_the_view_holds_still_while_a_point_is_dragged_and_the_stage_changes_siz
         time.sleep(0.3)
         assert s.frame()[2:] == pytest.approx(frame[2:], abs=0.5)
         s.mouse("mouseReleased", (x + 20, y + 20))
+
+
+@in_a_browser
+def test_mouse_navigation_can_pan_with_a_background_drag_and_a_right_drag(app):
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        browser.evaluate("mouseNavHeld = Infinity; mouseNav = {...mouseNav, background_drag: 'pan', pan: 'middle_right'}")
+        was, frame = s.point("to"), s.frame()
+        left, top, width, height = s.stage()
+        keystone = "[...document.querySelectorAll('#mapping .map-head button')].find(b => b.textContent === 'Keystone').click()"
+        browser.evaluate(keystone)
+        s.until("!!document.querySelector('#mapping rect[data-kcorner]')")
+        x, y, w, h = s.rect('#mapping rect[data-kcorner="1"]')
+        s.drag((x + w / 2, y + h / 2), (x + w / 2, y + h / 2))              # pick a keystone corner
+        assert browser.evaluate("!!document.querySelector('#mapping rect.khandle.selected')")
+        background = (left + 8, top + 8)
+        s.drag(background, background)                                     # a click there picks none
+        time.sleep(0.3)
+        assert not browser.evaluate("!!document.querySelector('#mapping rect.khandle.selected')")
+        browser.evaluate(keystone)
+        s.drag(background, (left + 58, top + 38))                          # the background pans
+        assert s.frame()[:2] == pytest.approx([frame[0] + 50, frame[1] + 30], abs=1)
+        x, y = s.handle("surface1/1")
+        s.drag((x, y), (x - 50, y - 30), button="right")                   # a right drag pans, from on a handle
+        assert s.frame() == pytest.approx(frame, abs=1)
+        assert s.point("to") == was
+
+
+@in_a_browser
+def test_r_pans_to_its_row_and_survives_a_mesh_made_smaller(app):
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        browser.evaluate("window.thrown = []; addEventListener('error', e => window.thrown.push(e.message))")
+        x, y = s.handle("surface1/1,1")
+        s.drag((x, y), (x, y))                                             # the mesh point R goes from
+        s.page.evaluate("document.querySelector('#mapping .map-stage').focus()")
+        for _ in range(12):
+            browser.wheel(x, y, -500)
+            time.sleep(0.05)
+        time.sleep(0.3)
+        assert not s.reachable("surface1/1,0")
+        s.key("r", "KeyR", 82)                                             # its row: both ends are off view
+        assert s.reachable("surface1/1,0")
+        assert app.edit([{"op": "map_mesh", "id": "map1", "surface": "surface1", "rows": 1, "cols": 1}])["ok"]
+        s.until("!document.querySelector('#mapping circle.mhandle')")
+        s.key("r", "KeyR", 82)
+        time.sleep(0.3)
+        assert browser.evaluate("window.thrown") == []

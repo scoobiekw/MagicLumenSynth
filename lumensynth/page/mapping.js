@@ -62,11 +62,11 @@ function mapFit(w, h, sw, sh, [x0, y0, x1, y1]) {
   return {s, x: sw / 2 - (x0 + x1) / 2 * w * s, y: sh / 2 - (y0 + y1) / 2 * h * s};
 }
 // view v zoomed by `factor` about stage point (px, py): what is under it stays there. From a quarter
-// of today's scale (`base`), or as far out as Fit needs (`fitted`), to 8 times it; a view already
-// further out stays there till it is zoomed back in, as the node graph's does
+// of today's scale (`base`), or as far out as Fit needs (`fitted`), to 8 times it; a view already past
+// either (the stage was resized) stays there till it is zoomed back
 function mapZoom(v, [px, py], factor, base, fitted) {
   const lo = Math.max(MAP_VIEW.floor * base, Math.min(MAP_VIEW.zoom[0] * base, fitted)), hi = MAP_VIEW.zoom[1] * base;
-  const s = Math.min(Math.max(hi, lo), Math.max(Math.min(lo, v.s), v.s * factor));
+  const s = Math.min(Math.max(hi, lo, v.s), Math.max(Math.min(lo, v.s), v.s * factor));
   return {s, x: px - (px - v.x) * s / v.s, y: py - (py - v.y) * s / v.s};
 }
 // one scrollbar along an axis of the stage (v long), the frame and handles spanning lo..hi: null
@@ -1074,13 +1074,12 @@ const mappingPane = (() => {
                clears: background && e.button === 0 && !drawing};       // a click there selects none
     stage.setPointerCapture(e.pointerId);
   }
-  // Tab, R and C that pick a point out of view pan to it, at the same zoom
-  function reveal(k) {
-    const p = placeOf(k);
-    if (!p || !placed || drag || camDrag) return;
+  // Tab, R and C pan to the first of the points they picked that is out of view, at the same zoom
+  function reveal(keys) {
+    if (!placed || drag || camDrag) return;
     const inside = (v, length) => v >= MAP_VIEW.bar && v <= length - MAP_VIEW.bar;
-    if (inside(placed.x + p[0] * fw, placed.sw) && inside(placed.y + p[1] * fh, placed.sh)) return;
-    moveView({s: placed.s, x: placed.sw / 2 - p[0] * fw, y: placed.sh / 2 - p[1] * fh});
+    const p = keys.map(placeOf).find(p => p && !(inside(placed.x + p[0] * fw, placed.sw) && inside(placed.y + p[1] * fh, placed.sh)));
+    if (p) moveView({s: placed.s, x: placed.sw / 2 - p[0] * fw, y: placed.sh / 2 - p[1] * fh});
   }
   // the scrollbars, as the node graph's (#635): there while the frame or a handle is out of view
   function showBars(points = handlePoints()) {
@@ -1504,7 +1503,7 @@ const mappingPane = (() => {
   }
   function placeOf(k) {                     // a point's place in this view, frame fractions, or null
     const [id, n] = parse(k), s = surface(id);
-    if (Array.isArray(n)) return s && view === "to" && s.mesh ? meshOut(s)[n[0]][n[1]] : null;
+    if (Array.isArray(n)) return (s && view === "to" && s.mesh && (meshOut(s)[n[0]] || [])[n[1]]) || null;
     const p = pointsOf(id);
     return (p && p[n - 1]) || null;
   }
@@ -1649,7 +1648,7 @@ const mappingPane = (() => {
       const clears = panning.clears && !panning.moved && e.type === "pointerup";
       panning = null;
       stage.classList.remove("panning");
-      if (clears) { sel = new Set(); draw(); }
+      if (clears) { sel = new Set(); kSel = null; draw(); }
       return;
     }
     if (view === "camera") { camUp(); return; }
@@ -1685,7 +1684,7 @@ const mappingPane = (() => {
     const id = parse(next)[0];
     if (mask(id)) { curMask = id; focus = "mask"; } else { current = id; focus = "surface"; }
     draw();
-    reveal(next);
+    reveal([next]);
   }
   function selectLine(row) {               // R / C: the row or column of the mesh point (or corner) last picked
     const [sid, n] = lastMesh ? parse(lastMesh) : [current, null], s = surface(sid), m = s && s.mesh;
@@ -1699,7 +1698,7 @@ const mappingPane = (() => {
     sel = new Set(ks);
     current = sid;
     draw();
-    reveal(lastMesh);
+    reveal(ks);
   }
   function onKey(e) {                     // the Fixed keys while drawing a mask; the rest are keyBindings'
     if (!drawing) return;
