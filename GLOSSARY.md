@@ -325,7 +325,7 @@ One of the host's modules that sends a picture from a patch to other visual soft
 _Avoid_: sender, sink, destination
 
 **Blackout**:
-The host's master switch that fades every Output's picture to opaque black over a number of beats of the master clock (File > Settings; 0 cuts), and back on a second press (scoobiekw/MagicLumenSynth#433). It acts where the Outputs encode their frames, so the patch, its previews and the Viewers keep running. Ctrl+Shift+B, `/lumensynth/blackout` and the TouchOSC layout's button toggle it; the header shows a badge while it is on or fading. It is never kept in the patch. A Mapping's or a Combine's own `blackout` parameter is that Output's alone, and is kept.
+The host's master switch that fades every Output's picture to opaque black over a number of beats of the master clock (File > Settings; 0 cuts), and back on a second press (scoobiekw/MagicLumenSynth#433). It acts where the Outputs encode their frames, so the patch, its previews and the Viewers keep running. Ctrl+Shift+B (also with a projector window or a Full Screen in front), `/lumensynth/blackout` and the TouchOSC layout's button toggle it; the header shows a badge while it is on or fading. It is never kept in the patch. A Mapping's or a Combine's own `blackout` parameter is that Output's alone, and is kept.
 _Avoid_: kill, master fade
 
 **Mapping**:

@@ -114,7 +114,8 @@ the list: set it in **Parameters**.
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every projector off, and the next press turns the same ones back
 on, on the same screens. It works with a projector window or a Full Screen in front too, and a controller can send
-`/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off.
+`/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>,
+the Blackout of every Output, works with either in front too.
 
 The screen menu, **On**, **Blackout** and the key all work while an Output is on air and editing is locked. In a narrow
 pane, the list is hidden while **Surfaces** or **Settings** is unfolded.

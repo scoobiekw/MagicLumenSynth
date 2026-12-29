@@ -802,6 +802,7 @@ class Host:
         self.sends.screens.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
         self.sends.screens.on_blackout = lambda: self.apply_control_message(BLACKOUT_ADDRESS, [])
         self.sends.projectors.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
+        self.sends.projectors.on_blackout = lambda: self.apply_control_message(BLACKOUT_ADDRESS, [])
         self._projectors_off = []           # what the toggle switched off, to switch on again
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0

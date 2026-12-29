@@ -58,7 +58,8 @@ If something fails, attach the log: **Help > Show the log folder** opens it.
       taskbar showing, and it stays there when the main window is clicked. Ctrl+Shift+B blacks
       it out.
 - [ ] **Ctrl+Shift+D** turns projector windows and Full Screens off and the same ones back on,
-      also pressed with a projector window in front.
+      also pressed with a projector window in front. **Ctrl+Shift+B** pressed there blacks out,
+      and again brings the picture back.
 - [ ] **Projector windows:** View > Projector window opens each Mapping on its screen;
       `python tools/list_displays.py` (from a checkout) lists the displays as the app numbers them.
 - [ ] **Two displays at different refresh rates** (for example 60 and 50 Hz): with a projector

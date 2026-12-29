@@ -88,7 +88,7 @@ ACTIONS = (
     Action("outputs_toggle", "Every projector off, and on again (also on a projector or Full Screen window)", GLOBAL,
            ("Ctrl+Shift+D",)),
     Action("blackout", "Blackout: every Output fades to black over File > Settings' beats, and back "
-                       "(whatever has the focus; also on a Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),
+                       "(whatever has the focus; also on a projector or Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),
     # Performing (#399): the Bus router they act on is the node graph's selected one, else the last
     # one used, else the patch's only one (page.html performRouter)
     Action("take", "Take on the selected Bus router (or the last one used)", PERFORMING, ("Space",)),

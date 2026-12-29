@@ -15,7 +15,8 @@ connected it opens as an ordinary window instead, so a changed rig never blocks 
 size alone, its status says its screen isn't connected. With
 "window": false (or no screen) nothing opens. The View menu sets it ("Projector window"), and
 Esc on the window closes it, and only it, as the menu's Close does; Ctrl+Shift+D on it calls
-on_toggle, as on a Full Screen window (the host switches every projector off, and back on).
+on_toggle, as on a Full Screen window (the host switches every projector off, and back on), and
+Ctrl+Shift+B on_blackout (the host's master Blackout, blackout.py).
 
 The windows are drawn on the frame thread, after the frame's sends (Sends.end_frame): each
 window's GL context shares objects with the host's, so it draws the Mapping's frame as it was
@@ -166,6 +167,7 @@ class Projectors:
         self.clock = clock
         self.on_closed = lambda owner: None
         self.on_toggle = lambda: None   # Ctrl+Shift+D on a projector window
+        self.on_blackout = lambda: None     # Ctrl+Shift+B on one
         self.status = {}
         self.monitors = []
         self.app_screens = set()        # the names of the monitors the app's own windows are on
@@ -272,7 +274,8 @@ class Projectors:
                 try:
                     w = self._windows[owner] = _Shown(owner, monitor, backend.window(
                         monitor, shown[owner][1].size if monitor is None else (monitor.width, monitor.height),
-                        f"MagicLumenSynth projector ({owner})", lambda o=owner: self._escaped(o), self._toggled))
+                        f"MagicLumenSynth projector ({owner})", lambda o=owner: self._escaped(o),
+                        self._toggled, self._blacked))
                 except Exception as e:
                     self._failed[owner] = (monitor, now + LIST_EVERY)
                     self._set(owner, monitor.name if monitor else None,
@@ -330,12 +333,18 @@ class Projectors:
         return None
 
     def _toggled(self):
-        """A window's Ctrl+Shift+D. It arrives in the frame's poll, where a failure would be taken
-        for GLFW's and end every projector window: logged instead."""
+        self._pressed("Ctrl+Shift+D", self.on_toggle)
+
+    def _blacked(self):
+        self._pressed("Ctrl+Shift+B", self.on_blackout)
+
+    def _pressed(self, key, call):
+        """A window's own key. It arrives in the frame's poll, where a failure would be taken for
+        GLFW's and end every projector window: logged instead."""
         try:
-            self.on_toggle()
+            call()
         except Exception:
-            log.exception("Ctrl+Shift+D on a projector window failed")
+            log.exception("%s on a projector window failed", key)
 
     def _escaped(self, owner):
         if owner not in self._closed:
@@ -562,8 +571,8 @@ class _Glfw:
                 return m, mode
         raise RuntimeError(f"{monitor.name} isn't connected")
 
-    def window(self, monitor, size, title, on_close, on_toggle=None):
-        return _Window(self, monitor, size, title, on_close, on_toggle)
+    def window(self, monitor, size, title, on_close, on_toggle=None, on_blackout=None):
+        return _Window(self, monitor, size, title, on_close, on_toggle, on_blackout)
 
     def number(self, monitor, n):
         return _Number(self, monitor, n)
@@ -592,7 +601,8 @@ class _Current:
 class _GlWindow:
     """A GLFW window with a GL 3.3 core context of its own; `shared`: sharing the host's."""
 
-    def __init__(self, backend, monitor, size, title, shared, on_close=None, label=False, on_toggle=None):
+    def __init__(self, backend, monitor, size, title, shared, on_close=None, label=False, on_toggle=None,
+                 on_blackout=None):
         g = self.glfw = backend.glfw
         self.lock = backend.lock
         with _Current(g) as host:
@@ -630,7 +640,7 @@ class _GlWindow:
                         raise RuntimeError(f"its GL context can't share the host's (error {ctypes.GetLastError()})")
                 if monitor is not None:
                     g.set_input_mode(self.win, g.CURSOR, g.CURSOR_HIDDEN)
-                self._on_key = self._key(on_close, on_toggle)   # kept: GLFW holds no reference
+                self._on_key = self._key(on_close, on_toggle, on_blackout)     # kept: GLFW holds no reference
                 g.set_key_callback(self.win, self._on_key)
                 self._on_close = lambda win: on_close and on_close()
                 g.set_window_close_callback(self.win, self._on_close)
@@ -647,15 +657,16 @@ class _GlWindow:
                 raise
         self.rate = None
 
-    def _key(self, on_close, on_toggle=None):
+    def _key(self, on_close, on_toggle=None, on_blackout=None):
         g = self.glfw
-        toggle = None if on_toggle is None else _toggle_key(g, on_toggle)      # as a Full Screen window's
+        # the table's two keys, as a Full Screen window's
+        table = None if on_toggle is None else _toggle_key(g, on_toggle, on_blackout)
 
         def on_key(window, key, scancode, action, mods):
             if key == g.KEY_ESCAPE and action == g.PRESS and on_close is not None:
                 on_close()
-            elif toggle is not None:
-                toggle(window, key, scancode, action, mods)
+            elif table is not None:
+                table(window, key, scancode, action, mods)
         return on_key
 
     def setup(self):
@@ -682,9 +693,10 @@ class _GlWindow:
 class _Window(_GlWindow):
     """A projector window: the host's frame texture, fitted to the screen, over black."""
 
-    def __init__(self, backend, monitor, size, title, on_close, on_toggle=None):
+    def __init__(self, backend, monitor, size, title, on_close, on_toggle=None, on_blackout=None):
         self._texture = None
-        super().__init__(backend, monitor, size, title, True, on_close, on_toggle=on_toggle)
+        super().__init__(backend, monitor, size, title, True, on_close, on_toggle=on_toggle,
+                         on_blackout=on_blackout)
 
     def setup(self):
         self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)

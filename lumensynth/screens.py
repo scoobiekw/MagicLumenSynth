@@ -15,8 +15,8 @@ Displays are named by their own names (the monitor's), so a patch finds its disp
 after they are rearranged; two of the same name are told apart by a number after it.
 
 A way out: Ctrl+Shift+D on a Full Screen window calls on_toggle (the host switches every
-projector off, and the next press back on; the page and projector windows have the same key), and Ctrl+Shift+B
-calls on_blackout (the host's master Blackout, blackout.py, as the page's key). check() says whether a
+projector off, and the next press back on), and Ctrl+Shift+B calls on_blackout (the host's master
+Blackout, blackout.py); the page and projector windows have the same two keys. check() says whether a
 display is the one MagicLumenSynth's own window is on, so the page can ask before covering it.
 
 A display can drop out at any moment (an HDMI handshake, a cable, a projector switched off), and
