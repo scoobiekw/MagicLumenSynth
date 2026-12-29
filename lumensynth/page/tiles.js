@@ -16,7 +16,9 @@ const tiles = (() => {
   const el = (tag, cls) => Object.assign(document.createElement(tag), cls ? {className: cls} : {});
   let sig = "", shownWith = {}, waiting = [], dragging = false, synced = "", sentBounds = "", windowIds = [];
   const change = op => api("/api/layout", op);
+  let lent = null;                          // {pane, home}: a pane out of its tile, filling the window (lend)
   function element(id) {
+    if (lent && id === lent.pane) return null;            // not the tiles' to place just now
     if (id.startsWith(L().viewer_prefix)) return viewerPanes.box(id.slice(L().viewer_prefix.length));
     return L().fixed.includes(id) || L().optional.includes(id) ? $(DOM[id] || id) : null;
   }
@@ -313,9 +315,28 @@ const tiles = (() => {
     else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them, or drag one back here"
                                                                      : "This window's panes have gone back to the main window"}));
   }
+  // A pane's element moved into `into`, to fill the window (the Mapping pane's, #964), and back. The
+  // tiles stay as they are behind it, so the other panes keep their places and scroll positions.
+  function lend(pane, into) {
+    const e = element(pane);
+    if (!e) return false;
+    lent = {pane, home: e.parentNode === $("parked") ? null : e.parentNode};
+    delete shownWith[pane];
+    into.append(e);
+    return true;
+  }
+  function giveBack() {
+    if (!lent) return;
+    const {pane, home} = lent;
+    lent = null;
+    const e = element(pane);
+    if (home && home.isConnected) { home.append(e); shownWith[pane] = e; }
+    else $("parked").append(e);       // not in sight, or the tiles were rebuilt: theirs waits for it (update)
+    if (STATE) update(STATE);
+  }
   // what the self-test reads: this window, the panes it shows, and the layout's other windows
   window.paneReport = () => ({window: WINDOW, panes: Object.keys(shownWith),
                               layout_windows: windowIds.filter(w => w !== "main")});
   window.paneDrag = {over, drop};           // what the host tells of a drag it follows
-  return {update, reveal};
+  return {update, reveal, lend, giveBack};
 })();

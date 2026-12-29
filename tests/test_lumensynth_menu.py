@@ -186,6 +186,15 @@ def test_edit_renames_the_selected_box_and_view_fits_the_graph():
     assert tidy["action"] == "graph_tidy" and not tidy.get("shortcut")      # T: the Mapping's test card (#68)
 
 
+def test_view_opens_the_mapping_pane_over_the_whole_window_in_every_window_with_or_without_a_mapping():
+    for window in ("main", "window2"):
+        for ctx in (CTX, {**CTX, "mappings": [("map1", "Mapping 1")]}):
+            full = item(menu_of(menu.build(window, ctx), "View"), "Mapping")
+            assert full["action"] == "mapping_full" and full.get("enabled", True)
+            assert "checked" in full                               # the page's own, as MIDI Learn buttons
+    assert "mapping_full" in menu.ACTIONS
+
+
 def test_view_shows_or_hides_the_midi_learn_buttons_in_every_window():
     for window in ("main", "window2"):
         learn = item(menu_of(menu.build(window, CTX), "View"), "MIDI Learn buttons")

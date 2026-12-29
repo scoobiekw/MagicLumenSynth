@@ -10,7 +10,7 @@
 // it remembers (closed, the step gone to) is this window's, not the patch's, and goes when another
 // patch is opened.
 // element(pane) builds it, for mapping.js to place; update(state, the Mapping instance or null)
-// redraws it. pane (mapping.js's): screenOf(inst), boxName(id), view() and output().
+// redraws it. pane (mapping.js's): screenOf(inst), boxName(id), view(), output() and blend().
 const mapWizard = (() => {
   const STEPS = ["Picture", "Screen", "Aim", "Fit", "Done"];
   const SAME = "wall unchanged", NOW = "changes the wall now", NOT_YET = "not on a screen yet";
@@ -333,6 +333,7 @@ const mapWizard = (() => {
       await mappingList.select(spare.id, null, false);
     },
     blend: () => {
+      pane.blend();                         // the pane brings the blend helper into sight
       const list = root.closest("#mapping").querySelector(".blend-list"), title = list.previousElementSibling || list;
       title.scrollIntoView({block: "start"});
       for (const e of [title, list]) {

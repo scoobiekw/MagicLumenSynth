@@ -115,6 +115,21 @@ The guide makes ordinary edits, so while an Output is on air it asks you to unlo
 anything. Close it at any time (**✕**): the patch keeps what you have done, and the guide opens again at the step
 the patch has reached.
 
+### Give it the whole window
+
+**View > Mapping**, or **Fill window** on the pane, gives the whole window to it:
+
+- **Top**: the Mapping, the view (Input, Output, Both, Camera), Edit, Test card, Blend check, Snap, Fit, Undo and
+  Redo. **Both** puts the input above the output, each with its own zoom: press or scroll one to work on it.
+- **Left**: the screen it is on, the surfaces and the masks.
+- **Middle**: the picture, as large as it can be.
+- **Right**: the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or
+  **Projector**, for the keystone, the blend helper and the mapping file.
+
+The same item or button, or <kbd>Esc</kbd>, goes back. <kbd>Space</kbd> still takes, and Blackout still works.
+The menu bar is out of the way: <kbd>Alt</kbd> or <kbd>F10</kbd> shows it. In a small pane the side columns fold
+away, and **Surfaces** and **Settings** unfold them.
+
 ### Fit by hand
 
 In the **Mapping** pane:
@@ -152,8 +167,8 @@ A padlock is saved with the patch. It protects against slips in the pane only: O
 mapping, the blend helper, a mapping file, Undo and the Canvas pane can still move a locked surface.
 
 The pane also respects the Mapping's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
-changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list. The
-**keystone** is the exception: it still moves everything on a locked Mapping.
+changes by hand, its Undo and Redo included, until you press **Unlock** above the surface list (in a small pane,
+under **Surfaces**). The **keystone** is the exception: it still moves everything on a locked Mapping.
 
 ### Blend projectors
 

@@ -326,7 +326,7 @@ def test_mouse_navigation_can_pan_with_a_background_drag_and_a_right_drag(app):
         browser.evaluate("mouseNavHeld = Infinity; mouseNav = {...mouseNav, background_drag: 'pan', pan: 'middle_right'}")
         was, frame = s.point("to"), s.frame()
         left, top, width, height = s.stage()
-        keystone = "[...document.querySelectorAll('#mapping .map-head button')].find(b => b.textContent === 'Keystone').click()"
+        keystone = "[...document.querySelectorAll('#mapping button')].find(b => b.textContent === 'Keystone').click()"
         browser.evaluate(keystone)
         s.until("!!document.querySelector('#mapping rect[data-kcorner]')")
         x, y, w, h = s.rect('#mapping rect[data-kcorner="1"]')

@@ -140,13 +140,19 @@ def pixel(browser):
     return Image.open(io.BytesIO(base64.b64decode(png))).convert("RGB").getpixel((0, 0))
 
 
+def press(browser, name):
+    """The button of that name in the Mapping pane's header."""
+    browser.evaluate("[...document.querySelectorAll('#mapping .map-head button')]"
+                     f".find(b => b.textContent === '{name}').click()")
+
+
 @needs_browser
 def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(app):
     def keys():
         return sorted(k for k in app.viewer_feed.shown() if k.startswith("mapping:"))
 
-    def view(n):                                            # the header's Output, Input and Camera buttons
-        browser.evaluate(f"document.querySelectorAll('#mapping .map-head button')[{n}].click()")
+    def view(name):                                         # the header's Output, Input and Camera buttons
+        press(browser, name)
 
     with page_probe.Browser(app.url, gpu=False) as browser:
         page_probe.settle(browser, len(PATCH["instances"]))
@@ -155,7 +161,7 @@ def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(ap
         until(lambda: near(pixel(browser), RED))
         recolour(app, "red", BLUE)
         until(lambda: near(pixel(browser), BLUE))
-        view(1)                                             # Input: the current surface's picture, live too
+        view("Input")                                       # Input: the current surface's picture, live too
         until(lambda: keys() == ["mapping:map1/1"])
         until(lambda: browser.evaluate("mappingReport().live") == "mapping:map1/1")
         assert app.host.apply_control_message("/lumensynth/pass/bypass", [1])
@@ -163,10 +169,32 @@ def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(ap
                          {"op": "add_wire", "from": ["pass", "picture"], "to": ["map1", "picture1"]}])["ok"]
         until(lambda: browser.evaluate("mappingReport().live") is None)              # not red's last picture
         assert browser.evaluate("getComputedStyle(document.querySelector('#mapping .map-frame canvas')).visibility") == "hidden"
-        view(2)                                             # Camera: the camera's picture, not the feed's
+        view("Camera")                                      # Camera: the camera's picture, not the feed's
         until(lambda: keys() == [])
-        view(0)
+        view("Output")
         until(lambda: keys() == ["mapping:map1"])
         browser.evaluate("api('/api/layout', {op: 'hide', pane: 'mapping'})")
         until(lambda: keys() == [])
         until(lambda: "map1" not in app.host.graph.watching)
+
+
+@needs_browser
+def test_both_shows_a_live_picture_on_each_of_its_two_stages(app):
+    def keys():
+        return sorted(k for k in app.viewer_feed.shown() if k.startswith("mapping:"))
+
+    def drawn():
+        return browser.evaluate("[mappingReport().live, mappingReport().live_other].filter(Boolean).sort().join(' ')")
+
+    with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as browser:
+        page_probe.settle(browser, len(PATCH["instances"]))
+        press(browser, "Fill window")                       # a narrow tile shows one stage of the two
+        until(lambda: drawn() == "mapping:map1")
+        press(browser, "Both")
+        until(lambda: keys() == ["mapping:map1", "mapping:map1/1"])
+        until(lambda: drawn() == "mapping:map1 mapping:map1/1")
+        assert browser.evaluate("[...document.querySelectorAll('#mapping .map-frame canvas')]"
+                                ".filter(c => c.getClientRects().length && c.style.visibility !== 'hidden').length") == 2
+        press(browser, "Output")                            # one stage again
+        until(lambda: keys() == ["mapping:map1"])
+        until(lambda: drawn() == "mapping:map1")

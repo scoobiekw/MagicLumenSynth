@@ -205,8 +205,12 @@ def test_the_step_comes_from_the_patch_and_closing_changes_nothing(app):
         assert wizard.closed()["warn"] == ["The test card is still on: the Test card button above turns it off."]
         wizard.press("guide")
         fourth = wizard.step(4)
-        wizard.js("document.querySelectorAll('#mapping .map-head button')[1].click()")      # the Input view
+        wizard.js("[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === 'Input').click()")
         wizard.until(lambda w: "Press Output above: the corners to drag are there." in w["warn"], "told to go to Output")
+        # filling the window, Both has the output's corners in sight too, whichever stage is worked on (#964)
+        wizard.js("document.querySelector('#mapping .map-fill').click()")
+        wizard.js("[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === 'Both').click()")
+        wizard.until(lambda w: "Press Output above: the corners to drag are there." not in w["warn"], "quiet about Output")
         assert fourth["buttons"]["back"][1] == "wall unchanged"
         wizard.press("back")
         wizard.press("back")
@@ -254,6 +258,9 @@ def test_another_projector_obeys_the_edit_lock_and_adds_a_mapping_of_its_own(app
         assert fifth["buttons"]["blend"][:2] == ["Show the blend helper", "wall unchanged"]
         wizard.press("blend")
         assert wizard.js("document.querySelectorAll('#mapping .blend-list.wiz-flash').length") == 1
+        # the pane brought it into sight: the projector's column, the blend helper unfolded (#964)
+        assert wizard.js("!document.querySelector('#mapping .map-projector').hidden"
+                         " && document.querySelector('#mapping .blend-list').closest('details').open")
 
 
 @needs_browser

@@ -87,6 +87,9 @@ class Page:
     def moves(self, words):
         self.until(words, lambda: self.text(".map-moving"))
 
+    def show(self, view):                   # Input, Output or Camera, in the top bar
+        self.js(f"[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === '{view}').click()")
+
     def dimmed(self):
         return self.js("[...document.querySelectorAll('#mapping polygon.surf.other')].map(p => p.dataset.sid)")
 
@@ -127,9 +130,9 @@ def test_the_lines_change_as_a_projector_window_opens_and_closes(app):
         page.wall("On screen 2: changes show on the wall now")
         page.until(["Mapping 1, screen 2", "Mapping 2, no screen"], page.choices)
         assert page.js("document.querySelector('#mapping .map-wall').classList.contains('live')")
-        page.js("document.querySelectorAll('#mapping .map-head button')[2].click()")    # Camera
+        page.show("Camera")
         page.wall("On screen 2: dragging these corners changes nothing until you press Apply")
-        page.js("document.querySelectorAll('#mapping .map-head button')[0].click()")    # Output
+        page.show("Output")
         assert app.edit([{"op": "map_screen", "id": "map1", "screen": {}}])["ok"]       # In a window
         page.wall("In a window, on no screen of its own: changes show there now")
         assert app.edit([{"op": "map_screen", "id": "map1", "screen": None}])["ok"]
@@ -159,7 +162,7 @@ def test_the_lines_follow_the_view_the_picture_and_what_would_move(app):
         page.moves("Moving: Door, top left corner")
         assert app.edit([{"op": "add_wire", "from": ["color1", "picture"], "to": ["map1", "picture1"]}])["ok"]
         page.view(f"{OUTPUT} Picture: Wash.")
-        page.js("document.querySelectorAll('#mapping .map-head button')[1].click()")    # Input
+        page.show("Input")
         page.view("Input: which part of the picture each surface takes. Picture: Wash.")
         assert app.edit([{"op": "remove_wire", "to": ["map1", "picture1"]}])["ok"]
         page.view("Input: which part of the picture each surface takes. Picture: nothing is wired in.")

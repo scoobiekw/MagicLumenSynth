@@ -99,9 +99,11 @@ def drag_surface(page, sid):
 def test_the_list_shows_several_rows(app, size):
     with page_probe.Browser(app.url, size=size, gpu=False) as page:
         opened(app, page)
+        # filling the window: in a tile this narrow the list's column is folded away (#964)
+        page.evaluate("document.querySelector('#mapping .map-fill').click()")
         whole = page.evaluate(f"""(() => {{
           const list = document.querySelector('#mapping .map-surfaces').getBoundingClientRect();
-          const side = document.querySelector('#mapping .map-side').getBoundingClientRect();
+          const side = document.querySelector('#mapping .map-left').getBoundingClientRect();
           return {ROWS}.filter(li => {{ const r = li.getBoundingClientRect();
             return r.height > 0 && r.top >= list.top - 1 && r.bottom <= Math.min(list.bottom, side.bottom) + 1; }}).length;
         }})()""")
@@ -142,7 +144,7 @@ def test_the_eye_the_handles_switch_and_the_padlock(app):
         assert page.evaluate("mappingReport().selected") == []
         assert page.evaluate("""[...document.querySelectorAll('#mapping .map-fields input')].slice(0, 2)
                                   .every(f => f.disabled)""") is True
-        assert page.evaluate("""[...document.querySelectorAll('#mapping .map-side button')]
+        assert page.evaluate("""[...document.querySelectorAll('#mapping .map-left button')]
                                   .find(b => b.textContent === 'Delete').disabled""") is True
         # a drag on it moves nothing; one on its neighbour does
         drag_surface(page, "surface1")
@@ -173,7 +175,7 @@ def test_an_arrow_key_doesnt_bend_a_surface_welded_to_a_locked_one(app):
             page.evaluate("""document.querySelector('#mapping .map-stage').focus();
               document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', code: 'ArrowRight',
                                                                                 bubbles: true}))""")
-            until(page, "document.querySelector('#mapping .map-side').textContent.includes('Panel 1 is locked')")
+            until(page, "document.querySelector('#mapping .bad').textContent.includes('Panel 1 is locked')")
         assert surfaces(app) == before
     finally:
         app.post("/api/edit", {"edits": [{"op": "map_unweld", "id": "map1", "points": welded}]})
@@ -219,7 +221,7 @@ def test_the_pane_says_nothing_moves_for_a_locked_or_welded_surface_and_names_on
             drag_surface(page, "surface2")
             until(page, f"{MOVING} === 'Nothing moves: welded to a locked surface'")
             time.sleep(0.5)
-            said = page.evaluate("document.querySelector('#mapping .map-side').textContent")
+            said = page.evaluate("document.querySelector('#mapping .bad').textContent")
             assert "Welded to a locked surface: nothing moves" in said and "Panel 1 is locked: unlock" not in said
             assert surfaces(app) == before
 
