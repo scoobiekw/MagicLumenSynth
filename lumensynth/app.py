@@ -2185,8 +2185,9 @@ class App:
         "native", "bars" (a controller's, canvas_wizard.input_fit)} or None, "recommend"
         (canvas_wizard.recommend), "outputs": [{"id", "name", "kind", "size", "region", "scale" now
         and "scale_set" at the canvas recommended: [across, down], or None but for a Mapping}],
-        "rate_setting"} or {"ok": false, "error"}. The frame rate is File > Settings' (Automatic:
-        the fastest it offers), its headroom Settings' too."""
+        "rate_setting", "warning": why the patch's pictures may not fit the card's free memory at the
+        canvas its Set button sets (Host.canvas_cost), or None} or {"ok": false, "error"}. The frame
+        rate is File > Settings' (Automatic: the fastest it offers), its headroom Settings' too."""
         wiz = canvas_wizard_module
 
         def px(text, what):
@@ -2245,7 +2246,11 @@ class App:
                 if rec["size"]:
                     o["scale_set"] = list(wiz.mapping_scale(o["size"], o["region"], rec["size"]))
             outputs.append(o)
-        return {"ok": True, "plan": plan, "feed": feed, "recommend": rec, "outputs": outputs, "rate_setting": self.setting()}
+        # what Set sets: the canvas recommended, or with no GPU time to go by the surface's own px
+        to_set = rec["size"] or (surface if not plan["measured"] and plan["gpu_error"] else None)
+        warning = host.canvas_cost(tuple(to_set))["warning"] if to_set else None
+        return {"ok": True, "plan": plan, "feed": feed, "recommend": rec, "outputs": outputs, "rate_setting": self.setting(),
+                "warning": warning}
 
     @needs_host
     def mapping(self, host, body):

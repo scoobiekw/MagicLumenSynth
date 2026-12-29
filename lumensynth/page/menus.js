@@ -287,7 +287,8 @@ const menubar = (() => {
   // ratio). 2, what feeds it: blended projectors (how many across and down, each one's px, the
   // overlap) or one wall controller or processor input. 3, the canvas: what a frame costs this
   // computer now, the largest canvas of that shape File > Settings' frame rate and headroom
-  // allow, the surface's own px in the feed, and the one to set, with how each Output scales it.
+  // allow, the surface's own px in the feed, and the one to set, with how each Output scales it and,
+  // where the patch may not fit the card's free memory at that size, the canvas dialog's warning.
   // The answers are kept while the page is open, so Back and a second visit start from them.
   const wizardAnswers = {aspect: "", feed: "projectors", across: "3", down: "1", projector: "1920x1080", overlap: "0", input: "3840x2160"};
   function wizardField(label, key, placeholder, width) {
@@ -356,11 +357,13 @@ const menubar = (() => {
       ? `The projectors light ${size(feed.size)} px; the surface is ${size(feed.native)} of them.`
       : `The input is ${size(feed.size)}; the surface fills ${size(feed.native)} of it${feed.bars ? `, black at the ${feed.bars}` : ""}.`);
     let fallback = null;                    // what Set sets when the GPU can't be timed here
+    const warn = () => { if (r.warning) wizardPara(box, r.warning, "warn"); };     // by what says to set a size
     if (!plan.measured && plan.gpu_error) {
       if (plan.cpu_ms !== null) wizardPara(box, `Now, at ${size(plan.canvas)}: the CPU takes ${ms(plan.cpu_ms)} a frame${plan.cpu_ms > plan.budget_ms ? ", over the budget at any canvas" : ""}.`);
       if (feed) {
         fallback = feed.native;
         wizardPara(box, `Without the GPU's time this can only offer the surface's own px, ${size(feed.native)}: set it and watch the status line's fps.`, "best");
+        warn();
       }
     } else if (!plan.measured) {
       wizardPara(box, "Measuring what a frame costs… keep the show's heaviest look on air; this works it out again in a moment.", "dim");
@@ -376,6 +379,7 @@ const menubar = (() => {
         gpu: () => `No ${plan.aspect_label} canvas keeps ${plan.fps} fps on this GPU: lower the frame rate in File > Settings.`,
       }[rec.why];
       if (say) wizardPara(box, say(), rec.why === "cpu" || rec.why === "gpu" ? "bad" : "best");
+      warn();
       if (rec.check) wizardPara(box, `${size(rec.size)} is smaller than any canvas measured, so its GPU time is a guess: set it and run the wizard again to check.`);
       const t = document.createElement("table");
       t.innerHTML = "<tr><th>Canvas</th><th>GPU, predicted</th><th></th></tr>";
