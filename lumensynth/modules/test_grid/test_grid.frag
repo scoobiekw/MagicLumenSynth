@@ -10,15 +10,18 @@
 // The others: eight color bars at full strength; a gray ramp in eleven steps, rising across the top
 // half and falling across the bottom (a stepped X on a waveform monitor), even in the signal that is
 // sent; full red, green and blue; and a checkerboard with lines and a name on every square, for LED
-// walls.
+// walls. The checkerboard alone is measured in canvas px, as a wall's panels are: its tiles, lines
+// and names are the same size whatever the canvas's height.
 uniform int pattern;            // 0 grid, 1 color bars, 2 gray ramp, 3 red, 4 green, 5 blue, 6 checkerboard
 uniform vec3 background;        // the grid's, linear
 uniform vec3 line_color;        // linear
 uniform vec3 checker_1;         // the checkerboard's two, linear
 uniform vec3 checker_2;
 uniform int labels;             // the checkerboard squares' names: 0 "A1", 1 "1.1", 2 none
-uniform float squares;          // whole: how many squares go down the height
-uniform float line_width;       // px on a 1080-line canvas
+uniform float tile_width;       // whole canvas px: one tile of the checkerboard
+uniform float tile_height;
+uniform float squares;          // whole: how many grid squares go down the height
+uniform float line_width;       // px: on a 1080-line canvas for the grid, as they are for the checkerboard
 uniform int circles;            // 1: draw them
 uniform float lines;            // how strongly the lines, circles and border show, 0..1
 
@@ -88,56 +91,58 @@ int letter(int n, int count, int k)
     return n % 26;
 }
 
-// Whether the pixel `px` (from the top left) is on the name of the square at column and row `i`.
-bool label(vec2 px, vec2 i, float cell)
+// Whether the pixel `px` (from the top left) is on the name of the tile at column and row `i`.
+bool label(vec2 px, ivec2 i, ivec2 tile)
 {
     bool a1 = labels == 0;
-    int columns = int(ceil(resolution.x / cell - 0.001)), rows = int(squares);
-    int longest = a1 ? letters(columns - 1) + digits(rows) : digits(columns) + 1 + digits(rows);
-    // one size for every square: a font px is whole canvas px, about an eightieth of the square, less
-    // where the longest name needs it, and there are no names where even one px doesn't fit
-    float pad = floor(0.1 * cell + 0.5);                        // in from the left and the bottom
-    float s = min(max(floor(cell / 80.0 + 0.5), 1.0), floor((cell - 2.0 * pad) / float(6 * longest - 1)));
-    if (s < 1.0) return false;
+    ivec2 size = ivec2(resolution), tiles = (size + tile - 1) / tile;          // the cut off ones too
+    int longest = a1 ? letters(tiles.x - 1) + digits(tiles.y) : digits(tiles.x) + 1 + digits(tiles.y);
+    int across = 6 * longest - 1;                                              // font px
 
-    int column = int(i.x), row = int(i.y);
-    int head = a1 ? letters(column) : digits(column + 1);       // the column's part of the name
+    // in from the left and the bottom a tenth of the tile: less, down to 4 px, where the longest name
+    // needs the room. A font px is 4 canvas px, so a name is 28 tall; less where it still doesn't
+    // fit, and there are no names where even 1 doesn't. One size for all
+    int pad = int(floor(0.1 * float(min(tile.x, tile.y)) + 0.5));
+    pad = min(pad, max((tile.x - 4 * across) / 2, 4));
+    int s = min(4, min((tile.x - 2 * pad) / across, (tile.y - 2 * pad) / 7));
+    if (tile.x < 2 * pad || tile.y < 2 * pad || s < 1) return false;
+
+    int head = a1 ? letters(i.x) : digits(i.x + 1);             // the column's part of the name
     int dot = a1 ? 0 : 1;
-    int count = head + dot + digits(row + 1);
-    vec2 size = s * vec2(6 * count - 1, 7);
-    vec2 start = floor(i * cell + 0.5) + vec2(pad, floor(cell - pad - size.y));
-    if (start.x + size.x > resolution.x) return false;          // half a name would read as another
-    vec2 at = px - start;
-    if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, size))) return false;
-    ivec2 u = ivec2(at) / int(s);                               // font px
+    int count = head + dot + digits(i.y + 1);
+    ivec2 box = s * ivec2(6 * count - 1, 7);
+    ivec2 start = i * tile + ivec2(pad, tile.y - pad - box.y);
+    if (any(greaterThan(start + box, size))) return false;      // half a name would read as another
+    ivec2 at = ivec2(px) - start;
+    if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, box))) return false;
+    ivec2 u = at / s;                                           // font px
     int k = u.x / 6, col = u.x % 6;
     if (col == 5) return false;                                 // between two glyphs
     int g;
-    if (k < head) g = a1 ? 10 + letter(column, head, k) : digit(column + 1, head, k);
+    if (k < head) g = a1 ? 10 + letter(i.x, head, k) : digit(i.x + 1, head, k);
     else if (k < head + dot) g = 36;
-    else g = digit(row + 1, count - head - dot, k - head - dot);
+    else g = digit(i.y + 1, count - head - dot, k - head - dot);
     return glyph(g, col, u.y);
 }
 
-// Squares counted from the top left corner, as an LED wall's panels are, with a line on every
-// square's edge and round the canvas, and each square's name in its bottom left. No pixel is in between:
-// a wall shows each one as it is.
+// Tiles counted from the top left corner, as an LED wall's panels are, with a line on every tile's
+// edge and round the canvas, and each tile's name in its bottom left. All whole canvas px: no pixel
+// is in between, and a wall shows each one as it is.
 vec3 checkerboard()
 {
     vec2 p = vec2(gl_FragCoord.x, resolution.y - gl_FragCoord.y);           // px from the top left
-    float cell = resolution.y / squares;
-    vec2 i = floor((floor(p) + 0.499) / cell);                              // starts where its line is
-    vec3 c = mod(i.x + i.y, 2.0) < 0.5 ? checker_1 : checker_2;
+    ivec2 px = ivec2(p), tile = ivec2(tile_width, tile_height);
+    ivec2 i = px / tile;
+    vec3 c = (i.x + i.y) % 2 == 0 ? checker_1 : checker_2;
 
-    // the line, `n` whole px of it, around the first pixel of the nearest square
-    float n = max(floor(line_width * resolution.y / 1080.0 + 0.5), 1.0);
-    vec2 first = floor(floor(p / cell + 0.5) * cell + 0.5);
-    vec2 offset = floor(p) - first + floor(n / 2.0);
-    bvec2 on = bvec2(offset.x >= 0.0 && offset.x < n, offset.y >= 0.0 && offset.y < n);
+    // the line, `n` whole px of it, round the first pixel of the nearest tile
+    int n = int(floor(line_width + 0.5));
+    ivec2 offset = px - (px + tile / 2) / tile * tile + n / 2;
+    bool on = (offset.x >= 0 && offset.x < n) || (offset.y >= 0 && offset.y < n);
     // the right and bottom edges, as wide as the top and left ones
-    bvec2 far = greaterThan(p, resolution - ceil(n / 2.0));
-    c = mix(c, line_color, any(on) || any(far) ? lines : 0.0);
-    return labels != 2 && label(floor(p), i, cell) ? line_color : c;
+    bool edge = any(greaterThanEqual(px, ivec2(resolution) - (n + 1) / 2));
+    c = mix(c, line_color, on || edge ? lines : 0.0);
+    return labels != 2 && label(p, i, tile) ? line_color : c;
 }
 
 vec3 grid()

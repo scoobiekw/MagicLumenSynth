@@ -11,12 +11,13 @@ off where the canvas ends. Black background and white lines make the picture the
 so most grid tests read that.
 
 The gray ramp is eleven steps of a tenth, rising across the top half and falling across the bottom,
-so a waveform monitor draws a stepped X. The checkerboard is for LED walls: `squares` squares down
-the height in `checker_1` and `checker_2`, counted from the top left corner as panels are, with a
-line on every square's edge in whole pixels. Every square names itself in a 5 x 7 pixel font, as
-`labels` says: "A1", a letter for its column and a number for its row, A1 at the top left, B1 beside
-it and A2 below it; "1.1", its column and row as numbers; or "off". A name sits in the square's bottom left,
-a tenth of the square in from both edges, a font pixel an eightieth of the square and at least 1."""
+so a waveform monitor draws a stepped X. The checkerboard is for LED walls and is measured in canvas
+px: tiles of `tile_width` x `tile_height` in `checker_1` and `checker_2`, counted from the top left
+corner as panels are, with a line `line_width` px wide on every tile's edge. Every tile names itself
+in a 5 x 7 pixel font, as `labels` says: "A1", a letter for its column and a number for its row, A1
+at the top left, B1 beside it and A2 below it; "1.1", its column and row as numbers; or "off". A name
+is 28 px tall in the tile's bottom left, a tenth of the tile in from both edges; where the longest
+name of the wall needs it, the space shrinks first (to 4 px), then the font, 7 px at a time."""
 import json
 import math
 import os
@@ -268,7 +269,8 @@ def test_the_red_green_and_blue_patterns_are_one_full_color_all_over(ctx, patter
 def test_the_grids_settings_leave_the_other_patterns_alone(ctx, pattern):
     plain = drawn(ctx, pattern=pattern)
     changed = drawn(ctx, pattern=pattern, background="#ff0000", line_color="#00ff00", squares=5,
-                    line_width=12, circles=False, lines=0, checker_1="#123456", checker_2="#654321", labels="off")
+                    line_width=12, circles=False, lines=0, checker_1="#123456", checker_2="#654321", labels="off",
+                    tile_width=33, tile_height=44)
     np.testing.assert_array_equal(plain, changed)
 
 
@@ -276,36 +278,48 @@ def test_the_grids_settings_leave_the_other_patterns_alone(ctx, pattern):
 C1, C2, LINE = (1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 1.0, 1.0)
 
 
-def test_the_checkerboard_alternates_two_colors_in_squares_from_the_top_left(ctx):
-    got = drawn(ctx, (1000, 540), pattern="checkerboard", squares=4, lines=0, labels="off")     # 135 px squares
+def checkers(ctx, size=(1920, 1080), tile=(270, 270), **params):
+    return drawn(ctx, size, pattern="checkerboard", tile_width=tile[0], tile_height=tile[1], **params)
+
+
+def colors(got):
+    return sorted(np.unique(got.reshape(-1, 4), axis=0).tolist())
+
+
+@pytest.mark.parametrize("tile", [(135, 135), (128, 256), (192, 108)], ids=["square", "tall", "wide"])
+def test_the_checkerboard_is_tiles_of_the_asked_pixels_from_the_top_left(ctx, tile):
+    got = checkers(ctx, (1000, 540), tile, lines=0, labels="off")
     y, x = np.indices((540, 1000))
-    odd = ((x // 135 + y // 135) % 2 == 1)[..., None]
+    odd = ((x // tile[0] + y // tile[1]) % 2 == 1)[..., None]
     np.testing.assert_array_equal(got, np.where(odd, C2, C1))
 
 
+def test_tiles_are_176_px_unless_asked_and_squares_is_the_grids_alone(ctx):
+    np.testing.assert_array_equal(drawn(ctx, pattern="checkerboard", squares=5),
+                                  checkers(ctx, tile=(176, 176)))
+
+
 @pytest.mark.parametrize("line_width, on_boundary", [(2, (-1, 0)), (1, (0,)), (3, (-1, 0, 1))])
-def test_the_checkerboards_lines_are_whole_pixels_on_every_squares_edge(ctx, line_width, on_boundary):
-    """A square's first pixel starts it; the line sits on it, and the canvas's edges are outlined."""
-    w, h, cell = 2000, 1080, 270
-    got = drawn(ctx, (w, h), pattern="checkerboard", squares=4, line_width=line_width, labels="off")
+@pytest.mark.parametrize("size", [(2000, 1080), (2000, 2160)], ids=["1080", "2160"])
+def test_the_checkerboards_lines_are_line_width_canvas_pixels_on_every_tiles_edge(ctx, size, line_width, on_boundary):
+    """A tile's first pixel starts it; the line sits on it, and the canvas's edges are outlined. In
+    canvas px whatever the canvas's height, unlike the grid's."""
+    cell = 270
+    got = checkers(ctx, size, (cell, cell), line_width=line_width, labels="off")
     white = (got == LINE).all(axis=-1)
-    for along, length in ((white[135], w), (white[:, 135], h)):     # the middle of the first squares
-        want = {b + d for b in range(0, length, cell) for d in on_boundary}
+    for along, length in ((white[135], size[0]), (white[:, 135], size[1])):
+        want = {b + d for b in range(0, length + 1, cell) for d in on_boundary}
         far = {length - 1 - k for k in range((line_width + 1) // 2)}    # as wide as the line at px 0
         assert set(np.flatnonzero(along)) == {c for c in want if 0 <= c < length} | far
 
 
-@pytest.mark.parametrize("size", [(1920, 1080), (1280, 720)], ids=["1080", "720"])
-def test_the_checkerboard_has_no_in_between_pixels_when_squares_are_not_whole_px(ctx, size):
-    got = drawn(ctx, size, pattern="checkerboard", squares=7)
-    assert sorted(np.unique(got.reshape(-1, 4), axis=0).tolist()) == sorted([list(C1), list(C2), list(LINE)])
+def test_the_checkerboard_has_no_in_between_pixels(ctx):
+    assert colors(checkers(ctx, (1280, 720), (97, 61))) == sorted([list(C1), list(C2), list(LINE)])
 
 
 def test_the_checkerboard_has_its_own_two_colors_and_the_line_color(ctx):
-    got = drawn(ctx, pattern="checkerboard", squares=4, checker_1="#00ff00", checker_2="#000000",
-                line_color="#ff00ff", background="#ffff00")
-    colors = np.unique(got.reshape(-1, 4), axis=0).tolist()
-    assert sorted(colors) == [[0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 1.0, 1.0]]
+    got = checkers(ctx, checker_1="#00ff00", checker_2="#000000", line_color="#ff00ff", background="#ffff00")
+    assert colors(got) == [[0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 1.0, 1.0]]
 
 
 FONT = {                                                    # 5 x 7, as the labels are drawn
@@ -315,6 +329,8 @@ FONT = {                                                    # 5 x 7, as the labe
     "2": [".###.", "#...#", "....#", ".###.", "#....", "#....", "#####"],
     "0": [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
     ".": [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
+    "6": ["..###", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
+    "D": ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
 }
 
 
@@ -325,11 +341,11 @@ def written(text):
     return art[:, used[0]:used[-1] + 1]
 
 
-def label_in(got, column, row, cell):
-    """The label on a square of a checkerboard drawn without lines, as font pixels, and where it is:
+def label_in(got, column, row, tile):
+    """The label on a tile of a checkerboard drawn without lines, as font pixels, and where it is:
     its left and bottom edges from the square's top left, and its height, px."""
-    top, left = int(row * cell + 0.5), int(column * cell + 0.5)
-    square = (got[top:top + int(cell), left:left + int(cell)] == LINE).all(axis=-1)
+    w, h = tile
+    square = (got[row * h:(row + 1) * h, column * w:(column + 1) * w] == LINE).all(axis=-1)
     ys, xs = np.nonzero(square)
     assert len(ys), f"no label on column {column}, row {row}"
     box = square[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
@@ -341,46 +357,64 @@ def label_in(got, column, row, cell):
 
 
 @pytest.mark.parametrize("column, row, name", [(0, 0, "A1"), (1, 0, "B1"), (0, 1, "A2"), (1, 1, "B2")])
-def test_each_square_names_its_column_by_a_letter_and_its_row_by_a_number(ctx, column, row, name):
-    got = drawn(ctx, pattern="checkerboard", squares=4, lines=0)
-    np.testing.assert_array_equal(label_in(got, column, row, 270)[0], written(name))
+def test_each_tile_names_its_column_by_a_letter_and_its_row_by_a_number(ctx, column, row, name):
+    got = checkers(ctx, lines=0)
+    np.testing.assert_array_equal(label_in(got, column, row, (270, 270))[0], written(name))
 
 
-@pytest.mark.parametrize("squares, cell, height, pad", [(4, 270, 21, 27), (8, 135, 14, 14), (16, 67.5, 7, 7)])
-def test_names_are_small_in_the_squares_bottom_left(ctx, squares, cell, height, pad):
-    got = drawn(ctx, pattern="checkerboard", squares=squares, lines=0)
-    for column, row in ((0, 0), (1, 1)):
-        left, bottom, tall = label_in(got, column, row, cell)[1]
-        assert (left, tall) == (pad, height)
-        assert bottom == int(cell - pad)
+@pytest.mark.parametrize("tile, pad", [((176, 176), 18), ((128, 128), 13), ((64, 64), 6), ((256, 128), 13)],
+                         ids=["176", "128", "64", "wide"])
+def test_names_are_28_px_tall_in_the_tiles_bottom_left(ctx, tile, pad):
+    w, h = tile
+    got = checkers(ctx, (3 * w, 3 * h), tile, lines=0)
+    for column, row in ((0, 0), (1, 1), (2, 2)):
+        assert label_in(got, column, row, tile)[1] == (pad, h - pad, 28)
+
+
+def test_a_long_name_takes_the_space_at_the_side_before_it_shrinks(ctx):
+    """"15.10", 29 font px: 116 px at 28 px tall, in a 128 px tile with 6 px left either side."""
+    got = checkers(ctx, (1920, 1280), (128, 128), lines=0, labels="1.1")
+    assert label_in(got, 14, 9, (128, 128))[1] == (6 + 4, 122, 28)    # a "1" starts a font px in
+    assert label_in(got, 0, 0, (128, 128))[1][1:] == (122, 28)                  # one size for all
+
+
+def test_names_too_long_for_28_px_shrink_to_fit_7_px_at_a_time(ctx):
+    """1920 px of 64 px tiles runs to column AD: "AD17" is 23 font px, too long at 28 px."""
+    got = checkers(ctx, tile=(64, 64), lines=0)
+    assert label_in(got, 29, 15, (64, 64))[1][2] == 14
+    np.testing.assert_array_equal(label_in(got, 29, 15, (64, 64))[0], written("AD16"))
 
 
 @pytest.mark.parametrize("column, row, name", [(0, 0, "1.1"), (1, 0, "2.1"), (0, 1, "1.2"), (9, 1, "10.2")])
 def test_number_labels_give_the_column_then_the_row(ctx, column, row, name):
-    got = drawn(ctx, pattern="checkerboard", squares=8, lines=0, labels="1.1")          # 135 px squares
-    np.testing.assert_array_equal(label_in(got, column, row, 135)[0], written(name))
+    got = checkers(ctx, tile=(135, 135), lines=0, labels="1.1")
+    np.testing.assert_array_equal(label_in(got, column, row, (135, 135))[0], written(name))
 
 
-def test_every_square_has_a_label_and_columns_past_z_have_two_letters(ctx):
-    got = drawn(ctx, pattern="checkerboard", squares=32, lines=0)           # 33.75 px squares
-    for row in range(32):
-        for column in range(56):                                             # the whole ones
-            label_in(got, column, row, 33.75)
-    np.testing.assert_array_equal(label_in(got, 26, 0, 33.75)[0], written("AA1"))
-    np.testing.assert_array_equal(label_in(got, 27, 1, 33.75)[0], written("AB2"))
+def test_every_tile_has_a_label_and_columns_past_z_have_two_letters(ctx):
+    got = checkers(ctx, tile=(32, 32), lines=0)
+    for row in range(33):                                                   # the whole ones
+        for column in range(60):
+            label_in(got, column, row, (32, 32))
+    np.testing.assert_array_equal(label_in(got, 26, 0, (32, 32))[0], written("AA1"))
+    np.testing.assert_array_equal(label_in(got, 27, 1, (32, 32))[0], written("AB2"))
 
 
-def test_a_square_the_right_edge_cuts_through_its_name_has_none(ctx):
-    """Half a name would read as another one. 1920 px holds 14 squares of 135 px and 30 px of a 15th."""
-    got = drawn(ctx, pattern="checkerboard", squares=8, lines=0, labels="1.1")
+def test_a_tile_cut_off_through_its_name_has_none(ctx):
+    """Half a name would read as another one. 1920 px holds 14 tiles of 135 px and 30 px of a 15th;
+    1080 lines hold 5 tiles of 200 and 80 lines of a 6th, whose bottom left is off the canvas."""
+    got = checkers(ctx, tile=(135, 135), lines=0, labels="1.1")
     assert not (got[:, 14 * 135:] == LINE).all(axis=-1).any()
-    label_in(got, 13, 0, 135)                                   # the last whole one still has its
+    label_in(got, 13, 0, (135, 135))                            # the last whole one still has its
+    got = checkers(ctx, tile=(200, 200), lines=0)
+    assert not (got[5 * 200:] == LINE).all(axis=-1).any()
+    label_in(got, 0, 4, (200, 200))
 
 
-def test_labels_off_or_squares_too_small_for_them_leave_the_two_colors(ctx):
-    for size, params in (((1920, 1080), {"labels": "off"}), ((960, 540), {"squares": 64})):
-        got = drawn(ctx, size, pattern="checkerboard", lines=0, **params)
-        assert sorted(np.unique(got.reshape(-1, 4), axis=0).tolist()) == sorted([list(C1), list(C2)])
+def test_labels_off_or_tiles_too_small_for_them_leave_the_two_colors(ctx):
+    for tile, params in (((128, 128), {"labels": "off"}), ((8, 8), {})):
+        got = checkers(ctx, tile=tile, lines=0, **params)
+        assert colors(got) == sorted([list(C1), list(C2)])
 
 
 # ------------------------------------------------------------------ in the app
