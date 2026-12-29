@@ -1,7 +1,7 @@
 """Ctrl+Shift+D turns every projector off and the same ones back on (#967): the Mappings' and
 Combines' projector windows and the Full Screens, from the page or a controller and from a projector
-window's own key. The app through its HTTP API, with stand-ins for GLFW: no window opens on any
-screen."""
+window's own key. Ctrl+Shift+B, the master Blackout, works on a projector window too. The app through
+its HTTP API, with stand-ins for GLFW: no window opens on any screen."""
 import sys
 from types import SimpleNamespace
 
@@ -88,32 +88,52 @@ def test_loading_a_patch_forgets_what_the_key_switched_off(app):  # noqa: F811
     assert not on(app)
 
 
-def test_the_key_works_with_a_projector_window_in_front(app):  # noqa: F811
-    load(app, patch(mapping("map1", "Left", {**at(LEFT), "window": True}),
-                    box("out1", "Wall", "fullscreen_out", params={"display": "EPSON"}),
-                    wires=[wire("map1", "picture", "out1", "picture")]))
+def front_window(app):  # noqa: F811
+    """The open projector window, and `press(its callback)`: a window's key arrives as GLFW's does,
+    in the frame's poll."""
     backend = app.host.sends.projectors.backend
-    until(app, lambda _: on(app) == {"map1", "out1"} and open_on(app) == {"map1": "EPSON"}, "the window open")
     pressed = []
 
-    def poll():                                     # a window's key arrives as GLFW's does: in the frame's poll
+    def poll():
         backend.polls += 1
         while pressed:
             pressed.pop()()
     backend.poll = poll
-    pressed.append(backend.open_windows()[0].on_toggle)
+    return backend.open_windows()[0], pressed.append
+
+
+def test_the_key_works_with_a_projector_window_in_front(app):  # noqa: F811
+    load(app, patch(mapping("map1", "Left", {**at(LEFT), "window": True}),
+                    box("out1", "Wall", "fullscreen_out", params={"display": "EPSON"}),
+                    wires=[wire("map1", "picture", "out1", "picture")]))
+    until(app, lambda _: on(app) == {"map1", "out1"} and open_on(app) == {"map1": "EPSON"}, "the window open")
+    window, press = front_window(app)
+    press(window.on_toggle)
     until(app, lambda _: not on(app) and not open_on(app), "both off")
     assert app.control(TOGGLE, [])["ok"]
     until(app, lambda _: on(app) == {"map1", "out1"} and open_on(app) == {"map1": "EPSON"}, "both back")
 
 
-def test_a_projector_windows_keys_are_esc_and_the_tables_toggle(monkeypatch):
+def test_blackout_works_with_a_projector_window_in_front(app):  # noqa: F811
+    load(app, patch(mapping("map1", "Left", {**at(LEFT), "window": True})))
+    until(app, lambda _: open_on(app) == {"map1": "EPSON"}, "the window open")
+    window, press = front_window(app)
+    press(window.on_blackout)
+    until(app, lambda _: app.host.blackout.on, "black")
+    assert open_on(app) == {"map1": "EPSON"}        # black, the projector still showing
+    press(window.on_blackout)
+    until(app, lambda _: not app.host.blackout.on, "back")
+
+
+def test_a_projector_windows_keys_are_esc_and_the_tables_two(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     calls, window = [], SimpleNamespace(glfw=type("G", (Glfw,), {"KEY_ESCAPE": 256}))
-    on_key = _GlWindow._key(window, lambda: calls.append("esc"), lambda: calls.append("toggle"))
+    on_key = _GlWindow._key(window, lambda: calls.append("esc"), lambda: calls.append("toggle"),
+                            lambda: calls.append("blackout"))
     ctrl_shift = Glfw.MOD_CONTROL | Glfw.MOD_SHIFT
     on_key(None, Glfw.KEY_D, 0, Glfw.PRESS, ctrl_shift)
     on_key(None, Glfw.KEY_D, 0, Glfw.RELEASE, ctrl_shift)
     on_key(None, Glfw.KEY_D, 0, Glfw.PRESS, Glfw.MOD_CONTROL)          # Ctrl+D alone: not it
+    on_key(None, Glfw.KEY_B, 0, Glfw.PRESS, ctrl_shift)
     on_key(None, 256, 0, Glfw.PRESS, 0)
-    assert calls == ["toggle", "esc"]
+    assert calls == ["toggle", "blackout", "esc"]
