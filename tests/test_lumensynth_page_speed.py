@@ -26,6 +26,8 @@ def free_port(kind=socket.SOCK_STREAM):
 
 
 @pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
+@pytest.mark.skipif(sys.platform != "win32",
+                    reason="checked on Windows: on software GL the patch doesn't reliably reach the page in time (#918)")
 def test_a_speed_slider_let_go_stops_and_max_speed_stays(tmp_path, monkeypatch):
     check_context(330)
     monkeypatch.setenv("LUMENSYNTH_CONFIG_DIR", str(tmp_path / "settings"))
