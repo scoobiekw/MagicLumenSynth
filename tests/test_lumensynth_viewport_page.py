@@ -299,6 +299,10 @@ def test_the_switch_is_off_and_says_why_for_a_surface_that_isnt_straight(app):
         fields.shows(64, 36, 192, 108)
         stage.until(f"document.querySelector({json.dumps(fields.box())}).disabled")
         assert stage.page.evaluate("document.querySelector('#canvas .viewport .why').textContent") == "No 1:1: it is turned"
+        assert stage.rect("#canvas .viewport .why")[2] > 100        # to be read, in a narrow pane too
+        height = stage.rect("#canvas .viewport")[3]
+        stage.page.evaluate("document.querySelector('#canvas .viewport .why').textContent = ''")
+        assert stage.rect("#canvas .viewport")[3] == height         # the stage below doesn't jump
 
 
 def input_view(app, browser):
