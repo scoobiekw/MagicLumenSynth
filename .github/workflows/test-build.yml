@@ -18,8 +18,6 @@ on:
         description: Build, but only list what would go up
         type: boolean
         default: false
-  push:
-    branches: [claude/test-builds]     # TEMPORARY: a dry run before this file is on main
 
 permissions:
   contents: read
@@ -30,7 +28,7 @@ jobs:
       contents: write          # host-release.yml asks for it; with a ref it attaches nothing
     uses: ./.github/workflows/host-release.yml
     with:
-      ref: ${{ inputs.ref || github.ref_name }}
+      ref: ${{ inputs.ref }}
 
   publish:
     needs: build
@@ -55,6 +53,6 @@ jobs:
           PUBLISH_USER: ${{ vars.PUBLISH_USER }}
           PUBLISH_REMOTE: ${{ vars.PUBLISH_REMOTE }}
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
-          DRY_RUN: ${{ (github.event_name == 'push' || inputs.dry_run) && '--dry-run' || '' }}
-          NAME: ${{ inputs.ref || github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          NAME: ${{ inputs.ref }}
         run: python tools/publish_test_build.py build/test --name "$NAME" $DRY_RUN

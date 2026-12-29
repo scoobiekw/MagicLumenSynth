@@ -53,7 +53,8 @@ def connect(host, user, token):
     try:
         client.connect(host, username=user, password=token, look_for_keys=False, allow_agent=False, timeout=30)
     except paramiko.AuthenticationException:
-        sys.exit("The server refused the login. The token may have expired (it lasts a year): put a new one in PUBLISH_TOKEN.")
+        sys.exit("The server refused the login. See https://status.gandi.net first: the host refuses logins during an "
+                 "outage. If it has none, the token may have expired (it lasts a year): put a new one in PUBLISH_TOKEN.")
     except paramiko.BadHostKeyException:
         sys.exit(f"The server's host key isn't the one pinned in {os.path.basename(PINNED)}. Nothing was uploaded.")
     return client
