@@ -35,7 +35,7 @@ PATCH = {"format": 3, "canvas": [640, 360], "instances": [
     {"id": "red", "module": "solid", "params": {"color": "#ff0000"}},
     {"id": "green", "module": "solid", "params": {"color": "#00ff00"}},
     {"id": "pass", "module": "color"},
-    {"id": "map1", "name": "Mapping 1", "module": "mapping", "mapping": {"surfaces": [{"id": "surface1"}], "fit": True}}],
+    {"id": "map1", "name": "Mapping 1", "module": "mapping"}],
     "wires": [{"from": ["red", "picture"], "to": ["map1", "picture1"]},
               {"from": ["green", "picture"], "to": ["pass", "picture"]},
               {"from": ["pass", "picture"], "to": ["map1", "picture2"]}]}
@@ -154,6 +154,7 @@ def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(ap
     def view(name):                                         # the header's Output, Input and Camera buttons
         press(browser, name)
 
+    assert app.edit([{"op": "map_fit", "id": "map1", "fit": True}])["ok"]       # the Camera view is a fitted output's
     with page_probe.Browser(app.url, gpu=False) as browser:
         page_probe.settle(browser, len(PATCH["instances"]))
         page_probe.open_output(browser)

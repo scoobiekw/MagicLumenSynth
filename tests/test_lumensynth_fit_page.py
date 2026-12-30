@@ -138,6 +138,9 @@ def test_off_the_pane_offers_only_the_picture_and_its_viewport(app):
         note = stage.page.evaluate("(() => { const e = document.querySelector('#mapping .map-kept');"
                                    " return e && !e.hidden ? e.textContent : ''; })()")
         assert "Only the first surface is drawn" in note and "kept" in note
+        said = stage.page.evaluate("(() => { const e = document.querySelector('#mapping .map-moving');"
+                                   " return e && e.offsetParent ? e.textContent : ''; })()")
+        assert "Only the first surface is drawn" in said and "kept" in said     # in sight with that column folded
         offered = stage.page.evaluate(OFFERED)["texts"]
         assert "Test card" in offered and "Input" in offered and "Output" in offered
 

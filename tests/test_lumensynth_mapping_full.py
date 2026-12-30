@@ -23,6 +23,7 @@ PATCH = {"format": 3, "canvas": [64, 48], "instances": [
     "wires": [{"from": ["pattern1", "picture"], "to": ["router1", "input1"]}]}
 MAPPING = [{"op": "add_instance", "instance": {"id": "map1", "module": "mapping", "name": "Mapping 1"}},
            {"op": "add_wire", "from": ["pattern1", "picture"], "to": ["map1", "picture1"]}]
+FIT = [{"op": "map_fit", "id": "map1", "fit": True}]        # with a mask to draw and corners to drag
 CTRL, SHIFT = 2, 8
 
 
@@ -103,7 +104,7 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         assert page.shown("#tiles") and page.shown("#menubar") and page.js("$('mapping').parentNode.id") == "parked"
 
         # with one: the stage between its columns, nothing else
-        assert app.edit(MAPPING)["ok"]
+        assert app.edit(MAPPING)["ok"] and app.edit(FIT)["ok"]
         page.until("mappingReport().mapping === 'map1'")
         page_probe.open_output(browser)
         page.until("!!document.querySelector('#mapping').closest('.tile-body')")
@@ -117,7 +118,7 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         page.until(f"document.querySelector('#mapping .map-frame').getBoundingClientRect().width > {tile[0] * 2}")
 
         # Space takes, also after a tick box of the pane; blackout works and its badge shows
-        page.click("#mapping .map-side input[type=checkbox]")
+        page.click("#mapping .map-side input.keeps")
         page.until("__sent.length === 0 && mappingReport().full && document.activeElement.classList.contains('map-stage')")
         page.key(" ", "Space", 32, text=" ")
         page.until("__sent.includes('/lumensynth/router1/take')")

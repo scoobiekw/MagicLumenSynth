@@ -30,7 +30,7 @@ PATCH = {"format": 3, "canvas": [64, 48], "instances": [
     {"id": "map1", "name": "Mapping 1", "module": "mapping", "mapping": {"surfaces": [
         {"id": "surface1", "name": "Door", "from": LEFT, "to": LEFT},
         {"id": "surface2", "name": "Window", "from": RIGHT, "to": RIGHT}]}},
-    {"id": "map2", "name": "Mapping 2", "module": "mapping", "params": {"sender": "Second"}, "mapping": {"surfaces": [{"id": "surface1"}], "fit": True}}],
+    {"id": "map2", "name": "Mapping 2", "module": "mapping", "params": {"sender": "Second"}}],
     "wires": [{"from": ["pattern1", "picture"], "to": ["map1", "picture1"]}]}
 SCREEN = {"name": PJ.name, "x": PJ.x, "y": PJ.y, "width": PJ.width, "height": PJ.height}
 
@@ -110,6 +110,7 @@ def test_the_picker_switches_the_pane_and_stays_in_step_with_the_shared_selectio
     with browser(app) as b:
         page = Page(b)
         page.wall(no_screen(app))
+        assert app.edit([{"op": "map_fit", "id": "map2", "fit": True}])["ok"]       # with a surface to move
         assert page.choices() == ["Mapping 1, no screen", "Mapping 2, no screen"] and page.picked() == "map1"
         page.js("(() => { const p = document.querySelector('#mapping .map-pick'); p.value = 'map2'; p.onchange(); })()")
         page.moves("Moving: Surface 1, the whole surface")      # map2's own surface

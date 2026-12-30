@@ -1281,7 +1281,9 @@ const mappingPane = (() => {
   function moving() {
     if (view === "camera") return ["Moving: the four corners on the camera's picture", null];
     if (view === "all") return [movingViewport(), null];
-    if (flat()) return ["Nothing to move: it is drawn straight. Fit to a surface gives it corners", null];
+    if (flat()) return [local.surfaces.length > 1       // said here too: a narrow pane folds the list's note away
+      ? "Only the first surface is drawn; the rest are kept. Fit to a surface brings them back"
+      : "Nothing to move: it is drawn straight. Fit to a surface gives it corners", null];
     if (drawing) return ["Drawing a mask: click its points, then Enter or the first point", null];
     if (view === "to" && keyOn && kSel) return [keyLocked() ? "Nothing moves: the keystone is locked"
       : `Moving: keystone corner ${kSel}, and with it every surface and mask`, null];
