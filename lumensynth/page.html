@@ -526,7 +526,7 @@
   /* the Output list stays: it adds one, and has the Outputs that send the whole picture (#975) */
   #mapping.map-empty .map-left > :not(.map-listhead, .proj-state, .proj-list),
   #mapping.map-empty :is(.map-side, .map-frame, .map-scroll, .map-cam, .hint),
-  #mapping.map-empty .map-top > :not(.map-fill) { display: none !important; }
+  #mapping.map-empty .map-top > :not(.map-fill, .map-undo) { display: none !important; }
   #mapping .map-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013; outline: none;
                         overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#955) */
   #mapping .map-stage:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }   /* over a zoomed frame too */

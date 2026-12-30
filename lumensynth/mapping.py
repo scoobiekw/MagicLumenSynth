@@ -150,7 +150,9 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
 The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_gesture", "id", "gesture": "start" | "end"}   a drag: the map_points edits
                                                               between are one undo step
-    {"op": "map_undo", "id"}, {"op": "map_redo", "id"}
+    {"op": "map_undo", "id"}, {"op": "map_redo", "id"}        that Viewport Out's own last step: the
+                                                              Outputs window's Undo picks which
+                                                              one's (outputs_undo.py)
     {"op": "map_transform", "id", "which", "points": [[surface id, n], ...], "move"?, "rotate"?,
      "scale"?, "about"?} or {..., "keystone": [from quad, to quad]}
         move, turn (clockwise) and scale a selection of points, in px of the output ("to") or of
@@ -192,6 +194,8 @@ import math
 import os
 import re
 import time
+from dataclasses import dataclass
+from dataclasses import replace
 
 import numpy as np
 from PIL import Image
@@ -258,6 +262,7 @@ KEYSTONE_LOCKED = "keystone_locked"  # a Mapping instance's field: true where th
                                      # keystone be; a lock of its own, which LOCKED doesn't set
 LOCKS = (LOCKED, KEYSTONE_LOCKED)    # a Mapping instance's locks: each turn of one is an Undo step
 HAND = "hand"                   # an edit's field: true on the Outputs window's, which respects locks
+OSC = "osc"                     # an edit's field: true on one an OSC message sent, which is no step of Undo (#977)
 LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
 PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
                                 # the colours a new Mapping takes, in order (the scan coverage
@@ -1885,26 +1890,70 @@ class Mappings:
         return out
 
 
-class History:
-    """A Mapping's undo and redo: its mappings as they were before each edit, one step per edit,
-    or for a lock turned on or off (field, on): the lock to set to take it back,
-    or per gesture (a drag: the map_points edits between its start and end). Any other edit ends
-    a gesture, and so does GESTURE_IDLE seconds without one, so a lost end never folds the rest
-    of the session into one step. `clock`: seconds, monotonic (tests give their own)."""
+_GONE = object()        # taken_back: no such key, or no such surface or mask
 
-    def __init__(self, clock=time.monotonic):
+
+def taken_back(now, after, before):
+    """`now` with a step's change from `before` to `after` taken back, and whatever else has changed
+    since left as it is: a point OSC has moved, the screen picked. Something the step changed that is
+    gone from `now` stays gone. A list of surfaces or masks goes by their ids, and a point is one value."""
+    if now == after:
+        return before
+    if after == before or now is _GONE:
+        return now
+    if all(isinstance(m, dict) for m in (now, after, before)):
+        return _merged(now, after, before)
+    if all(isinstance(m, list) for m in (now, after, before)):
+        by_id = [{x["id"]: x for x in m if isinstance(x, dict) and "id" in x} for m in (now, after, before)]
+        if all(len(d) == len(m) for d, m in zip(by_id, (now, after, before))):
+            return list(_merged(*by_id).values())
+        if len(now) == len(after) == len(before) and any(isinstance(x, (dict, list)) for x in now):
+            return [taken_back(*each) for each in zip(now, after, before)]
+    return before
+
+
+def _merged(now, after, before):
+    """taken_back() of each key of three dicts: in `before`'s order, then what has come since."""
+    each = {k: taken_back(now.get(k, _GONE), after.get(k, _GONE), before.get(k, _GONE)) for k in {**before, **now}}
+    return {k: v for k, v in each.items() if v is not _GONE}
+
+
+@dataclass
+class Step:
+    """One step of a History: what it changed, from `before` to `after` (two mappings, or for a lock,
+    whether it was on and is), the `lock` it turned (one of LOCKS), else None, and `at`, the Outputs
+    window's stamp (outputs_undo.py): the batch that made it, undid it or did it again."""
+    before: object
+    after: object
+    lock: str | None = None
+    at: int | None = None
+
+
+class History:
+    """A Mapping's undo and redo: one Step per edit, or per gesture (a drag: the map_points edits
+    between its start and end). Any other edit ends a gesture, and so does GESTURE_IDLE seconds
+    without one, so a lost end never folds the rest of the session into one step. `clock`: seconds,
+    monotonic (tests give their own). `order`: what stamps the steps (outputs_undo.Order, #977), or None."""
+
+    def __init__(self, clock=time.monotonic, order=None):
         self.undo, self.redo = [], []
+        self.order = order
         self.clock = clock
         self._gesture = None        # the time of the open gesture's last edit, or None
         self._pushed = False        # the open gesture has its undo step
 
     def saved(self):
         """Its state, for restore(): an edit that fails leaves the history as it was."""
-        return list(self.undo), list(self.redo), self._gesture, self._pushed
+        return [replace(s) for s in self.undo], [replace(s) for s in self.redo], self._gesture, self._pushed
 
     def restore(self, state):
         undo, redo, self._gesture, self._pushed = state
         self.undo, self.redo = list(undo), list(redo)
+
+    def top(self, back=True):
+        """The Step Undo (back) or Redo would take, or None."""
+        steps = self.undo if back else self.redo
+        return steps[-1] if steps else None
 
     def start(self):
         self._gesture, self._pushed = self.clock(), False
@@ -1912,33 +1961,38 @@ class History:
     def end(self):
         self._gesture, self._pushed = None, False
 
-    def record(self, before, points_only):
-        """An edit changed the mapping from `before`; `points_only`: it only moved points (a
-        gesture coalesces those)."""
+    def record(self, before, after, points_only):
+        """An edit changed the mapping from `before` to `after`; `points_only`: it only moved points
+        (a gesture coalesces those)."""
         if not points_only or (self._gesture is not None and self.clock() - self._gesture > GESTURE_IDLE):
             self.end()
         if self._gesture is not None:
             self._gesture = self.clock()
-            if self._pushed:
-                return                  # a drag: its first edit kept the step
+            if self._pushed:            # a drag: its first edit made the step
+                self.undo[-1].after = after
+                return
             self._pushed = True
-        self.undo = (self.undo + [before])[-UNDO_DEPTH:]
-        self.redo = []
+        self._made(Step(before, after))
 
     def record_lock(self, field, was):
         """A lock of the Mapping's (LOCKS) was turned on or off from `was`: a step of its own,
         which ends a gesture."""
         self.end()
-        self.undo = (self.undo + [(field, was)])[-UNDO_DEPTH:]
+        self._made(Step(was, not was, lock=field))
+
+    def _made(self, step):
+        step.at = self.order.make() if self.order else None
+        self.undo = (self.undo + [step])[-UNDO_DEPTH:]
         self.redo = []
 
     def step(self, current, back=True):
-        """Undo (back) or redo: the mapping to go to, or a lock to set, (field, on), or None when
-        there is nothing to; `current`, or the lock the other way, goes onto the other list."""
+        """Undo (back) or redo: the mapping to go to from `current` (taken_back()), or a lock to set,
+        (field, on), or None when there is nothing to; the step goes onto the other list."""
         self.end()
         take, give = (self.undo, self.redo) if back else (self.redo, self.undo)
         if not take:
             return None
-        to = take.pop()
-        give.append((to[0], not to[1]) if isinstance(to, tuple) else current)
-        return to
+        step = take.pop()
+        give.append(replace(step, at=self.order.now if self.order else None))
+        was, to = (step.after, step.before) if back else (step.before, step.after)
+        return (step.lock, to) if step.lock else taken_back(current, was, to)

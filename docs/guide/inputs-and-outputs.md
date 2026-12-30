@@ -155,7 +155,7 @@ window, or to send over NDI, OMT, or Spout or Syphon. The new output:
   the others: drag it where you want it. On a screen larger than the canvas it shows the whole picture, scaled.
 
 Each row's second menu picks **the picture** its output shows. With several surfaces, it is the first one's picture.
-**✕** removes the output. To bring it back with its corners, masks and screen, use **Edit > Undo**.
+**✕** removes the output. **Undo** brings it back with its corners, masks and screen.
 
 Adding, removing and picking a picture rebuild the patch, so they wait while an Output is on air. **Unlock editing**, in
 the list, lets them through until everything has gone off air. An output whose padlock is on keeps its picture and
@@ -259,6 +259,19 @@ The same item or button goes back. So does <kbd>Esc</kbd>, a step at a time: fro
 to the panes. <kbd>Space</kbd> still takes, and Blackout still works.
 The menu bar is out of the way: <kbd>Alt</kbd> or <kbd>F10</kbd> shows it. In a small pane an open output's side columns
 fold away, and **Lists** and **Settings** unfold them.
+
+### Undo in the Outputs window
+
+**Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) takes back the last thing you did in the window, whichever output it was on:
+moving a viewport or a corner, a mask, a lock, a picture, a color, adding or removing an output. A drag is one step, and
+so is a blend across several outputs. **Redo** (<kbd>Ctrl</kbd>+<kbd>Y</kbd>) does it again. When the step was on an
+output other than the open one, the line at the bottom says which.
+
+- **Which screen or feed** an output uses, and whether it is **On**, are not steps. Undo leaves them as they are.
+- **What a controller or OSC moves** is not a step either, and Undo leaves it where it was moved to.
+- **The node graph's own steps** are undone in the node graph (**Edit > Undo**). If you change the node graph after adding
+  or removing an output here, or picking its picture or color, the window can't take that step back until the node graph's
+  change is undone. It says so, and goes on with the step before it.
 
 ### Fit by hand
 
@@ -393,7 +406,7 @@ viewports, surfaces and masks changes by hand until you press it again, or **Unl
 without unlocking. **Lock keystone**, in the Keystone section, stops that too: while it is on, nothing in the pane moves
 or resets the keystone. OSC and controllers still move it.
 
-Turning any of these locks on or off is a step of the Viewport Out's **Undo**. After a stray keystone drag on a locked
+Turning any of these locks on or off is a step of **Undo**. After a stray keystone drag on a locked
 Viewport Out, one Undo puts it back with the lock still on, and a second takes the lock off. Nothing done before a lock is
 taken back while it is on.
 

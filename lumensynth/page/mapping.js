@@ -236,12 +236,10 @@ const mappingPane = (() => {
 
   const dragging = () => !!(drag || camDrag || vdrag);
   async function edit(edits) {
-    const changed = edits.find(e => /^map_(?!select|undo|redo|gesture)/.test(e.op) && e.id);
-    if (changed) canvasEdit.did(changed.id);        // what Undo in All outputs goes by
-    const r = await api("/api/edit", {edits: edits.map(e => {
+    const r = await outputsEdit(edits.map(e => {
       const skip = e.snap ? hiddenIn(e.id) : [];              // no snapping to a corner the pane hides
       return {...e, hand: true, ...(skip.length ? {snap_skip: skip} : {})};
-    })});
+    }));
     msg.textContent = r.ok ? "" : r.error || "That edit can't apply";
     return r;
   }
@@ -402,8 +400,12 @@ const mappingPane = (() => {
     const sep = () => el("span", {className: "sep"});
     head.append(...[back, swatchEl, picker, sep(), viewBtns.from, viewBtns.to, bothBtn, viewBtns.camera, sep()].map(one),
                 over.picker, snapBtn, sep(), fitBtn,
-                button("Undo", "Undo (Ctrl+Z)", () => undoRedo("map_undo")),
-                button("Redo", "Redo (Ctrl+Y)", () => undoRedo("map_redo")),
+                ...[["Undo", "Z", "take back"], ["Redo", "Y", "do again"]].map(([text, k, does]) => {
+                  const b = button(text, `${text} (${MAC ? "Cmd" : "Ctrl"}+${k}): ${does} the last thing done in the Outputs window, on any output`,
+                                   () => undoRedo(`outputs_${text.toLowerCase()}`));
+                  b.classList.add("map-undo");      // there with no output left too, to bring one back
+                  return b;
+                }),
                 sizeEl, el("span", {className: "gap"}), ...folds, fullBtn);
     const body = el("div", {className: "map-body"});
     ({stage, frame, clip, img, live, none, svg, bars} = buildStage());
@@ -608,11 +610,17 @@ const mappingPane = (() => {
     box.hint = hint;
     // Filling the window there is no Take button in sight: a tick box or a menu changed with the mouse
     // gives the keys back to the stage, so that Space still Takes
-    let byMouse = false;
-    box.addEventListener("pointerdown", () => { byMouse = true; }, true);
+    let byMouse = false, held = null;       // what had the focus as the press began
+    box.addEventListener("pointerdown", () => { byMouse = true; held = document.activeElement; }, true);
     box.addEventListener("keydown", () => { byMouse = false; }, true);
     box.addEventListener("change", e => {
       if (full && byMouse && (e.target.tagName === "SELECT" || e.target.type === "checkbox")) stage.focus({preventScroll: true});
+    });
+    // and a press on a button or a menu that leaves the focus outside the window brings it here, so that
+    // Ctrl+Z next is the window's Undo (#977); what has just opened, a color's picker, keeps the focus it took
+    for (const kind of ["change", "click"]) box.addEventListener(kind, () => {
+      const now = document.activeElement;
+      if (!box.contains(now) && (now === document.body || now === held)) stage.focus({preventScroll: true});
     });
     $("parked").append(box);                // a pane: tiles places it
   }
@@ -2760,20 +2768,26 @@ const mappingPane = (() => {
     gesture = null; inflight = true;        // the next drag's first send waits for all of this
     try {
       await edit([{op: "map_gesture", id, gesture: "end"}]);
-      while (steps.length) await edit([{op: steps.shift(), id}]);
+      while (steps.length) await stepBack(steps.shift());
     } catch (err) { /* the app is stopping */ }
     inflight = false;
     if (pending) pump();
   }
   // Undo and Redo: nothing mid-drag (the drag's next move would undo it); pressed as a drag is let go,
   // before all of it has reached the host, they wait for it, or they would undo what came before it.
-  // In All outputs, on the output changed last in this window (#977 is to make that one list of steps)
+  // One list of steps for every output (outputs_undo.py), so it can be one that isn't open: that is said
   function undoRedo(op) {
-    if (!mid || dragging()) return;
-    const last = canvasEdit.last(), id = view === "all" && state.instances.some(i => i.mapping && i.id === last) ? last : mid;
+    if (dragging()) return;
     if (gesture || inflight || pending) steps.push(op);
-    else if (canvasEdit.busy()) canvasEdit.step(op, id);
-    else edit([{op, id}]);
+    else canvasEdit.after(() => stepBack(op));
+  }
+  async function stepBack(op) {
+    const open = view === "all" ? null : mid, r = await edit([{op}]);
+    if (!r.ok || !r.stepped) return;
+    const {ids, passed} = r.stepped, word = op === "outputs_undo" ? "Undone" : "Done again";
+    const other = open && ids.length && !ids.includes(open) ? `${word} on ${ids.map(id => (state.instances.find(i => i.id === id) || {name: id}).name).join(", ")}` : "";
+    msg.textContent = passed ? `${passed} stays: the node graph has changed since. ${op === "outputs_undo" ? "Undo" : "Redo"} it there` : other;
+    if (r.added && r.added.length) await mappingList.select(r.added[0], null, false);     // an output brought back
   }
 
   // ---- keys, while the view has the focus
@@ -2858,8 +2872,8 @@ const mappingPane = (() => {
   }
   // the pane: Duplicate and Undo anywhere in it, the rest on its stage, whichever one holds the focus
   keyBindings.pane("mapping", {contains: t => !!(t && t.closest && t.closest("#mapping"))});
-  keyBindings.on("map_undo", paneKey(() => undoRedo("map_undo")));
-  keyBindings.on("map_redo", paneKey(() => undoRedo("map_redo")));
+  keyBindings.on("map_undo", () => { if (drawing) return false; undoRedo("outputs_undo"); });
+  keyBindings.on("map_redo", () => { if (drawing) return false; undoRedo("outputs_redo"); });
   keyBindings.on("map_duplicate", duplicate, {inFields: true});    // always taken: never the bookmark
   for (const [way, d] of Object.entries({left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]})) {
     for (const [size, step] of [["", "step"], ["_more", "shift"], ["_less", "alt"]]) {

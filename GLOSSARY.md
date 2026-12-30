@@ -437,7 +437,7 @@ The list beside the Outputs window's picture (#967, `projector_list.py`, `page/p
 _Avoid_: projector list (its name until #971)
 
 **Outputs** (the window):
-The pane (View > Outputs) where outputs are placed and fitted, on one stage: **All outputs**, every viewport over the picture, or one output open, with its surfaces, viewports and corner pins. The **Output list** stands beside either, and the picked output's settings on the other side (#974, docs/adr/0019).
+The pane (View > Outputs) where outputs are placed and fitted, on one stage: **All outputs**, every viewport over the picture, or one output open, with its surfaces, viewports and corner pins. The **Output list** stands beside either, and the picked output's settings on the other side (#974, docs/adr/0019). Its Undo takes back what was done in it, newest first, on any output (#977).
 _Avoid_: Mapping pane, mapping editor (its names until #971), Canvas pane (part of it since #974)
 
 **Combine**:

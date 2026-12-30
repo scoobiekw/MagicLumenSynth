@@ -348,6 +348,7 @@ from . import narrowed_ranges as narrowed_ranges_module
 from . import new_output
 from . import node_graph
 from . import old_names
+from . import outputs_undo
 from . import patch as patch_file
 from . import perform as perform_module
 from . import performance_marks
@@ -907,6 +908,8 @@ class Host:
             log.warning("couldn't copy the saved Looks into the Group library: %s", e)
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
+        self._outputs_order = outputs_undo.Order()  # the order of the steps made in the Outputs window (#977)
+        self.outputs_stepped = None         # what its last Undo or Redo did: {"ids", "what", "passed"} (outputs_undo.plan)
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
         self._overlaps = {}                 # input picture -> (what it was made from, its Overlap picture)
         self.overlap_draws = 0              # how many Overlap pictures have been made (tests)
@@ -1202,7 +1205,7 @@ class Host:
             self._salvo_loaded = {}             # a patch opened: none loaded yet
             self._filter_set_loaded = {}
             self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
-            self._map_history = {}
+            self._map_history, self._outputs_order = {}, outputs_undo.Order()
             self._map_selected.clear()
             self._map_marks.clear()
             self._map_pointer.clear()
@@ -1852,13 +1855,13 @@ class Host:
         with self.lock:
             return fn()
 
-    def edit(self, build, label=None):
+    def edit(self, build, label=None, outputs=False):
         """apply_edits(build(patch), label), the edits built from the running patch (patch(), not to be
         changed) and applied in one hold of the lock, so they fit it. Returns build()'s edits."""
         with self.lock:
             patch = self.patch()
             edits = build(patch)
-            self.apply_edits(edits, label=label, before=patch)
+            self.apply_edits(edits, label=label, before=patch, outputs=outputs)
             return edits
 
     def control_readings(self, addresses):
@@ -3385,20 +3388,20 @@ class Host:
                 return True, ""
             if parts[2] == "keystone" and len(parts) == 4:
                 if parts[3] == "reset":
-                    self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id, "reset": True}])
+                    self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id, "reset": True, mapping_module.OSC: True}])
                     return True, ""
                 if parts[3] not in ("1", "2", "3", "4"):
                     return None
                 if not numbers:
                     return False, "not a point x y"
                 self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id,
-                                   "points": [[int(parts[3]), float(args[0]), float(args[1])]]}])
+                                   "points": [[int(parts[3]), float(args[0]), float(args[1])]], mapping_module.OSC: True}])
                 return True, ""
             if parts[2] == "mask":
                 edit = self._mask_message(inst, parts, args, numbers)
                 if not isinstance(edit, dict):
                     return edit
-                self.apply_edits([edit])
+                self.apply_edits([{**edit, mapping_module.OSC: True}])
                 return True, ""
             if parts[2] != "surface":
                 return None
@@ -3423,7 +3426,7 @@ class Host:
                         "points": [[parts[3], n] for n in (1, 2, 3, 4)], "move": [float(args[0]), float(args[1])]}
             else:
                 return None
-            self.apply_edits([edit])
+            self.apply_edits([{**edit, mapping_module.OSC: True}])
         except (OSError, ValueError) as e:              # MappingError and ManifestError are ValueErrors
             return False, str(e)
         return True, ""
@@ -4141,14 +4144,11 @@ class Host:
     def add_output(self, picture, over, screen=None):
         """Add a Viewport Out showing `picture` ([instance, output]) and place it, as one edit
         (new_output.add_edits, #975). Returns its id. Raises ManifestError, as while editing is locked."""
-        added = []
-
-        def build(patch):
+        with self.lock:
+            patch = self.patch()
             batch, iid = new_output.add_edits(patch, self.module_of({"module": mapping_module.MODULE}), picture, over, screen)
-            added.append(iid)
-            return batch
-        self.edit(build)
-        return added[0]
+            self.apply_edits(batch, label=f"Add {edits_module.default_name(iid, mapping_module.MODULE)}", before=patch, outputs=True)
+            return iid
 
     def identify_screens(self):
         """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
@@ -4300,7 +4300,7 @@ class Host:
         return inst.seed
 
     # ------------------------------------------------------------ live edits (edits.py)
-    def apply_edits(self, edits, label=None, before=None):
+    def apply_edits(self, edits, label=None, before=None, outputs=False):
         """Apply live edits (edits.py) to the running patch as one change: the edited patch is
         checked as load_patch checks one, compiled and run once off air, then swapped in on a
         frame boundary; instances it keeps keep their values, glides and rate positions, and
@@ -4316,12 +4316,20 @@ class Host:
         [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
         (undo, redo); a reset's step (reset) sets its values back, or again, compiling nothing.
         `before`: the running patch, from a caller that has just read it (patch()) in this same hold of
-        the lock; nothing may change it after (the history keeps it)."""
+        the lock; nothing may change it after (the history keeps it). `outputs`: made in the Outputs
+        window, whose own Undo and Redo ([{"op": "outputs_undo"}], [{"op": "outputs_redo"}],
+        outputs_undo.py) then have it among their steps; from another thread it is Edit > Undo's only."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             if before is None:
                 before = self.patch()
+            self._outputs_order.batch()
+            window, took = outputs_undo.op_of(edits), None
+            if window is not None:
+                histories = {i: h for i, h in self._map_history.items() if i in self.graph.instances}
+                took = outputs_undo.plan(self._outputs_order, histories, self._graph_history, window)
+                edits, self.outputs_stepped = took.edits, {"ids": took.ids, "what": took.what, "passed": took.passed}
             back = self._history_op(edits)
             wanted = self._graph_history.values(back) if back is not None else None
             if wanted is not None:                  # a reset's step: its values put back as they were
@@ -4330,27 +4338,31 @@ class Host:
                     p = inst.manifest.parameter(pid) if inst is not None else None
                     if p is not None:
                         self._put_value(inst, p, v)
-                self._graph_history.moved(back)
+                self._graph_history.moved(back, self._outputs_order.now)
             elif back is not None and self._graph_history.states(back) is not None:
                 for iid, state in self._graph_history.states(back):     # a copy's, swap's or reset to defaults'
                     inst = self.graph.instances.get(iid)
                     if inst is not None:
                         self._put_state(inst, state)
-                self._graph_history.moved(back)
+                self._graph_history.moved(back, self._outputs_order.now)
             elif back is not None:
                 edited, _ = self._graph_history.target(before, back)    # raises: nothing changes
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
-                self._graph_history.moved(back)
-                self._record_mappings(before, edited, edits, set())     # a lock it turned is a Mapping's step too
-            elif not self._edit(before, edits, label):
+                self._graph_history.moved(back, self._outputs_order.now)
+                for iid in took.ids if took else ():                    # a lock the Mapping keeps as well
+                    self._map_history[iid].step(None, back)
+                self._record_mappings(before, edited, edits, set(took.ids if took else ()))     # one it turned is a step there too
+            elif not self._edit(before, edits, label, outputs and not took):       # an undo makes no step
                 return
+            elif took and took.twin is not None:
+                self._graph_history.unstamp(took.twin)
         self._changed()                         # outside the lock, as load_patch's
 
-    def _edit(self, before, edits, label):
+    def _edit(self, before, edits, label, outputs=False):
         """apply_edits for a batch other than undo or redo (host locked): whether it applied now
         (False: nothing to apply, or it waits for the next frame)."""
-        saved = {iid: h.saved() for iid, h in self._map_history.items()}
+        saved, made = {iid: h.saved() for iid, h in self._map_history.items()}, self._outputs_order.made
         selected, marks = dict(self._map_selected), dict(self._map_marks)
         try:
             edits, undoing = self._map_history_edits(before, edits)
@@ -4368,6 +4380,7 @@ class Host:
                 self._map_history[iid].restore(state)
             for iid in set(self._map_history) - set(saved):
                 del self._map_history[iid]
+            self._outputs_order.made = made
             self._map_selected.clear()
             self._map_selected.update(selected)
             self._map_marks.clear()
@@ -4377,7 +4390,12 @@ class Host:
         if not self._apply_edited(before, edited, edits, label, self._in_place(edits)):
             return False
         after = self._patch_after(before, edited, was)
-        self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
+        had = {i["id"] for i in before["instances"]}
+        for iid in [i for i in self._map_history if i not in had and i in self.graph.instances]:
+            del self._map_history[iid]      # a new output under a removed one's id: those steps weren't its own
+        at = self._outputs_order.now if outputs else None
+        if self._graph_history.record(label or graph_history.label(before, edits, after), before, after, at) and at is not None:
+            self._outputs_order.make()
         return True
 
     def _check_controls(self, edited):
@@ -4604,7 +4622,7 @@ class Host:
 
     def _history(self, iid):
         if iid not in self._map_history:
-            self._map_history[iid] = mapping_module.History()
+            self._map_history[iid] = mapping_module.History(order=self._outputs_order)
         return self._map_history[iid]
 
     def _map_history_edits(self, before, edits):
@@ -4623,7 +4641,7 @@ class Host:
             turns = e.get("op") == mapping_module.LOCK_OP or mapping_module.LOCKED in e     # or a padlock
             if turns and str(e.get("id", "")).lower() in stepped:
                 raise ManifestError(f'{e.get("id")}: send its Undo or Redo apart from an edit that sets "locked"')
-        out, undoing = [], set()
+        out, undoing, now = [], set(), {}
         for e in edits:
             op = e.get("op") if isinstance(e, dict) else None
             if op not in mapping_module.HOST_OPS:
@@ -4657,8 +4675,7 @@ class Host:
                     moves = mapping_module.transform(mapping_module.of(raw), e, size)
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
-                hand = {mapping_module.HAND: True} if e.get(mapping_module.HAND) is True else {}
-                out += [{**m, "id": raw["id"], **hand} for m in moves]     # the pane's move stays the pane's
+                out += [{**m, "id": raw["id"], **self._sent_by(e)} for m in moves]     # the pane's move stays the pane's
                 continue
             if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
                 if e.get(mapping_module.HAND) is True and raw.get(mapping_module.KEYSTONE_LOCKED) is True:
@@ -4669,7 +4686,8 @@ class Host:
                                                     MappingService.output_size(self.graph.values(inst)))
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
-                out += [{**m, "id": raw["id"]} for m in moves]
+                out += [{**m, "id": raw["id"], **({mapping_module.OSC: True} if mapping_module.OSC in self._sent_by(e) else {})}
+                        for m in moves]
                 continue
             history = self._history(raw["id"])
             if op == mapping_module.MAP_GESTURE:
@@ -4677,7 +4695,9 @@ class Host:
                     raise ManifestError(f"a gesture starts or ends, not {e.get('gesture')!r}")
                 history.start() if e["gesture"] == "start" else history.end()
                 continue
-            to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
+            if raw["id"] not in now:
+                now[raw["id"]] = mapping_module.of(raw)
+            to = history.step(now[raw["id"]], back=op == mapping_module.MAP_UNDO)
             if to is None:                  # nothing to undo (or redo): nothing changes
                 continue
             if isinstance(to, tuple):       # a lock turned: turn it back
@@ -4686,8 +4706,14 @@ class Host:
                 out.append({"op": mapping_module.LOCK_OP, "id": raw["id"], "locked": on, **part})
             else:
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
+                now[raw["id"]] = to         # where the batch's next step of it goes from
             undoing.add(raw["id"])
         return (None if edits and not out else out), undoing
+
+    @staticmethod
+    def _sent_by(e):
+        """An edit's marks of who sent it (mapping.HAND, mapping.OSC), for the edits it stands for."""
+        return {mark: True for mark in (mapping_module.HAND, mapping_module.OSC) if e.get(mark) is True}
 
     def _blend_edits(self, before, e):
         """The blend helper's edit (mapping.MAP_BLEND) as one `map` edit per Mapping it names
@@ -4760,12 +4786,14 @@ class Host:
                 if old.get(f) is True:
                     self._history(raw["id"]).record_lock(f, True)
             if old.get(mapping_module.FIELD) != raw.get(mapping_module.FIELD):
-                ops = {e.get("op") for e in edits
-                       if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
-                # the machine's screen and whether it is on are not the calibration: no step
-                if not ops or ops - {mapping_module.MAP_SCREEN, mapping_module.MAP_ON}:
+                mine = [e for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()]
+                ops = {e.get("op") for e in mine}
+                # the machine's screen and whether it is on are not the calibration: no step; nor is what OSC
+                # moved, which would bury the window's own steps under one a message (#977)
+                if (not ops or ops - {mapping_module.MAP_SCREEN, mapping_module.MAP_ON}) and not (
+                        mine and all(e.get(mapping_module.OSC) is True for e in mine)):
                     self._history(raw["id"]).record(        # a keystone drag: points and its frame
-                        mapping_module.of(old),
+                        mapping_module.of(old), mapping_module.of(raw),
                         bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
             for f in turned:
                 if old.get(f) is not True:

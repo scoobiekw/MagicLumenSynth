@@ -48,7 +48,7 @@ def regions(state):
 
 def edits(calls):
     """The edits sent, each checked to be a hand's (so the host refuses what is locked) and without saying so."""
-    assert all(path == "/api/edit" for path, _ in calls), calls
+    assert all(path == "/api/edit" and body["outputs"] is True for path, body in calls), calls      # its Undo's (#977)
     sent = [dict(e) for _, body in calls for e in body["edits"]]
     assert all(e.pop("hand", None) is True for e in sent), calls
     return sent
@@ -72,13 +72,13 @@ def test_dragging_the_right_mappings_corner_is_one_gesture_on_it_alone_and_an_un
           canvasEdit.move([0.9, 0.05]);
           await settle();
           canvasEdit.up();
-          canvasEdit.step("map_undo", "right");                            // pressed before the end is sent: it waits
+          canvasEdit.after(() => outputsEdit([{op: "outputs_undo", hand: true}]));     // pressed before the end is sent: it waits
           await settle();
-          return {hit: hit && [hit.region.mapping, hit.region.surface, hit.part], calls, last: canvasEdit.last()};""", state)
-        assert calls["hit"] == ["right", "surface1", [1, -1]] and calls["last"] == "right"
+          return {hit: hit && [hit.region.mapping, hit.region.surface, hit.part], calls};""", state)
+        assert calls["hit"] == ["right", "surface1", [1, -1]]
         sent = edits(calls["calls"])
         assert sent[0] == {"op": "map_gesture", "id": "right", "gesture": "start"}
-        assert sent[-2:] == [{"op": "map_gesture", "id": "right", "gesture": "end"}, {"op": "map_undo", "id": "right"}]
+        assert sent[-2:] == [{"op": "map_gesture", "id": "right", "gesture": "end"}, {"op": "outputs_undo"}]
         moves = sent[1:-2]
         assert [e["op"] for e in moves] == ["map_points", "map_points"]          # the first, then the latest
         for e in moves:
@@ -100,8 +100,8 @@ def test_a_click_without_a_move_sends_no_edit(app):
     got = run_js(app, SETTLE + """
       const scene = canvasScene(STATE, null);
       const hit = down(scene, [0.8, 0.5], 20); canvasEdit.up(); await settle();
-      return {hit: hit && hit.region.mapping, calls, last: canvasEdit.last(), ahead: canvasEdit.ahead(STATE)};""", state)
-    assert got == {"hit": "right", "calls": [], "last": None, "ahead": None}
+      return {hit: hit && hit.region.mapping, calls, ahead: canvasEdit.ahead(STATE)};""", state)
+    assert got == {"hit": "right", "calls": [], "ahead": None}
 
 
 def test_a_drag_is_shown_ahead_of_the_host_until_it_has_it(app):
@@ -148,8 +148,8 @@ def test_an_arrow_nudges_the_selected_region_in_canvas_px(app):
           const scene = canvasScene(STATE, mappingList.follow(STATE));
           const target = scene.regions.find(r => r.current);
           canvasEdit.nudge(target, [1, 0], {step}); await settle();
-          return {{target: [target.mapping, target.surface], calls, last: canvasEdit.last()}};""", state)
-        assert got["target"] == ["right", "surface1"] and got["last"] == "right"
+          return {{target: [target.mapping, target.surface], calls}};""", state)
+        assert got["target"] == ["right", "surface1"]
         assert edits(got["calls"]) == [{"op": "map_transform", "id": "right", "which": "from",
                                         "points": [["surface1", n] for n in (1, 2, 3, 4)], "move": [step, 0]}]
         send(app, got["calls"])
@@ -210,7 +210,7 @@ def test_mid_drag_undo_does_nothing_and_the_next_drag_starts_after_the_last_ones
     got = run_js(app, SETTLE + """
       const scene = canvasScene(STATE, null), r = 20;
       down(scene, [0.8, 0.5], r); canvasEdit.move([0.81, 0.5]); await settle();
-      canvasEdit.step("map_undo", "right");
+      canvasEdit.after(() => outputsEdit([{op: "outputs_undo"}]));
       canvasEdit.up();                                                  // its end goes out now...
       down(scene, [0.8, 0.5], r); canvasEdit.move([0.82, 0.5]);   // ...and this waits for it
       await settle(); canvasEdit.up(); await settle();

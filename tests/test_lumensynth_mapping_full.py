@@ -304,7 +304,7 @@ def test_in_a_narrow_tile_the_side_columns_fold_away(app):
         assert side < stage < left and page.size("#mapping .map-stage")[1] >= 120
         assert not page.shown("#mapping .map-fold")
         page_probe.open_output(browser)
-        assert page.shown("#mapping .proj-add") and not page.shown("#mapping .map-side")       # its list adds one (#975)
+        assert not page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
         fold = "[...document.querySelectorAll('#mapping .map-fold')].find(b => b.textContent === '{}')"
         page.js(f"({fold.format('Lists')}).click()")
         assert page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")

@@ -217,7 +217,7 @@ const mapWizard = (() => {
   }
 
   // ---- presses
-  const edit = edits => api("/api/edit", {edits});
+  const edit = outputsEdit;
   // Fit to a surface on (#973), by hand as the pane's own switch: refused as a corner's drag would be
   const fit = id => edit([{op: "map_fit", id, fit: true, hand: true}]);
   const set = (id, pid, value) => send(CFG.control.param.replace("{instance}", id).replace("{param}", pid), value);

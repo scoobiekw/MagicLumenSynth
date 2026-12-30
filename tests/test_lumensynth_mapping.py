@@ -312,17 +312,17 @@ def test_a_gesture_coalesces_only_point_moves_and_a_lost_end_times_out(ctx):
     now = [0.0]
     history = mapping.History(clock=lambda: now[0])
     history.start()
-    history.record("a", points_only=True)
-    history.record("b", points_only=True)               # the same drag
-    assert history.undo == ["a"]
-    history.record("c", points_only=False)              # another kind of edit: the drag is over
-    history.record("d", points_only=True)
-    assert history.undo == ["a", "c", "d"]
+    history.record("a", "b", points_only=True)
+    history.record("b", "c", points_only=True)          # the same drag
+    assert [(s.before, s.after) for s in history.undo] == [("a", "c")]
+    history.record("c", "d", points_only=False)         # another kind of edit: the drag is over
+    history.record("d", "e", points_only=True)
+    assert [s.before for s in history.undo] == ["a", "c", "d"]
     history.start()
-    history.record("e", points_only=True)
+    history.record("e", "f", points_only=True)
     now[0] += mapping.GESTURE_IDLE + 1                  # its end never came
-    history.record("f", points_only=True)
-    assert history.undo == ["a", "c", "d", "e", "f"]
+    history.record("f", "g", points_only=True)
+    assert [s.before for s in history.undo] == ["a", "c", "d", "e", "f"]
 
 
 def test_a_failed_batch_leaves_the_undo_as_it_was(ctx):

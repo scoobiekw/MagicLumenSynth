@@ -72,7 +72,7 @@ def test_the_palette_picks_a_colour_and_the_outline_takes_it(app):
     was = instance(state, "right")["mapping"]["colour"]
     pick = next(c for c in palette if c not in {was, instance(state, "left")["mapping"]["colour"]})
     calls = run_js(app, f"await mappingList.setColour('right', {json.dumps(pick)}); return calls;", state)
-    assert calls == [["/api/edit", {"edits": [{"op": "color", "id": "right", "color": pick}]}]]
+    assert calls == [["/api/edit", {"edits": [{"op": "color", "id": "right", "color": pick}], "outputs": True}]]
     send(app, calls)
     try:
         state = app.json("/api/state")
@@ -115,7 +115,7 @@ def test_solo_and_hide_change_what_is_drawn_and_shaded_and_are_gone_after_a_relo
 def test_lock_survives_a_reload_and_a_locked_region_cant_be_picked_and_shows_a_lock(app):
     state = app.json("/api/state")
     calls = run_js(app, "await mappingList.lock('left', true); return calls;", state)
-    assert calls == [["/api/edit", {"edits": [{"op": "lock", "id": "left", "locked": True}]}]]
+    assert calls == [["/api/edit", {"edits": [{"op": "lock", "id": "left", "locked": True}], "outputs": True}]]
     send(app, calls)
     try:
         state = app.json("/api/state")                              # a reload

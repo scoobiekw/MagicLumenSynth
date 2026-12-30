@@ -195,16 +195,24 @@ class History:
             return before == after
         return {UNDO: just(self.undo), REDO: just(self.redo)}
 
-    def record(self, label, before, after):
+    def record(self, label, before, after, at=None):
         """Keep a batch that changed `before` into `after` as a step, if it changed the graph's
         structure or layout; a new step clears the redo steps. The two are kept as they are, not
         copied, and may share what the batch left alone: patches of the Host's own, which nothing
-        changes after."""
+        changes after. `at`: the Outputs window's stamp for a step made in it (outputs_undo.py), else
+        None. Returns whether there was a step to keep."""
         if structure(before) == structure(after):
-            return
-        self.undo.append({"label": label, "before": _graph(before), "after": _graph(after)})
+            return False
+        self.undo.append({"label": label, "before": _graph(before), "after": _graph(after), "at": at})
         del self.undo[:-LIMIT]
         self.redo = []
+        return True
+
+    def stamped(self, back):
+        """The newest step Undo (back) or Redo would come to that was made in the Outputs window:
+        (its stamp, its label, whether it is the very next one), or None."""
+        steps = self.undo if back else self.redo
+        return next(((s["at"], s["label"], s is steps[-1]) for s in reversed(steps) if s.get("at") is not None), None)
 
     def record_values(self, label, changes):
         """Keep a reset as a step: `changes`, [(instance id, parameter id, value before, value
@@ -251,7 +259,15 @@ class History:
             raise ManifestError(f"can't {word} {step['label']}: the node graph has changed since")
         return restore(current, wanted), step["label"]
 
-    def moved(self, back):
-        """Undo (back) or Redo applied: its step goes to the other side."""
+    def unstamp(self, at):
+        """A step made in the Outputs window (its stamp `at`) that the window has taken back without it."""
+        for step in self.undo + self.redo:
+            if step.get("at") == at:
+                step["at"] = None
+
+    def moved(self, back, at=None):
+        """Undo (back) or Redo applied: its step goes to the other side. `at`: the batch's stamp, a
+        step made in the Outputs window's from now on."""
         src, dst = (self.undo, self.redo) if back else (self.redo, self.undo)
-        dst.append(src.pop())
+        step = src.pop()
+        dst.append(step if step.get("at") is None else {**step, "at": at})

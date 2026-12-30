@@ -114,8 +114,8 @@ ACTIONS = (
     # anywhere in it; in the Camera view none of the stage's but Undo and Redo, and none while
     # drawing a mask (its Enter, Esc and Backspace are Fixed keys). In All outputs (#974) those that work on
     # a surface's points or a mask do nothing
-    Action("map_undo", "Undo in the Outputs window: the last change to the open Viewport Out, or in All outputs to the one "
-                       "changed last (while the window has the focus)", MAPPING, ("Mod+Z",), True),
+    Action("map_undo", "Undo in the Outputs window: the last thing done in it, on any output (while the window has the "
+                       "focus)", MAPPING, ("Mod+Z",), True),
     Action("map_redo", "Redo in the Outputs window", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
     *(Action(f"map_nudge_{way}{size}", f"Nudge the Outputs window's selected points (or the picked keystone corner), or "
                                        f"in All outputs the picked viewport, {way}{says}", MAPPING, (mod + key,), True)

@@ -152,14 +152,18 @@ HTTP API (JSON in and out):
                               The running patch is still kept as last_patch.json (settings.py)
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
                               display names, and whether the app's own window is on it
-  POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
+  POST /api/edit              {"edits": [...], "outputs"?}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame", "added":
                               the ids of the instances it added} (the frame: in every frame after
                               it) or {"ok": false, "error"}: nothing changed. A batch that gives
                               a box a position pins the boxes without one where they are drawn
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
-                              (graph_history.py; state's "history" names their steps)
+                              (graph_history.py; state's "history" names their steps). "outputs":
+                              true on one made in the Outputs window: a step of that window's Undo,
+                              [{"op": "outputs_undo"}] and [{"op": "outputs_redo"}] (outputs_undo.py),
+                              whose answer adds "stepped": {"ids": the Viewport Outs changed, "what":
+                              the node graph's step taken, "passed": one that couldn't be}
   POST /api/output/add        {"picture": [instance, output], "over": "screen" or one of
                               sends.FEEDS, "screen": {"name", "x", "y", "width", "height"} for a
                               screen, {} for a window}: + Add output (new_output.py, #975): a Viewport
@@ -469,6 +473,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import outputs_undo
 from . import page_source
 from . import page_state
 from . import patch as patch_file
@@ -2745,7 +2750,7 @@ class App:
         except KeyError:
             return []
 
-    def edit(self, edits):
+    def edit(self, edits, outputs=False):
         if not isinstance(edits, list):
             return {"ok": False, "error": "edits are a list"}
 
@@ -2755,15 +2760,16 @@ class App:
         def apply():
             before = set(ids())
             if node_graph.positions(edits):     # a box given a position: the boxes without one stay put (#436)
-                self.host.edit(lambda patch: node_graph.pins(self.host) + edits)
+                self.host.edit(lambda patch: node_graph.pins(self.host) + edits, outputs=outputs)
             else:
-                self.host.apply_edits(edits)
-            return self.frame, [i for i in ids() if i not in before]
+                self.host.apply_edits(edits, outputs=outputs)
+            stepped = self.host.outputs_stepped if outputs_undo.op_of(edits) is not None else None
+            return self.frame, [i for i in ids() if i not in before], stepped
         ok, result = self.on_frame_thread(apply)
         if not ok:
             return {"ok": False, "error": result}
-        frame, added = result
-        return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
+        frame, added, stepped = result          # added: the page selects a new box (#436)
+        return {"ok": True, "frame": frame, "added": added, **({} if stepped is None else {"stepped": stepped})}
 
     @needs_host
     def add_output(self, host, body):
@@ -3204,7 +3210,7 @@ def _handler(app):
             if path == "/api/patch/new":
                 return self._json(app.new_patch())
             if path == "/api/edit":
-                return self._json(app.edit(body.get("edits")))
+                return self._json(app.edit(body.get("edits"), outputs=body.get("outputs") is True))
             if path == "/api/output/add":
                 return self._json(app.add_output(body))
             if path == "/api/map_pointer":

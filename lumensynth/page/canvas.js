@@ -11,6 +11,10 @@
 // test_card parameter, as the window's buttons set them), and solo and hide, the page's view state:
 // kept here only, so not saved, not undoable and gone after a reload. drawn() is what they leave in
 // All outputs: the solo one alone, else every one not hidden.
+// an edit made in the Outputs window: among the steps its Undo takes back, whichever output it is on
+// (outputs_undo.py, #977)
+const outputsEdit = edits => api("/api/edit", {edits, outputs: true});
+
 const mappingList = (() => {
   let picked = null, seen = null;           // the Mapping picked; the selection (n) last followed
   let soloed = null;                        // the Mapping shown alone, or null
@@ -27,8 +31,8 @@ const mappingList = (() => {
   }
   const solo = id => { soloed = soloed === id ? null : id; };
   const hide = id => { if (!hidden.delete(id)) hidden.add(id); };
-  const setColour = (id, c) => api("/api/edit", {edits: [{op: "color", id, color: c}]});
-  const lock = (id, locked) => api("/api/edit", {edits: [{op: "lock", id, locked: !!locked}]});
+  const setColour = (id, c) => outputsEdit([{op: "color", id, color: c}]);
+  const lock = (id, locked) => outputsEdit([{op: "lock", id, locked: !!locked}]);
   const flipped = {};                      // "id/pid" -> {value, at}: the value sent last
   function flip(s, id, pid) {               // a toggle parameter of Mapping id: on if off, else off
     const inst = all(s).find(i => i.id === id), key = `${id}/${pid}`;
@@ -354,16 +358,15 @@ function viewportControls(send) {
 // and the other regions' (boxLines). ahead(state): the drag's points as last sent, or null once the host
 // shows them (a state asked for before the last send may come after it) or a second has gone since it
 // was let go. nudge() moves a region by map_transform "from", in canvas px; false when it sends nothing.
-// step() undoes or redoes (`op`) on a Viewport Out: nothing mid-drag (the drag's next move would undo
+// after() runs an Undo or a Redo (an async function): not mid-drag (the drag's next move would undo
 // it); pressed as a drag is let go, before all of it has reached the host, it waits for it. Every edit
-// goes out in order, the gesture's end too, so the next drag's start can't overtake it. last(): the
-// Viewport Out edited last in this window (did()).
+// goes out in order, the gesture's end too, so the next drag's start can't overtake it.
 const canvasEdit = (() => {
   let drag = null;                          // {mapping, surface, part, x0, y0, points, box, size, one: 1:1, shape, lines}, px
   let sent = null;                          // {mapping, surface, points: [[n, x, y]...], x, y, until}: ahead()'s
-  let inflight = false, pending = null, gesture = null, last = null;
-  let steps = [];                           // undos and redos waiting for the drag just let go to land: [op, id]
-  const edit = edits => api("/api/edit", {edits: edits.map(e => ({...e, hand: true}))});
+  let inflight = false, pending = null, gesture = null;
+  let steps = [];                           // undos and redos waiting for the drag just let go to land
+  const edit = edits => outputsEdit(edits.map(e => ({...e, hand: true})));
   function take(region, part, p, scene) {
     const [w, h] = scene.size, points = region.points.map(q => [q[0] * w, q[1] * h]);
     steps = []; sent = null;
@@ -416,7 +419,7 @@ const canvasEdit = (() => {
     pending = null; inflight = true;
     const before = gesture && gesture !== id ? [{op: "map_gesture", id: gesture, gesture: "end"}] : [];
     const start = gesture === id ? [] : [{op: "map_gesture", id, gesture: "start"}];
-    gesture = id; last = id;
+    gesture = id;
     try { await edit(before.concat(start, edits)); } catch (err) { /* the app is stopping */ }
     inflight = false;
     if (pending) pump();
@@ -427,24 +430,22 @@ const canvasEdit = (() => {
     gesture = null; inflight = true;
     try {
       await edit([{op: "map_gesture", id, gesture: "end"}]);
-      while (steps.length) { const [op, on] = steps.shift(); await edit([{op, id: on}]); }
+      while (steps.length) await steps.shift()();
     } catch (err) { /* stopping */ }
     inflight = false;
     if (pending) pump();
   }
   function nudge(r, [dx, dy], step) {
     if (!r || r.locked) return false;
-    last = r.mapping;
     edit([{op: "map_transform", id: r.mapping, which: "from", points: r.points.map((_, i) => [r.surface, i + 1]),
                   move: [dx * step, dy * step]}]).catch(() => { /* stopping */ });
   }
-  function step(op, id) {
+  function after(step) {
     if (drag) return;
-    if (gesture || inflight) { steps.push([op, id]); return; }
-    edit([{op, id}]).catch(() => { /* stopping */ });
+    if (gesture || inflight) steps.push(step);
+    else step().catch(() => { /* stopping */ });
   }
-  return {take, move, ahead, up, nudge, step, did: id => { last = id; }, last: () => last,
-          dragging: () => !!drag, busy: () => !!drag || !!gesture || inflight};
+  return {take, move, ahead, up, nudge, after, dragging: () => !!drag};
 })();
 // The host's Overlap picture of the scene's picture (#464; Host.overlap: how many Mappings show
 // each pixel), less the hidden Mappings (#465), stamped with the regions it is made from (not the

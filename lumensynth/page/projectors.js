@@ -44,7 +44,7 @@ const projectorList = (() => {
     update(state);
   }
   const windows = (id, now, ...screens) =>
-    said(id, api("/api/edit", {edits: screens.map(screen => ({op: "map_screen", id, screen}))}), now);
+    said(id, outputsEdit(screens.map(screen => ({op: "map_screen", id, screen}))), now);
 
   // what a line's On reads once its window and feed are so, ahead of the next poll (as
   // projector_list.py says it)
@@ -62,11 +62,11 @@ const projectorList = (() => {
   }
   function turn(id, on) {
     const l = line(id), screened = l.kind === "window";
-    return said(id, api("/api/edit", {edits: [{op: "map_on", id, on}]}), switches(l, screened, on && screened, !on));
+    return said(id, outputsEdit([{op: "map_on", id, on}]), switches(l, screened, on && screened, !on));
   }
   // ---- what rebuilds the patch: adding, removing and the picture (#975)
   const locked = () => !!(state.edit_lock && state.edit_lock.locked);
-  const rebuild = (id, edits) => said(id, api("/api/edit", {edits}), {});
+  const rebuild = (id, edits) => said(id, outputsEdit(edits), {});
   const remove = id => rebuild(id, [{op: "remove_instance", id}]);
   async function add(value) {
     const picture = on.shown() || (outputPictures(state)[0] || {}).from;
@@ -119,7 +119,7 @@ const projectorList = (() => {
     picture.disabled = remove.disabled = !!why;
     setTitle(picture, why || (held ? "The picture its first surface shows; its other surfaces keep theirs" : "The picture it shows"));
     remove.setAttribute("aria-label", `Remove ${name}`);
-    setTitle(remove, why || "Remove this output. Edit > Undo brings it back as it was");
+    setTitle(remove, why || "Remove this output. Undo brings it back as it was");
   }
   const dark = (id, on) => said(id, send(param(id, "blackout"), on ? 1 : 0), {blackout: on});
 
