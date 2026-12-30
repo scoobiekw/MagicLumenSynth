@@ -333,7 +333,7 @@ An Output that takes parts of its input pictures, each its **viewport**, and pla
 _Avoid_: Mapping (the box), mapper, warp output, projector output
 
 **Feed**, **Send over**:
-What a Viewport Out sends to other software or the network beside a screen (#976): its **Send over** (`send_over`) picks this computer's own system (Spout or Syphon; kept as `host`, so a patch made on one sends on the other), NDI, OMT or nothing, under its sender name. Absent from a patch it is the computer's own; the Outputs pane's guide starts one it adds for a screen on nothing. The choices are `sends.FEEDS`, so another system is added there. A Viewport Out's **On** covers its **Projector window** and its feed (the `map_on` edit; `feed: false` in its mapping while off).
+What a Viewport Out sends to other software or the network beside a screen (#976): its **Send over** (`send_over`) picks this computer's own system (Spout or Syphon; kept as `host`, so a patch made on one sends on the other), NDI, OMT or nothing, under its sender name. Absent from a patch it is the computer's own; the Outputs window's guide starts one it adds for a screen on nothing. The choices are `sends.FEEDS`, so another system is added there. A Viewport Out's **On** covers its **Projector window** and its feed (the `map_on` edit; `feed: false` in its mapping while off).
 _Avoid_: protocol, output type, sender (that is its name)
 
 **Surface**:
