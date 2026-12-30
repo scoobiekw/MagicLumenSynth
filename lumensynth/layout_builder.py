@@ -801,7 +801,7 @@ def _copy_of(doc, fresh, page, op):
     return w
 
 
-SIZES = {"fader": (48, 200), "button": (96, 44), "xy": (200, 200), "joystick": (200, 200), "colour_pad": (200, 260), "text": (200, 40)}   # an added control's
+SIZES = {"fader": (48, 200), "button": (96, 44), "xy": (200, 200), "joystick": (200, 200), "colour_pad": (96, 44), "text": (200, 40)}   # an added control's
 STEP = (80, 44)                                 # and a choice's step's: its name and rule 5's 44 points
 INPUT = 44                                      # a Router's input's, a number
 

@@ -103,7 +103,8 @@ def test_the_instrument_has_a_picker_for_each_patterns_colour_and_background_on_
     assert {page for _, _, page in found.values()} == {"colours:inputs"}
     page = next(p for p in doc["pages"] if p["id"] == "colours:inputs")
     assert (page["title"], page["menu"], info["left_out"]) == ("Colors", "inputs", [])
-    assert all(w["settings"] == {"picker": True} for w, _, _ in found.values())
+    assert all(w["settings"] == {"picker": True, "popout": True} for w, _, _ in found.values())
+    assert all(frame[2:] == [44, 44] for _, frame, _ in found.values())     # a button each: its picker opens over the page
     beside = {w["bind"]["address"] for w, _ in controller_layout.placed(page) if w["kind"] == "fader"}
     assert beside == {f"/lumensynth/{i}/background_opacity" for i in PATTERNS}      # a Background shows once it is up
     assert not controller_layout.warnings(doc)
@@ -111,7 +112,7 @@ def test_the_instrument_has_a_picker_for_each_patterns_colour_and_background_on_
 
 def test_more_colours_than_a_page_holds_go_on_a_second_that_is_edited_on_its_own(host):
     patch = bundled.read(INSTRUMENT)
-    more = [f"more{k}" for k in range(1, 4)]
+    more = [f"more{k}" for k in range(1, 17)]
     patch["instances"] += [{"id": i, "module": "pattern"} for i in more] + [{"id": "extra", "module": "matrix"}]
     patch["wires"] += [{"from": [i, "picture"], "to": ["extra", f"input{k}"]} for k, i in enumerate(more, 1)]
     patch["wires"].append({"from": ["extra", "output1"], "to": ["side_a_src1", "input8"]})
@@ -143,7 +144,36 @@ def test_a_background_picked_on_another_page_leaves_no_opacity_alone_on_the_colo
     assert there == {f"/lumensynth/{i}/{p}" for i in PATTERNS[1:] for p in ("color", "background", "background_opacity")} | {"/lumensynth/gen_spiral/color"}
 
 
-def test_a_pickers_parts_are_touch_targets_in_its_frame_clear_of_each_other(instrument):
+def test_a_colours_button_is_the_patchs_colour_and_opens_its_picker_beside_it(instrument):
+    root, _, doc, _ = generated(instrument)
+    page = next(n for n in every(root) if any(prop(c, "name") == "gen_circles_color_swatch" for c in n[5]))
+    kids = {prop(n, "name"): n for n in page[5]}
+    button, panel = kids["gen_circles_color_swatch"], kids["gen_circles_color_picker_panel"]
+    assert prop(button, "script") == touchosc_export.SWATCH_SCRIPT and prop(panel, "visible") is False
+    now = instrument.graph.instances["gen_circles"].values.targets["color"]
+    assert list(prop(button, "color"))[:3] == pytest.approx([int(now[k:k + 2], 16) / 255 for k in (1, 3, 5)], abs=0.21)     # a near black, lighter
+    assert page[5].index(panel) > max(k for k, n in enumerate(page[5]) if not prop(n, "name").endswith("_picker_panel"))     # over the page
+    x, y, w, h = prop(page, "frame")
+    assert list(prop(panel, "frame")) == [0, 0, w, h]
+    inside = {prop(n, "name"): n for n in panel[5]}
+    assert {"gen_circles_color", "gen_circles_color_sat", "gen_circles_color_colour1", "gen_circles_color_colour8"} <= set(inside)
+    bx, by, bw, bh = prop(inside["gen_circles_color_picker_panel_back"], "frame")
+    a, b, c, d = prop(button, "frame")
+    assert bx >= a + c or bx + bw <= a or by >= b + d                       # clear of the button, so its colour shows as it is picked
+    assert bx >= 0 and by >= 0 and bx + bw <= w and by + bh <= h
+    shield = inside["gen_circles_color_picker_panel_shield"]                # a tap anywhere else closes it
+    assert (prop(shield, "script"), prop(shield, "tag")) == (touchosc_export.TIMING_SCRIPT, "gen_circles_color_picker_panel")
+
+
+def test_colours_take_no_more_room_than_buttons_do(instrument):
+    """The maintainer (2026-12-29): "show current color on a button, have the picker on a pop out. no reason to take all that screen real estate"."""
+    _, _, doc, _ = generated(instrument)
+    page = next(p for p in doc["pages"] if p["id"] == "colours:inputs")
+    cards = [f for w, f in controller_layout.placed(page) if w["kind"] == "container"]
+    assert len(cards) == len(PATTERNS) and all(f[2] <= 330 for f in cards)      # its two colours and a fader: about 480 as pads
+
+
+def test_a_pickers_parts_are_touch_targets_clear_of_each_other(instrument):
     root, _, doc, _ = generated(instrument)
     nodes = {prop(n, "name"): n for n in every(root)}
     for i in PATTERNS:
@@ -155,9 +185,7 @@ def test_a_pickers_parts_are_touch_targets_in_its_frame_clear_of_each_other(inst
             for k, a in enumerate(frames):
                 for b in frames[k + 1:]:
                     assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]
-            x, y, w, h = pickers(doc)[f"/lumensynth/{i}/{p}"][1]
-            assert (max(f[0] + f[2] for f in frames) - min(f[0] for f in frames), max(f[1] + f[3] for f in frames) - min(f[1] for f in frames)) == (w, h)
-            assert w >= 194 and h >= 194
+            assert frames[0][2] >= 194 and frames[0][3] >= 150             # the pad: a finger places a colour on it
 
 
 def test_a_colour_a_groups_control_plays_has_its_picker_on_its_card(host):
@@ -300,9 +328,14 @@ def test_the_library_adds_a_picker_and_a_pad_added_before_there_was_one_stays_a_
     page = next(p["id"] for p in fresh["pages"])
     section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": page, "at": [100, 100], "bind": {"address": "/lumensynth/p1/color"}}, offered)
     added = next(w for p in section["pages"] for w, _ in controller_layout.placed(p) if w["kind"] == "colour_pad")
-    assert added["settings"] == {"picker": True}
+    assert added["settings"] == {"picker": True, "popout": True}
     maker = layout_controls.Maker(host.patch(), dict(host.graph.instances))
-    names = [prop(n, "name").split("_")[-1] for n in maker.make("t", added, [added["bind"]], added["frame"], (1, 1, 1))]
+    made = maker.make("t", added, [added["bind"]], added["frame"], (1, 1, 1))
+    assert [prop(n, "name") for n in made] == ["t_swatch", "t_name", "t_picker_panel"]
+    inside = [prop(n, "name") for n in made[-1][5]]
+    assert {"t", "t_sat", *(f"t_colour{k}" for k in range(1, 9))} <= set(inside) and "t_name" not in inside
+    beside = {**added, "settings": {"picker": True}}                        # one added before it opened from a button stays as it was
+    names = [prop(n, "name").split("_")[-1] for n in maker.make("t", beside, [beside["bind"]], [0, 0, 200, 260], (1, 1, 1))]
     assert names == ["t", "sat", *(f"colour{k}" for k in range(1, 9)), "name"]
     bare = {k: v for k, v in added.items() if k != "settings"}
     assert [prop(n, "name") for n in maker.make("t", bare, [bare["bind"]], [0, 0, 160, 120], (1, 1, 1))] == ["t", "t_name"]
@@ -315,19 +348,63 @@ def test_a_picker_added_to_a_generated_page_has_the_page_ask_for_the_saved_colou
                                                    "bind": {"address": "/lumensynth/side_a_black/color"}}, offered)
     maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
     assert layout_tree.arrange(root, section, maker=maker) == []
-    home = next(n for n in every(root) if any(prop(c, "script") == touchosc_export.SAVED_COLOUR_SCRIPT and "made~" in prop(c, "name") for c in n[5]))
+    home = next(n for n in every(root) if any(prop(c, "script") == touchosc_export.SWATCH_SCRIPT and "made~" in prop(c, "name") for c in n[5]))
     assert {"side_a_black", "saved_color"} <= set(prop(home, "tag").split())
 
 
-def test_a_picker_moved_and_resized_takes_its_parts_along(instrument):
+def test_a_colour_added_low_on_a_tall_page_opens_beside_its_button_over_the_whole_page(instrument):
+    root, _, fresh, offered = generated(instrument)
+    page = next(p for p in fresh["pages"] if p["id"] == "colours:inputs")
+    section, _ = layout_builder.edit(None, fresh, {"do": "add", "page": page["id"], "at": [700, 600], "bind": {"address": "/lumensynth/side_a_black/color"}}, offered)
+    maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
+    assert layout_tree.arrange(root, section, maker=maker) == []
+    home = next(n for n in every(root) if any((prop(c, "name") or "").endswith("_swatch") and "made~" in prop(c, "name") for c in n[5]))
+    button = next(n for n in home[5] if "made~" in prop(n, "name") and prop(n, "name").endswith("_swatch"))
+    panel = next(n for n in home[5] if prop(n, "name") == prop(button, "name").replace("_swatch", "_picker_panel"))
+    assert prop(panel, "frame")[2:] == prop(home, "frame")[2:] and home[5][-1] is panel
+    _, by, _, bh = prop(next(n for n in panel[5] if prop(n, "name").endswith("_back")), "frame")
+    assert by <= prop(button, "frame")[1] <= by + bh <= prop(home, "frame")[3]
+
+
+def test_a_copy_of_a_colours_button_opens_a_picker_of_its_own_beside_it(instrument):
+    root, _, fresh, offered = generated(instrument)
+    page = next(p for p in fresh["pages"] if p["id"] == "colours:inputs")
+    source = next(w for w, _ in controller_layout.placed(page) if w["kind"] == "colour_pad")
+    section, _ = layout_builder.edit(None, fresh, {"do": "copy", "page": page["id"], "id": source["id"]}, offered)
+    maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
+    assert layout_tree.arrange(root, section, maker=maker) == []
+    home = next(n for n in every(root) if any("made~" in (prop(c, "name") or "") for c in n[5]))
+    names = [prop(c, "name") for c in home[5]]
+    assert len(names) == len(set(names))
+    button = next(c for c in home[5] if "made~" in prop(c, "name") and prop(c, "name").endswith("_swatch"))
+    panel = next(c for c in home[5] if prop(c, "name") == prop(button, "name").replace("_swatch", "_picker_panel"))
+    shield, pad = panel[5][0], next(c for c in panel[5] if prop(c, "name") == prop(button, "name").removesuffix("_swatch"))
+    assert prop(shield, "tag") == prop(panel, "name") and f"colour:{source['bind']['address']}" in prop(pad, "tag")
+
+
+def test_a_full_picker_on_a_page_edited_before_stays_one(instrument):
     root, _, fresh, offered = generated(instrument)
     w, frame, page = pickers(fresh)["/lumensynth/gen_circles/background"]
-    to = [frame[0] + 8, frame[1], frame[2] / 2, frame[3] / 2]
+    section, _ = layout_builder.edit(None, fresh, {"do": "move", "page": page, "id": w["id"], "frame": [500, 100, 200, 240]}, offered)
+    mine = next(v for p in section["pages"] for v, _ in controller_layout.placed(p) if v["id"] == w["id"])
+    mine["settings"] = {"picker": True}
+    maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
+    assert layout_tree.arrange(root, section, maker=maker) == []
+    now, at, _ = pickers(layout_tree.from_tree(root))["/lumensynth/gen_circles/background"]
+    assert now["settings"] == {"picker": True} and at[2:] == pytest.approx([200, 240], abs=1.5)
+
+
+def test_a_colours_button_moved_and_renamed_takes_its_picker_along(instrument):
+    root, _, fresh, offered = generated(instrument)
+    w, frame, page = pickers(fresh)["/lumensynth/gen_circles/background"]
+    to = [frame[0] + 8, frame[1], 88, 60]
     section, _ = layout_builder.edit(None, fresh, {"do": "move", "page": page, "id": w["id"], "frame": to}, offered)
     maker = layout_controls.Maker(instrument.patch(), dict(instrument.graph.instances))
     assert layout_tree.arrange(root, section, maker=maker) == []
-    at = pickers(layout_tree.from_tree(root))["/lumensynth/gen_circles/background"][1]
-    assert at == pytest.approx(controller_layout_frame(section, w["id"]), abs=1.5)
+    now, at, _ = pickers(layout_tree.from_tree(root))["/lumensynth/gen_circles/background"]
+    assert at == pytest.approx(controller_layout_frame(section, w["id"]), abs=1.5) and now["settings"] == {"picker": True, "popout": True}
+    names = [prop(n, "name") for n in every(root)]
+    assert names.count("gen_circles_background_picker_panel") == names.count("gen_circles_background") == 1
 
 
 def controller_layout_frame(section, wid):
