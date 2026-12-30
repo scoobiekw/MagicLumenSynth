@@ -666,6 +666,7 @@ uniform float check;        // the blend check's flat colour, linear light; < 0:
 uniform int meshed;         // 1: drawn as its mesh, which gives the picture's position
 uniform int exact;          // 1: a 1:1 surface (#972): the picture's pixels are copied, not sampled
 uniform ivec2 from_px;      // ... from this far right of and above the output's (GL, y up)
+uniform int straight;       // 1: Fit to a surface is off (#973): past the picture's edge is black
 in vec2 mesh_grid;
 uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
 uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
@@ -698,9 +699,13 @@ void main() {
     for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
     vec2 at = r.xy / r.z;
-    // past the picture's edge a copy takes its last pixels, as the sampler does
+    // past the picture's edge: drawn straight it is black (#973); fitted, a copy takes its last
+    // pixels, as the sampler does
+    ivec2 copied = ivec2(gl_FragCoord.xy) + from_px;
+    if (straight == 1 && (exact == 1 ? any(lessThan(copied, ivec2(0))) || any(greaterThanEqual(copied, textureSize(source, 0)))
+                                     : any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0))))) discard;
     picture = (check < 0.0 ? lumen_picture(exact == 1
-                   ? texelFetch(source, clamp(ivec2(gl_FragCoord.xy) + from_px, ivec2(0), textureSize(source, 0) - 1), 0)
+                   ? texelFetch(source, clamp(copied, ivec2(0), textureSize(source, 0) - 1), 0)
                    : texture(source, vec2(at.x, 1.0 - at.y)), source_kind)
                            : vec4(vec3(check), 1.0)) * opacity;
     // soft edges, in the input region's own 0..1 space (uv): they follow the content through
@@ -898,6 +903,7 @@ class MappingService(SendService):
         self.blank = ctx.texture((1, 1), 4)     # bound for a blend check on a surface with no wire
         self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
         self._checked = (None, None)            # (field, normalized) as last checked: see _mapping (#707)
+        self._as_drawn = (None, None)           # (normalized, what is drawn of it): see _shown
         self._meshes = []                       # the mesh vertex buffers and arrays it made
         self.mask_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + MASK)
         self.apply_program = graph.program(vertex_shader=VERTEX, fragment_shader=PRELUDE + APPLY_MASK)
@@ -936,6 +942,16 @@ class MappingService(SendService):
             self._checked = (raw, normalized)
         return normalized
 
+    def _shown(self, raw):
+        """What of the mapping field `raw` is drawn (mapping.drawn: all of it, or with Fit to a
+        surface off its first surface, straight). Shared, as _mapping's is."""
+        normalized = self._mapping(raw)
+        checked, shown = self._as_drawn
+        if checked is not normalized:
+            shown = mapping_module.drawn(normalized)
+            self._as_drawn = (normalized, shown)
+        return shown
+
     def _geometry(self, raw):
         """[(surface, mesh vertex array or None, its uniforms that don't change from frame to
         frame as ((name, value), ...))] for the surfaces of the instance's mapping field `raw`
@@ -947,7 +963,7 @@ class MappingService(SendService):
             obj.release()
         self._meshes = []
         out = []
-        for s in self._mapping(raw)["surfaces"]:
+        for s in self._shown(raw)["surfaces"]:
             pin, region = regions.homography(regions.UNIT, s["to"]), regions.homography(regions.UNIT, s["from"])
             if pin is None or region is None:
                 continue                        # a degenerate quad: nothing to draw
@@ -985,7 +1001,10 @@ class MappingService(SendService):
                             ("blend_gamma", tuple(g * float(params[f"blend_gamma_{c}"]) for c in "rgb"))):
             if prog.get(name, None) is not None:
                 prog[name].value = value
-        check = BLEND_CHECK["off" if card is not None else params.get("blend_check", "off")]
+        check = BLEND_CHECK["off" if card is not None or not mapping[mapping_module.FIT]
+                            else params.get("blend_check", "off")]
+        if prog.get("straight", None) is not None:
+            prog["straight"].value = int(not mapping[mapping_module.FIT])
         blend = None if card is not None else self._blend_map(mapping.get(mapping_module.BLEND_MAP))
         if blend is not None:
             blend.use(1)
@@ -1221,7 +1240,7 @@ class MappingService(SendService):
     def _dtype(self, inst):
         """The output's texture: 32-bit where a 1:1 surface copies a 32-bit picture, so that it
         arrives to the last digit (#972), else 16-bit."""
-        for s in self._mapping(inst.extra.get(mapping_module.FIELD))["surfaces"]:
+        for s in self._shown(inst.extra.get(mapping_module.FIELD))["surfaces"]:
             if mapping_module.PIXELS in s:
                 wire = self.graph.wire_texture(inst, f"picture{s['input']}")
                 if wire is not None and wire[0].dtype == "f4":
@@ -1248,17 +1267,18 @@ class MappingService(SendService):
             self.picture_fbo.use()
             self._scan_pattern(pattern, size)
         elif not params["blackout"]:            # else black, under the edit overlay
-            mapping = self._mapping(inst.extra.get(mapping_module.FIELD))
+            mapping = self._shown(inst.extra.get(mapping_module.FIELD))
             if params["test_card"]:
                 self.picture_fbo.use()
                 self._test_card(inst, mapping, size, params)     # instead of the picture
             else:
                 self._draw(inst, mapping, size, params)
-            if params["black_level"] > 0 and not params["test_card"]:
+            if params["black_level"] > 0 and not params["test_card"] and mapping[mapping_module.FIT]:
                 self._black_level(params["black_level"])    # before the masks: they stay black
             self.picture_fbo.use()              # the output alone: self.zone stays as drawn
             self._masks(mapping["masks"], size)     # over either: the card shows what the masks leave
-        if params["edit"] and pattern is None:
+        # no corners to edit with Fit to a surface off, so no outlines
+        if params["edit"] and pattern is None and self._shown(inst.extra.get(mapping_module.FIELD))[mapping_module.FIT]:
             self.picture_fbo.use()
             self._edit_overlay(inst, size)
         self.output.use(unit)

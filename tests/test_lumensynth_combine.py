@@ -192,7 +192,8 @@ def test_a_corner_pulled_past_its_tile_never_spills_onto_the_next_projector(host
 
 
 def test_the_edit_overlay_stays_in_its_tile(host):
-    host.load_patch(combined(sources=((0, 0, 0), (0, 0, 0))))
+    fitted = {"surfaces": [{"id": "surface1"}], "fit": True}                # outlines are a fitted one's (#973)
+    host.load_patch(combined(sources=((0, 0, 0), (0, 0, 0)), mapping={1: fitted}))
     host.apply_control_message("/lumensynth/map1/edit", [1])
     f = frame(host)
     assert f[:TH, :TW, :3].max() > 100                      # map1's outline and handles

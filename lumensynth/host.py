@@ -1062,8 +1062,8 @@ class Host:
                                       extra={k: plain_copy(v) for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None or m.missing else {},
                                       error=m.missing)     # a stand-in: bypassed, saying what is missing
-            if m.id == mapping_module.MODULE and mapping_module.FIELD in raw:
-                instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # checked by _grown
+            if m.id == mapping_module.MODULE:       # always there, so a save keeps what it says of
+                instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # Fit to a surface
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -3467,7 +3467,9 @@ class Host:
         "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
         Mapping colour (#461), "locked": whether it is locked (#465; only the Canvas view respects
         it), "no_one_to_one": {surface id: why it can't be 1:1 (mapping.not_straight, #972)}, for
-        those that can't, "selected": the
+        those that can't, "fit_changes": whether turning Fit to a surface on (the mapping's "fit",
+        #973) draws it other than straight, "kept": whether it stores something that is only drawn
+        with it on (mapping.holds), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
         instance that isn't a Viewport Out."""
         with self.lock:
@@ -3476,11 +3478,16 @@ class Host:
             size = MappingService.output_size(self.graph.values(inst))
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
-            return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
-                    "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
+            values = self.graph.values(inst)
+            changes = not mapping_module.plain(mapping) or mapping_module.fitted_by_params({"params": {
+                k: values[k] for k in ("black_level", "blend_check", "edit")}})
+            return {"mapping": mapping, "size": list(size), "input_size": list(self.size), "fit_changes": changes,
+                    "kept": mapping_module.holds(mapping),
+                    "colour":inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "locked": inst.extra.get(mapping_module.LOCKED) is True,
                     "keystone_locked": inst.extra.get(mapping_module.KEYSTONE_LOCKED) is True,
-                    "no_one_to_one": {s["id"]: why for s in mapping["surfaces"] if (why := mapping_module.not_straight(s))},
+                    "no_one_to_one": {s["id"]: why for s in mapping["surfaces"]
+                                      if (why := mapping_module.unstraight(mapping, s))},
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -3510,7 +3517,8 @@ class Host:
                     continue
                 values = self.graph.values(inst)
                 shapes = []
-                for s in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
+                shown = mapping_module.drawn(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
+                for s in shown["surfaces"]:
                     wire = inst.wires.get(f"picture{s['input']}")
                     if (wire[0] if wire else None) == picture and values.get(f"{s['id']}_visible", True):
                         shapes.append([[float(x), float(y)] for x, y in s["from"]])
@@ -3561,9 +3569,9 @@ class Host:
                 entry = {"id": inst.id, "name": inst.name, "kind": "canvas", "size": list(self.size), "region": None}
                 values = self.graph.values(inst)
                 if mapping_module.is_mapping(inst):
-                    raw = inst.extra.get(mapping_module.FIELD) or mapping_module.default()
+                    shown = mapping_module.drawn(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
                     entry.update(kind="mapping", size=[max(1, round(values["width"])), max(1, round(values["height"]))],
-                                 region=canvas_wizard_module.mapping_region(raw))
+                                 region=canvas_wizard_module.mapping_region(shown))
                 elif combine_module.is_combine(inst):
                     entry.update(kind="combine", size=[max(1, round(values["width"])), max(1, round(values["height"]))])
                 out.append(entry)
@@ -3840,6 +3848,8 @@ class Host:
                 surface["camera"] = {"target": name, "projector": key, "quad": q, "rows": rows, "cols": cols,
                                      "light": self._light(infos[key], results[key])}
                 out[key] = {"mapping": inst.id, "surface": surface["id"], "span": got["span"], "soft": got["soft"]}
+            for m in mappings.values():
+                m[mapping_module.FIT] = True
             if plan["blend"] == "map":
                 self._blend_into(mappings, [(k, r) for k, _, r in scans if k in plan["surfaces"]])
             else:
@@ -3869,6 +3879,7 @@ class Host:
             raise ValueError(str(e)) from None
         for iid, weights in maps.items():
             mappings[iid][mapping_module.BLEND_MAP] = mapping_module.blend_map_field(weights)
+            mappings[iid][mapping_module.FIT] = True
 
     def blend_maps(self, projectors):
         """Blend maps from these projectors' kept scans and their Mappings' surfaces as they are
@@ -4096,6 +4107,7 @@ class Host:
                 raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
             s["to"], s["mesh"] = solved["to"], solved["mesh"]
             s["camera"] = {"quad": q, "rows": rows, "cols": cols, "light": self._light(scan_info, result)}
+            mapping[mapping_module.FIT] = True
             mapping.pop(mapping_module.BLEND_MAP, None)     # made for the surfaces as they were (#365)
             iid = inst.id
         self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": mapping}], label="Camera map")

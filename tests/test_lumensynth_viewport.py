@@ -33,7 +33,7 @@ def patch(canvas, size, maps=None, spacing=0.002, **fields):
     """Fine stripes into map1 (its output `size`, px) with one surface of `fields`, and into a
     Video Out, which sends the canvas itself."""
     surface = {"id": "surface1", "from": FULL, "to": FULL, **fields}
-    instances = [{"id": "src1", "module": "pattern", "params": {"spacing": spacing, "rotate": 17}},
+    instances = [{"id": "src1", "module": "pattern", "params": {"spacing": spacing, "angle": 17}},
                  {"id": "out1", "module": "video_out", "params": {"sender": "Canvas"}}]
     wires = [{"from": ["src1", "picture"], "to": ["out1", "picture"]}]
     for mid, more in (maps or {"map1": {}}).items():
@@ -174,7 +174,7 @@ def test_soft_edges_and_opacity_still_multiply_the_copied_pixels(ctx):  # noqa: 
 def test_past_the_pictures_edge_its_last_pixels_smear_as_before(ctx):  # noqa: F811
     with make_host(ctx) as host:
         host.load_patch(patch((200, 100), (90, 40), pixels=[-20, 80], spacing=0.01))
-        host.run_frame()
+        edit(host, {"op": "map_fit", "id": "map1", "fit": True})                # off, black there (#973)
         canvas = canvas_picture(host)
         rows, columns = np.clip(np.arange(80, 120), 0, 99), np.clip(np.arange(-20, 70), 0, 199)
         assert np.array_equal(output_picture(host), canvas[rows][:, columns])

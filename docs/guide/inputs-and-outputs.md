@@ -139,6 +139,29 @@ the Blackout of every Output, works with either in front too.
 The screen menu, **On**, **Blackout** and the key all work while an Output is on air and editing is locked. In a narrow
 pane, the list is hidden while **Surfaces** or **Settings** is unfolded.
 
+### Fit to a surface
+
+**Fit to a surface**, beside the picker at the top of the **Outputs** pane, says whether this Viewport Out's picture
+is fitted to the thing it lands on.
+
+- **Off**, for an LED wall processor or a screen: the first surface's [viewport](#place-a-viewport) is drawn straight
+  over the whole output, and past the picture's edge is black. The pane shows the picture and the viewport, and no
+  corners, mesh, soft edges, masks, keystone or blending. There are no outlines to edit on the output, and no Camera
+  view, blend check or black level. The test card still works.
+- **On**, for a projector: all of those.
+
+A new Viewport Out starts with it off, and the guide's **Fit** step turns it on. Turning it off clears nothing: your
+corners, mesh, soft edges, masks, keystone, blend map and other surfaces stay in the patch, and on brings them back as
+they were. While it is off only the first surface is drawn, and the pane says so.
+
+Anything that fits the picture turns it on again, so nothing you set goes unseen: a corner moved over OSC, a surface or
+mask added, camera mapping, the blend helper. Placing the viewport and **1:1** don't. Turning it on over a surface
+whose corners, flips, turn or mesh were set turns that surface's 1:1 off, and leaves its viewport where it is.
+**Undo** brings both back. The Viewport Out's lock holds the switch as it holds the corners.
+
+A patch saved before this switch looks as it did: it opens with it off where that draws the same (one surface over
+the whole output, its viewport inside the picture, and none of the above), else on.
+
 ### The guide
 
 Under those lines, five steps set up a projector, the test card first. The guide shows by itself while the Viewport Out
@@ -151,8 +174,8 @@ button, and each button says under its name whether it changes the wall.
    screen N** fills that screen with the Viewport Out. On a Mac there are no projector windows: send the picture to the
    projector with other software, over Syphon, and go on.
 3. **Aim**: **Show test card**, then move and focus the projector.
-4. **Fit**: drag the four corners until the edges on the wall sit where you want them. The test card on the wall follows
-   each corner as you drag it.
+4. **Fit**: turns [Fit to a surface](#fit-to-a-surface) on. Drag the four corners until the edges on the wall sit where
+   you want them. The test card on the wall follows each corner as you drag it.
 5. **Done**: **Finish** turns the test card and outlines off. **Another projector** sets up the next one. With two or
    more, **Show the blend helper** takes you to where overlapping projectors are blended.
 
@@ -178,7 +201,7 @@ away, and **Surfaces** and **Settings** unfold them.
 
 ### Fit by hand
 
-In the **Outputs** pane:
+In the **Outputs** pane, with [Fit to a surface](#fit-to-a-surface) on:
 
 1. Press <kbd>T</kbd> for a test card, then move and focus the projector.
 2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it. While
@@ -215,11 +238,13 @@ is on; <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) pressed during a drag stops tha
 Tick **1:1** to send that part of the canvas pixel for pixel, for a projector or an LED wall processor. Set the
 Viewport Out's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied
 from one canvas pixel and not resampled, and it stays on those pixels when the canvas or the output changes size.
-Soft edges, opacity and masks still apply on top. A part past the canvas's edge repeats the last pixels.
+Opacity still applies on top, as do soft edges and masks with [Fit to a surface](#fit-to-a-surface) on. A part past
+the canvas's edge is black with it off, and repeats the last pixels with it on.
 
-1:1 is for a surface that fills its output straight: not turned or flipped, with no mesh and no corner moved on the
-output. Otherwise the box is greyed, and says why. Moving a 1:1 viewport keeps it, in whole pixels. Changing its size
-turns 1:1 off, as the blend helper and the keystone do.
+1:1 is for a surface that fills its output straight, as every one does with Fit to a surface off. With it on, a
+surface turned or flipped, with a mesh or with a corner moved on the output can't be 1:1: the box is greyed, and says
+why. Moving a 1:1 viewport keeps it, in whole pixels. Changing its size turns 1:1 off, as the blend helper and the
+keystone do.
 
 ### Add and remove mesh rows and columns
 
@@ -297,7 +322,8 @@ taken back while it is on.
 
 Where two projectors overlap, a **soft edge** on each makes the light even. The Outputs pane's **blend helper** sets
 up a row or grid of projectors for you. **Blend check** shows a flat white or gray, so you can judge the overlap with
-no picture in the way.
+no picture in the way. The helper's list starts with the Viewport Outs that have **Fit to a surface** on checked, so an
+LED wall beside the projectors is left alone; blending one turns it on.
 
 The **Canvas** pane shows one picture with every projector's part drawn over it. Drag a part, or a corner of the one
 you picked, to move it, or [type where it goes](#place-a-viewport). The view moves as the Outputs pane's does, with the same mouse choices: the wheel, or
