@@ -1,9 +1,9 @@
-"""The Canvas view (#463, #290's stage 1, docs/adr/0011): a pane showing the input picture most
+"""All outputs, the view the Outputs window opens on (#463, #974, docs/adr/0011): the input picture most
 surfaces take with every Mapping's input regions over it, each a polygon in its Mapping colour
 labelled "Mapping name / surface name", beside the Mappings list. A click on a region or a row
 selects that Mapping through the shared selection a node-graph click sets (POST /api/select,
-without bringing the Mapping pane's tab forward) and its surface (map_select); a double-click
-brings the Mapping pane forward too.
+without bringing a pane's tab forward) and its surface (map_select); a double-click opens
+that output.
 
 The page's own mappingList, canvasScene, canvasHit and canvasSvg run here under Node (skipped
 where there is none) on the state a running app gives for the bundled two-projector patch; what

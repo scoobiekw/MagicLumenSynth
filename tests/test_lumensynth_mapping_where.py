@@ -1,4 +1,4 @@
-"""The Mapping pane says where you are and what you are changing (#956): a picker for the Mapping,
+"""The Outputs window says where you are and what you are changing (#956): a picker for the Mapping,
 whether a drag shows on a wall now, what the view means, which picture, and what a drag moves.
 The real page in a headless Edge or Chrome, with a stand-in for GLFW's screens and projector
 windows (no window opens); skips without a browser."""
@@ -47,7 +47,7 @@ def app(folder):  # noqa: F811
 
 
 class Page:
-    """The page's Mapping pane, and waiting until it says something."""
+    """The page's Outputs window, and waiting until it says something."""
 
     def __init__(self, browser):
         self.browser = browser

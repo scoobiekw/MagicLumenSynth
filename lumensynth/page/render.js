@@ -233,7 +233,7 @@ function drawInstance(inst, s, u, shared) {
     sendsText = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
       + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
       + frameText(o)
-      + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
+      + (pj && pj.showing ? ` · its window ${pj.screen ? "on " + pj.screen : "in a window"}`
          + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
       + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
          + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");

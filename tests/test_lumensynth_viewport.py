@@ -341,7 +341,7 @@ def test_a_padlocked_surface_refuses_the_panes_switch(ctx):  # noqa: F811
         host.load_patch(patch((600, 120), (192, 108), locked=True, spacing=0.01))
         with pytest.raises(ManifestError, match="locked"):
             host.apply_edits([one_to_one(30, 4, hand=True)])
-        edit(host, one_to_one(30, 4))                                           # the Canvas view's, and OSC
+        edit(host, one_to_one(30, 4))                                           # All outputs', and OSC
         assert surface(host)["pixels"] == [30, 4]
 
 

@@ -196,7 +196,7 @@ def test_turning_projectors_off_and_on_moving_them_and_blackout_work_while_editi
 
 # ---------------------------------------------------------------- the page's list, and the cards'
 class Page:
-    """The page's projector list, and waiting until it reads something."""
+    """The page's Output list, and waiting until it reads something."""
 
     def __init__(self, browser, instances):
         self.browser = browser

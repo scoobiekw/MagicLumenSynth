@@ -11,7 +11,7 @@
 // (projectors.js, #967) and, with an output open, its surfaces and masks; the stage; at the right the
 // picked output's own switches and its current surface's viewport and, with it open, the settings of the
 // surface or mask picked in sections that fold, or with none picked (a press on the empty stage,
-// "Projector") the projector's keystone, blend helper and mapping file; hints at the bottom. What only
+// "Whole output") the output's keystone, blend helper and mapping file; hints at the bottom. What only
 // one of the two shows has the class all-only or one-only. View > Outputs or "Fill window" lends the
 // pane out of its tile (tiles.lend) to fill the window, with nothing else in sight but a Blackout's badge
 // and, while a menu is open (Alt, F10), the menu bar. In a narrow tile an open output's side columns fold
@@ -1606,11 +1606,11 @@ const mappingPane = (() => {
     const mode = sideMode(), cur = surface(current), m = focus === "mask" && view === "to" ? mask(curMask) : null;
     setHidden(fields.name, mode !== "surface");
     setHidden(sideTitle, mode === "surface");
-    const whole = fitted() ? "Projector" : "Mapping file";     // what the column holds with nothing picked
+    const whole = fitted() ? "Whole output" : "Mapping file";     // what the column holds with nothing picked
     setText(sideTitle, mode === "mask" ? mask(curMask).name : whole);
     setText(sideOther, mode === "projector" ? `◂ ${(m || cur || {}).name || ""}` : `${whole} ▸`);
     setTitle(sideOther, mode === "projector" ? "Back to its settings" : fitted()
-             ? "The projector's keystone, blend helper and mapping file (or press the empty stage)"
+             ? "The output's keystone, blend helper and mapping file (or press the empty stage)"
              : "The mapping file (or press the empty stage)");
     setHidden(sideOther, view === "camera" || (mode === "projector" && !m && !cur));
     setHidden(sects.point, flat() || (mode === "projector" && !(keyOn && kSel)));

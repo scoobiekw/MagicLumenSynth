@@ -1,4 +1,4 @@
-"""A surface's padlock and the Mapping pane's respect for it and for the Mapping's own lock
+"""A surface's padlock and the Outputs window's respect for it and for the Mapping's own lock
 (MagicLumenSynth#957), through the headless Host: the pane's edits ("hand": true) can't change a
 locked surface, its eye included, while OSC, MIDI, the keystone, mapping files and undo still can
 (locking and unlocking are steps of the
@@ -46,7 +46,7 @@ def host(ctx, tmp_path):
 
 
 def hand(op, **fields):
-    """An edit as the Mapping pane sends it."""
+    """An edit as the Outputs window sends it."""
     return {"op": op, "id": "map1", "hand": True, **fields}
 
 

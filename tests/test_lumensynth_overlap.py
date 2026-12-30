@@ -2,7 +2,7 @@
 input picture, at reduced size (longest side 512 px, at the picture's aspect), how many Mappings
 show each pixel and which (a count and a bit per Mapping, as scan.coverage gives for scans), from
 each visible surface's input region ("from") of each Mapping taking that picture, rasterized per
-pixel. The Canvas view shades gaps and Overlaps from it.
+pixel. All outputs shades gaps and Overlaps from it.
 
 Through the headless Host seam, on the bundled two-projector blend patch and small patches of
 the test-only Swatch module."""

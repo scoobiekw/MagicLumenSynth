@@ -425,7 +425,7 @@ A shape on a Viewport Out's output, after the warp, that blacks out its inside (
 _Avoid_: matte, cut-out
 
 **Projector window**:
-A borderless window showing a Viewport Out or a **Combine** full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
+A borderless window showing a Viewport Out or a **Combine** full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67). An LED processor or any other screen gets one too, so what the app shows says "its window", and **View > Output on a screen** opens it (#974); the code keeps this name (`projectors.py`).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
 
 **Output list**:

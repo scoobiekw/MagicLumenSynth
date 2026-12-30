@@ -1,4 +1,4 @@
-"""The Mapping pane's own live picture (#952): the page asks the Viewer feed for it by a
+"""The Outputs window's own live picture (#952): the page asks the Viewer feed for it by a
 "mapping:<id>" key (viewer_feed.py). It moves while the Mapping is on air, thumbnails and what is
 sent stay as they were, and a pane not shown asks for none.
 
@@ -132,7 +132,7 @@ def test_an_input_that_gets_no_picture_says_so_and_does_not_keep_the_last_one(ap
 
 
 def pixel(browser):
-    """The colour on screen at the middle of the Mapping pane's frame, under its outlines."""
+    """The colour on screen at the middle of the Outputs window's frame, under its outlines."""
     x, y = browser.evaluate("(() => { document.querySelector('#mapping .map-frame svg').style.visibility = 'hidden';"
                             " const r = document.querySelector('#mapping .map-frame').getBoundingClientRect();"
                             " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
@@ -141,7 +141,7 @@ def pixel(browser):
 
 
 def press(browser, name):
-    """The button of that name in the Mapping pane's header."""
+    """The button of that name in the Outputs window's header."""
     browser.evaluate("[...document.querySelectorAll('#mapping .map-head button')]"
                      f".find(b => b.textContent === '{name}').click()")
 

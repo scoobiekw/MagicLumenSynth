@@ -1,4 +1,4 @@
-"""The Mapping pane's projector wizard (#963): Picture, Screen, Aim, Fit, Done. The real page in a
+"""The Outputs window's projector wizard (#963): Picture, Screen, Aim, Fit, Done. The real page in a
 headless Edge or Chrome, with a stand-in for GLFW's screens and projector windows (no window opens,
 no number goes on a screen); skips without a browser."""
 import os
@@ -272,7 +272,7 @@ def test_where_there_are_no_projector_windows_it_says_so_and_goes_on(app):
         wizard = Wizard(b, 3)
         wizard.press("use")
         second = wizard.step(2)
-        assert second["say"].startswith("Projector windows are Windows only for now.")
+        assert second["say"].startswith("Outputs open on a screen only on Windows for now.")
         assert list(second["buttons"]) == ["elsewhere", "back"]
         wizard.press("elsewhere")
         third = wizard.step(3)

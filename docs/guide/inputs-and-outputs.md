@@ -102,7 +102,7 @@ what feeds it, measures this computer, and suggests a size. [The Canvas wizard](
 ## Map to projectors
 
 Add one **Viewport Out** for each projector. The **Outputs** window's guide takes you through it. By hand: wire the
-picture into the Viewport Out, then **View > Projector window** puts it on a screen, and **Identify screens** there
+picture into the Viewport Out, then **View > Output on a screen** gives it one, and **Identify screens** there
 shows each screen's number.
 
 ### The Outputs window
@@ -155,7 +155,7 @@ A row also says when its picture is on a screen through a **Full Screen** wired 
 the list: set it in **Parameters**.
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every output on a screen off, and the next press turns the same ones back
-on, on the same screens. It works with a projector window or a Full Screen in front too, and a controller can send
+on, on the same screens. It works with an output's window or a Full Screen in front too, and a controller can send
 `/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>,
 the Blackout of every Output, works with either in front too.
 
@@ -194,7 +194,7 @@ button, and each button says under its name whether it changes the wall.
 1. **Picture**: what the projector shows. Video Out's picture is picked for you. Where there is no Viewport Out yet, this
    adds one.
 2. **Screen**: which screen is the projector. **Identify screens** puts each screen's number on it; **Open on
-   screen N** fills that screen with the Viewport Out. On a Mac there are no projector windows: send the picture to the
+   screen N** fills that screen with the Viewport Out. On a Mac an output can't open on a screen itself yet: send the picture to the
    projector with other software, over Syphon, and go on.
 3. **Aim**: **Show test card**, then move and focus the projector.
 4. **Fit**: turns [Fit to a surface](#fit-to-a-surface) on. Drag the four corners until the edges on the wall sit where
@@ -217,7 +217,7 @@ the patch has reached.
 - **Left**: the Output list. With an output open, also the screen it is on, its surfaces and its masks.
 - **Middle**: the picture, as large as it can be.
 - **Right**: the picked output's Fit to a surface, Edit, Test card and Blend check, and its viewport. With it open, also
-  the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or **Projector**, for
+  the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or **Whole output**, for
   the keystone, the blend helper and the mapping file.
 
 The same item or button goes back. So does <kbd>Esc</kbd>, a step at a time: from an open output to All outputs, then

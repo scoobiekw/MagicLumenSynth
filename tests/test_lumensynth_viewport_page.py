@@ -1,6 +1,6 @@
 """A viewport's numbers, 1:1 switch and snapping on the page (#972): X, Y, W and H in canvas px and
-the 1:1 switch, in the Canvas view (the picked Mapping's surface) and the Mapping pane (the current
-one); dragging on the Canvas view, with edges snapping to the canvas's and the other viewports'.
+the 1:1 switch, in All outputs (the picked output's surface) and with one output open (the current
+one); dragging in All outputs, with edges snapping to the canvas's and the other viewports'.
 
 The page's sums and canvasEdit run under Node (skipped where there is none); the rest drives the
 real page in a headless Edge or Chrome with real pointer and key events, while editing is locked on

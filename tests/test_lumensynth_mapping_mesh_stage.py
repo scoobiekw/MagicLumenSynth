@@ -1,4 +1,4 @@
-"""A mesh's rows and columns, and its points, worked on the Mapping pane's stage (#961): Alt+click or
+"""A mesh's rows and columns, and its points, worked on the Outputs window's stage (#961): Alt+click or
 a double-click on the current surface's mesh adds a row or a column there, Delete removes the whole
 one picked, and Tab and Ctrl/Cmd+arrows reach every mesh point. The real page in a headless Edge or
 Chrome, with real pointer and key events; what the edits do is tests/test_lumensynth_mapping_mesh_rows.py's."""

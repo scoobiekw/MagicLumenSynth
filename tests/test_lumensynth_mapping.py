@@ -287,7 +287,7 @@ TWO_PROJECTORS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
                               "mapping_two_projector_blend.json")
 
 
-# the Canvas view's drag (#466): its map_points "from" edits, inside a gesture
+# All outputs' drag (#466): its map_points "from" edits, inside a gesture
 def test_a_gesture_of_from_edits_is_one_undo_step_on_that_mapping_and_none_on_the_others(ctx):
     with Host((64, 36), ctx=ctx) as host:
         with open(TWO_PROJECTORS, encoding="utf-8") as f:

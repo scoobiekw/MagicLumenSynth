@@ -246,8 +246,7 @@ COLOUR = "colour"               # a Mapping instance's field: its Mapping colour
 COLOUR_OP = "color"             # the edit that sets it: {"op": "color", "id", "color"}
 COLOUR_OPS = (COLOUR_OP, "colour")  # and as 0.3 spelled it, still taken ("colour" the field too)
 LOCKED = "locked"               # a Mapping instance's field: true where it is locked (#465; the
-                                # Canvas view and the Outputs window respect it), left out where
-                                # it isn't; also a surface's field, its padlock (#957)
+                                # Outputs window respects it), left out where it isn't; also a surface's field, its padlock (#957)
 KEYSTONE_LOCKED = "keystone_locked"  # a Mapping instance's field: true where the pane's hands leave its
                                      # keystone be; a lock of its own, which LOCKED doesn't set
 LOCKS = (LOCKED, KEYSTONE_LOCKED)    # a Mapping instance's locks: each turn of one is an Undo step

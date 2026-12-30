@@ -1,4 +1,4 @@
-"""The Mapping pane filling the window (MagicLumenSynth#964): View > Mapping with and without a
+"""The Outputs window filling the window (MagicLumenSynth#964): View > Mapping with and without a
 Mapping, the pane's own button and Esc, what stays in sight, Space and Blackout, and the columns
 folding away in a narrow tile. The real page in a headless Edge or Chrome; skips without one."""
 import os

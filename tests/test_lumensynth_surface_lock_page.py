@@ -1,4 +1,4 @@
-"""The Mapping pane's surface list (MagicLumenSynth#957, #953): each row's eye, handles switch and
+"""The Outputs window's surface list (MagicLumenSynth#957, #953): each row's eye, handles switch and
 padlock, what a locked surface and a locked Mapping look like and refuse, and the list's height.
 The real page in a headless Edge or Chrome, on a Mapping with six surfaces; skips without one. The
 host's side is in test_lumensynth_surface_lock.py."""

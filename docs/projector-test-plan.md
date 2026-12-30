@@ -77,7 +77,7 @@ keep the camera block and shorten 7.
   ```powershell
   .venv\Scripts\python.exe tools\list_displays.py --expect 3840x2160 --hz 60 --projectors 1
   ```
-  It lists the displays as **View > Projector window** numbers them, with size, refresh rate and
+  It lists the displays as **View > Output on a screen** numbers them, with size, refresh rate and
   Windows scaling. It warns about scaling that isn't 100 % (Windows often puts a 4K display at
   150 %), refresh rates that differ, a display that isn't the `--expect` size or the `--hz`
   refresh, and too few displays. Through a splitter the projectors are **one** display:
@@ -242,14 +242,14 @@ the splitter (or which feeds which projector).
   your projectors" in [its guide](patches/mapping_three_projector_blend.md).
 - [ ] **File > Save as** with a name of your own (`projector test 3 opened`), so the bundled
   patch stays as it is.
-- [ ] **View > Projector window > Identify screens**: each screen shows its number for 3 s.
+- [ ] **View > Output on a screen > Identify screens**: each screen shows its number for 3 s.
   Through a splitter the whole 4K display is one screen, so its number lands in one tile.
-- [ ] **View > Projector window > Quad splitter > `<n>: <name> (3840 × 2160)`** (route B: each
+- [ ] **View > Output on a screen > Quad splitter > `<n>: <name> (3840 × 2160)`** (route B: each
   Viewport Out on its own projector's screen). Esc on a projector window closes it, as the menu's
   **Close** does.
 
 **Good**: a borderless full-screen window across every tile, each projector showing its own, and the app's window
-untouched on the control monitor. The Viewport Out's Parameters show `… · projector window on
+untouched on the control monitor. The Viewport Out's Parameters show `… · its window on
 <screen> at 60.0 Hz` (the rate the window presents at). **Write down**: the screen numbers, and
 the Hz. If a Viewport Out says **showing in a window**, the screen it remembered isn't connected:
 choose it again from the menu.
@@ -266,7 +266,7 @@ edge-blended** (route B's patch: one Viewport Out per projector, 1920 × 1080 ea
   that projector). Tile 4 stays unwired: black.
 - [ ] Each Viewport Out should be its tile's size (1920 × 1080): if not, the Combine's panel warns,
   and its **Fit Viewport Outs** sets them.
-- [ ] **View > Projector window > Combine > `<n>: <name> (3840 × 2160)`**. Close the Viewport Outs'
+- [ ] **View > Output on a screen > Combine > `<n>: <name> (3840 × 2160)`**. Close the Viewport Outs'
   own projector windows if any are open, and empty their **sender** if you don't want them sent
   separately as well.
 - [ ] Turn on the Combine's **Identify**. **Good**: each projector shows its tile's number and
@@ -702,10 +702,10 @@ at 50 Hz, then its own native mode. Set its Viewport Out's (route B) or tile's s
   (7.3) and save and reload (8) can all be checked.
 
 **The app's window ends up on a projector**: drag it back to the control monitor (make that the
-main display), then choose the projector window's screen again from **View > Projector window**.
+main display), then choose the projector window's screen again from **View > Output on a screen**.
 
 **A projector window is on the wrong screen** (after a cable or Windows moved the displays):
-choose its screen again from **View > Projector window**; **Identify screens** shows which is
+choose its screen again from **View > Output on a screen**; **Identify screens** shows which is
 which. With identical projectors (route B), a window whose screen is missing can land on
 another projector's screen (#350).
 
@@ -757,4 +757,3 @@ step.
   (#346): check sizes with the pre-flight, and look for a soft test card (4.1).
 - With identical projectors on separate outputs, a window whose screen goes missing can open
   on **another projector's screen** (#350).
-- The **canvas view** (#290), every Viewport Out's parts and overlaps in one pane, isn't built.

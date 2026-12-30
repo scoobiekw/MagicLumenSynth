@@ -77,7 +77,7 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
   edges. On the wall, the three should add up to one even gray.
 - Lower **Middle match**'s **Value** to 0.9: tile 2 dims. On a rig whose middle projector is
   brighter than the others, this matches it (use the projector's own menu first).
-- With the controller connected, open **View > Projector window > Quad splitter** on its
+- With the controller connected, open **View > Output on a screen > Quad splitter** on its
   3840 × 2160 screen, and follow [the run sheet](../projector-test-plan.md).
 
 ## With what's new

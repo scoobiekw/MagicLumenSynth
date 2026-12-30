@@ -46,8 +46,8 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
 
 - **One Viewport Out per projector.** A Viewport Out drives one projector, at the projector's own size
   (Width, Height): the canvas can be any size, and each Viewport Out takes its part of it. Each sends
-  its own Spout or Syphon picture, or opens a **Projector window** on a screen of its own (View
-  > Projector window).
+  its own Spout or Syphon picture, or opens on a screen of its own (**View > Output on a
+  screen**).
 - **The blend helper made the surfaces.** In the Outputs window, **Blend helper** with both
   Viewport Outs checked, Across 2, Down 1 and **Fit overlap** finds the 840 px overlap that keeps the
   picture's shape on this canvas; **Blend** sets each one's viewport and soft edges. Only
@@ -107,7 +107,7 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
   appears in the pane, ready to fine-tune. A positive bend bows the edges outward, past the
   output's edge, where they are cut off: on a curved screen, pin the corners a little inside the
   output first. **Straight** flattens it again.
-- With two projectors connected, open **View > Projector window** for each Viewport Out on its own
+- With two projectors connected, open **View > Output on a screen** for each Viewport Out on its own
   screen. Point them so their pictures overlap by about 840 / 1920 of their width, and fine-tune
   with the corner pins. If the overlap looks darker than the rest, raise **Blend gamma**; if
   it looks gray where the picture is black, raise **Black level**.

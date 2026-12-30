@@ -116,7 +116,7 @@ share of the surface's viewport: 288 ÷ 1920 = 15 %.
 - Select **Right projector**, press **Keystone** in the Output view, and drag a corner as if the
   projector were knocked: the Wall shows the seam it makes at the right overlap. **Reset frame**
   and Ctrl+Z put it back.
-- With projectors connected, open **View > Projector window** for each Viewport Out on its own screen
+- With projectors connected, open **View > Output on a screen** for each Viewport Out on its own screen
   (**Identify screens** numbers them), and follow [the run sheet](../projector-test-plan.md).
 
 ## With what's new
