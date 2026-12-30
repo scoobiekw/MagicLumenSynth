@@ -550,9 +550,10 @@ const mappingPane = (() => {
     straightRows = [flips, turning, scaling];
     screenLine = el("div", {className: "dim map-screen"});
     const left = el("div", {className: "map-left"}), listHead = el("div", {className: "row map-listhead"});
-    listHead.append(el("h3", {textContent: "Outputs"}));      // a button to add one goes beside it (#975)
-    left.append(listHead, projectorList.element({pick: pickRow, open: id => open(id), changed: () => draw(),
-                                                 takes: id => (view === "all" && scene && scene.takes[id]) || ""}),
+    const outputs = projectorList.element({pick: pickRow, open: id => open(id), changed: () => draw(), shown: shownPicture,
+                                           takes: id => (view === "all" && scene && scene.takes[id]) || ""});
+    listHead.append(el("h3", {textContent: "Outputs"}), outputs.add);
+    left.append(listHead, outputs.state, outputs.list,
                 ...[screenLine, el("h3", {textContent: "Surfaces"}), lockNote, list, listButtons, keptNote,
                     maskPart.title, maskList, maskPart.buttons].map(one));
     outTitle = el("span", {className: "map-outname"});
@@ -593,7 +594,7 @@ const mappingPane = (() => {
     side.append(outBox, one(sideHead), one(sects.point), surfaceBox, one(maskBox), one(projBox));
     const middle = el("div", {className: "map-middle"});
     middle.append(mainWrap, el("div", {className: "map-nomapping", textContent:
-      "No Viewport Out in this patch. The guide above adds one."}));
+      "No Viewport Out in this patch. + Add output adds one; the guide above does it step by step."}));
     body.append(left, middle, side);
     where = {wall: el("div", {className: "map-wall"}), view: el("div", {className: "map-what"}), moving: el("div", {className: "map-moving"})};
     const lines = el("div", {className: "map-where"});
@@ -1265,6 +1266,13 @@ const mappingPane = (() => {
     }
     projectorList.update(state);
     draw();
+  }
+  function shownPicture() {                 // the [id, port] of the picture shown, which a new output takes; null: none
+    const into = ((state.graph && state.graph.wires) || []).filter(w => /^picture\d+$/.test(w.to[1]) && state.instances.some(i => i.mapping && i.id === w.to[0]));
+    const cur = view !== "all" && surface(current);
+    const wire = cur ? into.find(w => w.to[0] === mid && w.to[1] === `picture${cur.input}`)
+                     : scene && into.find(w => w.from[0] === scene.picture);
+    return wire ? [wire.from[0], wire.from[1]] : null;
   }
   function pickRow(id) {                    // a click on the Output list: in All outputs, a surface of it drawn there
     pick(id);

@@ -43,6 +43,8 @@ const mapWizard = (() => {
   }
   // on a screen or in a window: showing, or asked for and not refused
   const hasScreen = i => pane.screenOf(i).live || (asked(i) && !(own(i) && own(i).error));
+  // sent over NDI or OMT, which someone chose: it needs no screen (#975)
+  const feeds = i => !!param(i, "send_over") && ["ndi", "omt"].includes(param(i, "send_over").value);
   function step() {
     if (!inst || adding) return 1;
     const most = !pictureWire() ? 1 : !hasScreen(inst) && !elsewhere.has(inst.id) ? 2 : 5;    // the furthest the patch allows
@@ -52,29 +54,13 @@ const mapWizard = (() => {
   function shows() {
     if (adding || waiting) return true;
     if (closed.has(key())) return false;
-    return used.has(key()) || !inst || !pictureWire() || !hasScreen(inst);
+    return used.has(key()) || !inst || !pictureWire() || !(hasScreen(inst) || feeds(inst));
   }
 
   // ---- the pictures and screens to pick from
-  // what a Mapping can be fed: Video Out's picture first, then each box that makes a picture and
-  // each Group's picture output, as the node graph shows them: {value, from: [id, port], label}
-  function pictures() {
-    const {instances = [], wires = [], groups = []} = graph(), out = [];
-    const grouped = new Set(groups.flatMap(g => g.members));
-    const add = (from, label, video) => out.push({value: JSON.stringify(from), from, label, video: !!video});
-    for (const b of instances)
-      if (b.module === "video_out" && wires.some(w => w.to[0] === b.id && w.to[1] === "picture")) add([b.id, "picture"], `${b.name}'s picture`, true);
-    for (const b of instances) {
-      const port = !grouped.has(b.id) && b.category !== "Outputs" && b.outputs.find(p => p.kind === "picture");
-      if (port) add([b.id, port.id], b.name);
-    }
-    for (const g of groups) {
-      const made = g.outputs.filter(p => p.kind === "picture");
-      for (const p of made) add(p.port, made.length > 1 ? `${g.name}, ${p.name}` : g.name);
-    }
-    const now = inst && !adding && pictureWire();       // wired in from somewhere else: listed too
-    if (now && !out.some(o => o.from[0] === now.from[0] && o.from[1] === now.from[1])) add(now.from, pane.boxName(now.from[0]));
-    return out;
+  function pictures() {                     // the one wired in is listed wherever it comes from
+    const now = inst && !adding && pictureWire();
+    return outputPictures(state, now ? now.from : null);
   }
   function choice(what, values, otherwise) {
     const was = picked.get(`${adding ? "+" : key()}/${what}`);
@@ -460,5 +446,6 @@ const mapWizard = (() => {
     root = el("div", "map-wizard");
     return root;
   }
-  return {element, update};
+  const shut = id => { closed.add(id); };  // one added from the Output list for a feed: no guide to a screen (#975)
+  return {element, update, shut};
 })();

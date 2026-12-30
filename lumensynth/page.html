@@ -495,7 +495,7 @@
   #mapping .map-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; position: relative; }
   #mapping .map-left, #mapping .map-side { display: flex; flex-direction: column; gap: 5px; overflow: auto; padding: 6px;
                                            background: #181b20; border: 1px solid var(--line); border-radius: 4px; }
-  #mapping .map-left { flex: 0 0 240px; }
+  #mapping .map-left { flex: 0 0 264px; }      /* a row's name whole: "Viewport Out 12" */
   #mapping .map-side { flex: 0 0 224px; }
   #mapping .map-left > *, #mapping .map-side > * { flex-shrink: 0; }
   #mapping .map-screen.live { color: var(--warn); }
@@ -523,7 +523,9 @@
   #mapping.map-empty .map-caption { display: none; }
   #mapping.map-empty .map-nomapping { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center;
                                       padding: 20px; text-align: center; color: var(--dim); }
-  #mapping.map-empty :is(.map-left, .map-side, .map-frame, .map-scroll, .map-cam, .hint),
+  /* the Output list stays: it adds one, and has the Outputs that send the whole picture (#975) */
+  #mapping.map-empty .map-left > :not(.map-listhead, .proj-state, .proj-list),
+  #mapping.map-empty :is(.map-side, .map-frame, .map-scroll, .map-cam, .hint),
   #mapping.map-empty .map-top > :not(.map-fill) { display: none !important; }
   #mapping .map-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013; outline: none;
                         overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#955) */
@@ -633,7 +635,7 @@
     #mapping.show-left .map-left, #mapping.show-right .map-side { display: flex; position: absolute; z-index: 2; top: 0; bottom: 0;
                                                                   box-shadow: 0 0 16px #000c; }
     #mapping:not(.map-all):is(.show-left, .show-right) :is(.map-where, .map-wizard) { display: none; }  /* more height for the column */
-    #mapping.show-left .map-left { left: 0; width: 240px; }
+    #mapping.show-left .map-left { left: 0; width: 264px; }
     #mapping.show-right .map-side { right: 0; width: 224px; }
     /* All outputs: the picked one's settings above the stage, the list below it */
     #mapping.map-all .map-body { flex-direction: column; gap: 6px; }

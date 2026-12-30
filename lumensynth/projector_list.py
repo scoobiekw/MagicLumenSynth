@@ -14,6 +14,7 @@ from . import mapping as mapping_module
 from .projectors import described
 from .projectors import place
 from .projectors import wanted
+from .screens import chosen
 from .sends import SYSTEMS
 
 WHERE = ("name", "x", "y", "width", "height")   # a stored screen's fields (map_screen's)
@@ -89,6 +90,28 @@ def _window(inst, screen, found, projectors, statuses):
     elif on and (error := statuses.get(inst.id, {}).get("error")):
         line["note"] = error
     return line
+
+
+def others(instances, system, screens, sends):
+    """The Outputs that send the whole picture, in the patch's order (#975): [{"id", "name", "to":
+    where it sends, "on": a Full Screen's own On, None for one that has none, "note": why it isn't
+    sending or showing, or ""}]. `system`: this computer's own (Spout or Syphon); `screens`,
+    `sends`: the Full Screens' and the senders' statuses, by id."""
+    over = {"video": system, "ndi_out": "ndi", "omt_out": "omt"}
+    out = []
+    for inst in instances:
+        targets, services = inst.values.targets, inst.manifest.services
+        if "fullscreen" in services:
+            to = f"Full Screen: {targets['display'].strip() if chosen(targets['display']) else 'no display chosen'}"
+            on, status = bool(targets["on"]), screens.get(inst.id, {})
+        else:
+            which = next((over[s] for s in services if s in over), None)
+            if which is None:
+                continue
+            to, on, status = f"{SYSTEMS[which]}: {targets['sender'].strip()}", None, sends.get(inst.id, {})
+        out.append({"id": inst.id, "name": inst.name, "to": to, "on": on,
+                    "note": (status.get("error") or "") if on is not False else ""})
+    return out
 
 
 def _is_source(inst):

@@ -107,7 +107,8 @@ HTTP API (JSON in and out):
                               window is on it}] as Identify numbers them, "projector_error":
                               why there are no projector windows here, or null,
                               "projectors": the pane's list of the patch's projectors
-                              (Host.projector_list, #967), and
+                              (Host.projector_list, #967), "other_outputs": the Outputs that
+                              send the whole picture (Host.other_outputs, #975), and
                               "patches_opened": how many patches have been opened (Host)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
@@ -159,6 +160,10 @@ HTTP API (JSON in and out):
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
+  POST /api/output/add        {"picture": [instance, output], "over": "screen" or one of
+                              sends.FEEDS, "screen": {"name", "x", "y", "width", "height"} for a
+                              screen, {} for a window}: + Add output (new_output.py, #975): a Viewport
+                              Out, wired and placed, one Undo -> {"ok", "id", "frame"}
   POST /api/map_pointer       {"id", "at": [x, y] or null}: the Outputs window's mouse over that
                               Mapping's Output view, as shares of its output, for edit mode to
                               draw on the wall (Host.map_pointer, #962); null: gone. Taken at
@@ -1285,7 +1290,8 @@ class App:
                             "pointer_hold": mapping_module.POINTER_HOLD,  # how long its mouse stays on the wall,
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
                             "snap_lines": list(mapping_module.SNAP_LINES),   # where its drags snap (#960),
-                            "palette": list(mapping_module.PALETTE)},  # the Viewport Out colors (#461) the Output list offers
+                            "palette": list(mapping_module.PALETTE),   # the Viewport Out colors (#461) the Output list offers,
+                            "feeds": {k: v for k, v in feed_labels(video_system()).items() if k != "nothing"}},   # and what a new one sends over
                 "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS,
                                   **feed_labels(video_system())},
@@ -1682,6 +1688,7 @@ class App:
                 "projector_screens": [dict(s, app=s["name"] in host.sends.projectors.app_screens)
                                       for s in host.sends.projectors.screen_list()],
                 "projectors": host.projector_list(),
+                "other_outputs": host.other_outputs(),
                 "projector_error": host.sends.projectors.why_not(), "patches_opened": host.patches_opened,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
@@ -2759,6 +2766,12 @@ class App:
         return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
 
     @needs_host
+    def add_output(self, host, body):
+        """POST /api/output/add (#975)."""
+        ok, result = self.on_frame_thread(lambda: (host.add_output(body.get("picture"), body.get("over"), body.get("screen")), self.frame))
+        return {"ok": True, "id": result[0], "frame": result[1]} if ok else {"ok": False, "error": result}
+
+    @needs_host
     def map_pointer(self, host, instance_id, at):
         """POST /api/map_pointer (#962). Taken between frames, so it never fights a frame for the
         host's lock, and a page that sends one at a time sends no more than one a frame."""
@@ -3192,6 +3205,8 @@ def _handler(app):
                 return self._json(app.new_patch())
             if path == "/api/edit":
                 return self._json(app.edit(body.get("edits")))
+            if path == "/api/output/add":
+                return self._json(app.add_output(body))
             if path == "/api/map_pointer":
                 return self._json(app.map_pointer(body.get("id", ""), body.get("at")))
             if path == "/api/edit_lock":

@@ -142,10 +142,30 @@ The lines at the top say where you are:
 - **What you are looking at** (All outputs, or one output's Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
+### Add and remove outputs
+
+**+ Add output**, at the top of the **Output list**, adds a **Viewport Out** for one of your screens, for an ordinary
+window, or to send over NDI, OMT, or Spout or Syphon. The new output:
+
+- **Shows the picture you are looking at.** In a patch with no Viewport Out yet, it takes the first picture there is:
+  a Video Out's, if one is wired.
+- **Has its screen's resolution, 1:1**, and opens there at once. One that sends has 1920 × 1080, or the canvas's size
+  where that is smaller.
+- **Stands on the next free place** of the canvas, from the top left. With no room left it starts at the top left, over
+  the others: drag it where you want it. On a screen larger than the canvas it shows the whole picture, scaled.
+
+Each row's second menu picks **the picture** its output shows. With several surfaces, it is the first one's picture.
+**✕** removes the output. To bring it back with its corners, masks and screen, use **Edit > Undo**.
+
+Adding, removing and picking a picture rebuild the patch, so they wait while an Output is on air. **Unlock editing**, in
+the list, lets them through until everything has gone off air. An output whose padlock is on keeps its picture and
+can't be removed here.
+
 ### Turn outputs on and off
 
 At the left of the **Outputs** window is the **Output list**: a row for each **Viewport Out** and **Combine**, whether
-or not it has a screen yet.
+or not it has a screen yet. After them comes a row for each Output that sends the whole picture (**Video Out**,
+**NDI Out**, **OMT Out** and **Full Screen**), with where it sends. A Full Screen's has its **On** too.
 
 - **The screen menu** lists the screens by the numbers **Identify screens** shows. **In a window** shows the output
   in an ordinary window. A chosen screen that isn't connected stays listed and says so. Choosing a screen for an
@@ -165,8 +185,8 @@ A Viewport Out's row also has:
 
 The screen menu and **On** are on the Viewport Out's or Combine's own card in **Parameters** too.
 
-A row also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
-the list: set it in **Parameters**.
+A row also says when its picture is on a screen through a **Full Screen** wired to it. Pick that Full Screen's display
+in **Parameters**: click its row to go there.
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every output on a screen off, and the next press turns the same ones back
 on, on the same screens. It works on windows only: a Viewport Out's feed goes on. It works with an output's window or a

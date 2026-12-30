@@ -98,7 +98,7 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         page.until("mappingReport().full")
         assert page.size("#mapping") == window
         assert not page.shown("#tiles") and not page.shown("footer") and page.shown("#mapping .map-nomapping")
-        assert not page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
+        assert page.shown("#mapping .proj-add") and not page.shown("#mapping .map-side")       # its list adds one (#975)
         assert page.view_mapping() == "true"                # the same item goes back
         page.until("!mappingReport().full")
         assert page.shown("#tiles") and page.shown("#menubar") and page.js("$('mapping').parentNode.id") == "parked"
@@ -304,7 +304,7 @@ def test_in_a_narrow_tile_the_side_columns_fold_away(app):
         assert side < stage < left and page.size("#mapping .map-stage")[1] >= 120
         assert not page.shown("#mapping .map-fold")
         page_probe.open_output(browser)
-        assert not page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
+        assert page.shown("#mapping .proj-add") and not page.shown("#mapping .map-side")       # its list adds one (#975)
         fold = "[...document.querySelectorAll('#mapping .map-fold')].find(b => b.textContent === '{}')"
         page.js(f"({fold.format('Lists')}).click()")
         assert page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")

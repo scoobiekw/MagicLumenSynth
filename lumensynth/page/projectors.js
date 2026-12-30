@@ -9,16 +9,23 @@
 // opens it. The same screen menu and on/off stand on the module's own card in Parameters.
 // A Viewport Out's row (mappingList's) also has its color, its output's size, solo and hide (All outputs
 // only: this page's), its lock, and Edit and Test card. A click picks it, a double-click opens it.
-// element({pick(id), open(id), changed(), takes(id)}) builds the list, for mapping.js to place: what a
-// click and a double-click do, what to do once solo or hide has changed, and what to say of the other
-// pictures an output takes. card(id) is a card's line, for parameters.js; update(state) redraws both
-// (render.js).
+// Each row also picks its output's picture and removes it, and after them comes a row for each Output that
+// sends the whole picture (the state's "other_outputs"): where it sends, and a Full Screen's own On (#975).
+// + Add output adds a Viewport Out for a screen or a feed (POST /api/output/add). Adding, removing and
+// another picture rebuild the patch, so they wait while editing is locked, and a line says so.
+// element({pick(id), open(id), changed(), takes(id), shown()}) builds {list, add, state}, for mapping.js to
+// place: the list, the menu that adds one, and the line about the lock or the last refusal. The hooks: what
+// a click and a double-click do, what to do once solo or hide has changed, what to say of the other pictures
+// an output takes, and the [id, port] of the picture shown, or null. card(id) is a card's line, for
+// parameters.js; update(state) redraws both (render.js).
 const projectorList = (() => {
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   let root, on = null, state = null, opened;          // on: element()'s; opened: the patch the refusals are of (patches_opened)
   const rows = new Map();                   // id -> its line in the list, with .parts
   const cards = new Map();                  // id -> its line on the module's card, the same
   const refused = new Map();                // id -> why its last change didn't apply
+  const plain = new Map();                  // id -> the row of an Output that sends the whole picture
+  let adder, lockLine, lockWords, unlock, failed = "";    // + Add output; the line under it, and why the last one wasn't added
 
   const param = (id, pid) => CFG.control.param.replace("{instance}", id).replace("{param}", pid);
   const screenOf = n => state.projector_screens.find(s => String(s.n) === n);
@@ -56,6 +63,63 @@ const projectorList = (() => {
   function turn(id, on) {
     const l = line(id), screened = l.kind === "window";
     return said(id, api("/api/edit", {edits: [{op: "map_on", id, on}]}), switches(l, screened, on && screened, !on));
+  }
+  // ---- what rebuilds the patch: adding, removing and the picture (#975)
+  const locked = () => !!(state.edit_lock && state.edit_lock.locked);
+  const rebuild = (id, edits) => said(id, api("/api/edit", {edits}), {});
+  const remove = id => rebuild(id, [{op: "remove_instance", id}]);
+  async function add(value) {
+    const picture = on.shown() || (outputPictures(state)[0] || {}).from;
+    if (!picture) failed = "There is no picture to show yet: add a source in the node graph first";
+    else {
+      const [over, n] = value.split(" "), body = {picture, over};
+      if (over === "screen") body.screen = n ? fields(screenOf(n)) : {};
+      const r = await api("/api/output/add", body);
+      failed = r.ok ? "" : r.error || "That can't be done now";
+      if (r.ok) {
+        if (over !== "screen") mapWizard.shut(r.id);       // it needs no screen, so no guide to one
+        await mappingList.select(r.id, null, false);
+      }
+    }
+    update(state);
+  }
+  // where a new output can go: [[value, text]]
+  function places() {
+    const screens = state.projector_error ? [] : [...(state.projector_screens || []).map(s => [`screen ${s.n}`,
+      `On screen ${s.n}: ${s.width} × ${s.height}, ${s.app ? "MagicLumenSynth is on it, " : ""}${s.name}`]), ["screen", "In a window"]];
+    return [...screens, ...Object.entries(CFG.mapping.feeds).map(([over, name]) => [over, `Over ${name}`])];
+  }
+  function options(select, all, picked) {   // fill a menu: [[value, text, disabled]], made again only when they change
+    const sig = JSON.stringify(all);
+    if (select.dataset.sig !== sig) {
+      select.dataset.sig = sig;
+      select.replaceChildren(...all.map(([value, textContent, disabled]) => el("option", {value, textContent, disabled: !!disabled})));
+    }
+    if (select.value !== picked) select.value = picked;
+  }
+  // an output's picture menu and its remove button: {picture, remove}. draw() is given the input they are for
+  function changers(id) {
+    const picture = el("select", {className: "proj-picture"}), b = el("button", {type: "button", className: "small proj-remove", textContent: "✕"});
+    picture.onchange = () => {
+      picture.blur();
+      if (picture.value) rebuild(id, [{op: "add_wire", from: JSON.parse(picture.value), to: [id, picture.dataset.port]}]);
+    };
+    b.onmousedown = e => e.preventDefault();
+    b.onclick = () => remove(id);
+    return {picture, remove: b};
+  }
+  function drawChangers({picture, remove}, name, id, port, kept, held) {      // kept: the padlock is on; held: more pictures than this
+    const wires = (state.graph && state.graph.wires) || [], wire = wires.find(w => w.to[0] === id && w.to[1] === port);
+    const all = outputPictures(state, wire ? wire.from : null).filter(o => o.from[0] !== id).map(o => [o.value, o.label, false]);
+    if (!wire) all.unshift(["", all.length ? "No picture: choose one" : "No picture", true]);
+    options(picture, all, wire ? JSON.stringify([...wire.from]) : "");
+    picture.dataset.port = port;
+    picture.setAttribute("aria-label", `${name}'s picture`);
+    const why = locked() ? state.edit_lock.why : kept ? "Locked: open its padlock first" : "";
+    picture.disabled = remove.disabled = !!why;
+    setTitle(picture, why || (held ? "The picture its first surface shows; its other surfaces keep theirs" : "The picture it shows"));
+    remove.setAttribute("aria-label", `Remove ${name}`);
+    setTitle(remove, why || "Remove this output. Edit > Undo brings it back as it was");
   }
   const dark = (id, on) => said(id, send(param(id, "blackout"), on ? 1 : 0), {blackout: on});
 
@@ -113,16 +177,52 @@ const projectorList = (() => {
     li.parts = {name, select, on: shows, onLabel, darkLabel, black, note};
     if (onCard) { li.append(select, onLabel, note); return li; }
     const top = el("div", {className: "proj-row"}), below = el("div", {className: "proj-row proj-tools"});
-    const takes = el("div", {className: "proj-takes dim"}), tools = line(id).kind === "combine" ? null : tools_of(id);
-    Object.assign(li.parts, {tools, takes});
+    const takes = el("div", {className: "proj-takes dim"}), tools = isCombine(id) ? null : tools_of(id), change = changers(id);
+    Object.assign(li.parts, {tools, takes, change});
     top.append(...(tools ? [tools.swatch, name, tools.size] : [name]), onLabel);
     below.append(...(tools ? [tools.solo, tools.hide, tools.lock, tools.edit, tools.test_card] : []), el("span", {className: "gap"}), darkLabel);
-    li.append(top, select, below, ...(tools ? [tools.palette] : []), takes, note);
+    const feed = el("div", {className: "proj-row"});         // a Combine's pictures are its tiles': no menu
+    feed.append(...(tools ? [change.picture] : [el("span", {className: "gap"})]), change.remove);
+    li.append(top, select, feed, below, ...(tools ? [tools.palette] : []), takes, note);
     if (!tools) return li;
     const own = e => !!e.target.closest("button, select, label, .palette");      // a control's click isn't the row's
     li.onclick = e => { if (!own(e) && e.detail < 2) on.pick(id); };
     li.ondblclick = e => { if (!own(e)) on.open(id); };
     return li;
+  }
+
+  const isCombine = id => !state.instances.some(i => i.id === id && i.mapping);
+  // the row of an Output that sends the whole picture: its name, a Full Screen's On, where it sends, its picture
+  function plain_of(id, hasOn) {
+    const li = el("li", {className: "proj-other"}), name = el("span", {className: "proj-name"}), note = el("span", {className: "proj-note"});
+    const to = el("span", {className: "dim proj-to"}), change = changers(id);
+    const [onLabel, shows] = switched("proj-on", "On", v => {
+      const now = (state.other_outputs || []).find(o => o.id === id);
+      send(param(id, "on"), v ? 1 : 0).then(r => {
+        if (r.ok) { refused.delete(id); if (now) now.on = v; } else refused.set(id, r.error || "That can't be done now");
+        update(state);
+      });
+    });
+    li.dataset.id = id;
+    li.parts = {name, to, on: shows, note, change};
+    const top = el("div", {className: "proj-row"}), below = el("div", {className: "proj-row"});
+    top.append(name, ...(hasOn ? [onLabel] : []));
+    below.append(change.picture, change.remove);
+    li.append(top, to, below, note);
+    li.onclick = e => { if (!e.target.closest("button, select, label")) selectBox({instance: id}); };
+    return li;
+  }
+  function drawPlain(li, o) {
+    const p = li.parts;
+    setText(p.name, o.name);
+    setTitle(p.name, `${o.name}: sends the whole picture. Click to find it in the node graph and Parameters`);
+    setText(p.to, o.to);
+    setTitle(p.to, o.to);
+    p.on.checked = !!o.on;
+    setText(p.note, refused.get(o.id) || o.note);
+    setTitle(p.note, p.note.textContent);
+    li.classList.toggle("on", !!o.on);
+    drawChangers(p.change, o.name, o.id, "picture", false, false);
   }
 
   // the menu's choices for a line: [[value, text, disabled]], and the one picked. A screen's name
@@ -187,11 +287,12 @@ const projectorList = (() => {
              : "No outlines to edit: it is drawn straight (Fit to a surface is off)");
     setText(takes, says);
     setTitle(takes, says && "Its surfaces taking another picture aren't drawn here: pick that picture above to see them");
+    drawChangers(li.parts.change, r.name, r.id, `picture${r.inputs[0] || 1}`, r.locked, r.inputs.length > 1);
   }
   function update(s) {
     state = s;
     if (!root || !s) return;
-    if (s.patches_opened !== opened) { opened = s.patches_opened; refused.clear(); }
+    if (s.patches_opened !== opened) { opened = s.patches_opened; refused.clear(); failed = ""; }
     const lines = s.projectors || [], outs = new Map(mappingList.rows(s).map(r => [r.id, r])), drawn = mappingList.drawn(s);
     for (const [id, li] of cards) { const l = line(id); if (l) draw(li, l); else cards.delete(id); }
     for (const [id, li] of rows) if (!lines.some(l => l.id === id)) { li.remove(); rows.delete(id); refused.delete(id); }
@@ -201,7 +302,22 @@ const projectorList = (() => {
       if (root.children[i] !== li) root.insertBefore(li, root.children[i] || null);     // moved only when it has to
       draw(li, l);
       if (li.parts.tools && outs.has(l.id)) drawRow(li, outs.get(l.id), drawn.includes(l.id));
+      else drawChangers(li.parts.change, l.name, l.id, "picture1", false, false);
     });
+    const whole = s.other_outputs || [];
+    for (const [id, li] of plain) if (!whole.some(o => o.id === id)) { li.remove(); plain.delete(id); refused.delete(id); }
+    whole.forEach((o, i) => {
+      if (!plain.has(o.id)) plain.set(o.id, plain_of(o.id, o.on !== null));
+      const li = plain.get(o.id), at = lines.length + i;
+      if (root.children[at] !== li) root.insertBefore(li, root.children[at] || null);
+      drawPlain(li, o);
+    });
+    options(adder, [["", "+ Add output", true], ...places()], "");
+    adder.disabled = locked();
+    setTitle(adder, locked() ? s.edit_lock.why : "Add an output of the picture shown, at its screen's resolution, on the next free place");
+    setText(lockWords, locked() ? `Editing is locked while ${s.edit_lock.on_air.join(", ")} is on air: adding, removing and pictures wait` : failed);
+    setHidden(unlock, !locked());
+    setHidden(lockLine, !lockWords.textContent);
   }
   function card(id) {
     cards.set(id, line_of(id, true));       // the cards are made again as the patch's boxes change
@@ -211,7 +327,15 @@ const projectorList = (() => {
     on = hooks;
     root = el("ul", {className: "proj-list"});
     root.setAttribute("aria-label", "Output list");
-    return root;
+    adder = el("select", {className: "small proj-add"});
+    adder.setAttribute("aria-label", "Add output");
+    adder.onchange = () => { const value = adder.value; adder.value = ""; adder.blur(); if (value) add(value); };
+    lockLine = el("div", {className: "proj-state", hidden: true});
+    lockWords = el("span");
+    unlock = el("button", {type: "button", className: "small", textContent: "Unlock editing"});
+    unlock.onclick = () => api("/api/edit_lock", {locked: false}).then(r => { if (r.ok) { state.edit_lock = r.edit_lock; update(state); } });
+    lockLine.append(lockWords, unlock);
+    return {list: root, add: adder, state: lockLine};
   }
   return {element, card, update};
 })();

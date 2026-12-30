@@ -47,13 +47,16 @@ const mappingList = (() => {
     if (!ids.includes(picked)) picked = ids.length ? ids[0] : null;
     return picked;
   }
+  // with Fit to a surface off (#973), a Mapping's first surface alone is drawn
+  const shownSurfaces = i => (i.mapping.mapping.fit === false ? i.mapping.mapping.surfaces.slice(0, 1) : i.mapping.mapping.surfaces);
   // a row per Mapping, in patch order: {id, name, colour, size (its output's, as text), selected,
-  // solo, hidden, locked, fitted (Fit to a surface, #973), edit, test_card, blackout}
+  // solo, hidden, locked, fitted (Fit to a surface, #973), inputs, edit, test_card, blackout}
   const rows = s => {
     const now = follow(s);
     return all(s).map(i => ({id: i.id, name: i.name, colour: colour(i), size: i.mapping.size.join(" × "), selected: i.id === now,
                              solo: i.id === soloed, hidden: hidden.has(i.id), locked: !!i.mapping.locked,
                              fitted: i.mapping.mapping.fit !== false,
+                             inputs: [...new Set(shownSurfaces(i).map(x => x.input))],     // the picture<n> it shows, the first surface's first
                              edit: on(i, "edit"), test_card: on(i, "test_card"), blackout: on(i, "blackout")}));
   };
   async function select(id, surface, front) {
@@ -64,6 +67,30 @@ const mappingList = (() => {
   const keep = id => { picked = id; };      // a pane that can't follow the pick now (mid-drag) keeps its own
   return {follow, rows, select, keep, colour, drawn, solo, hide, setColour, lock, flip};
 })();
+
+// What an output can be fed: Video Out's picture first, then each box that makes a picture and each
+// Group's picture output, as the node graph shows them: [{value, from: [id, port], label, video}]. now:
+// the [id, port] wired in, or null; it is listed too where it is none of those (a box inside a Group)
+function outputPictures(s, now = null) {
+  const {instances = [], wires = [], groups = []} = s.graph || {}, out = [];
+  const grouped = new Set(groups.flatMap(g => g.members));
+  const add = (from, label, video) => out.push({value: JSON.stringify(from), from, label, video: !!video});
+  for (const b of instances)
+    if (b.module === "video_out" && wires.some(w => w.to[0] === b.id && w.to[1] === "picture")) add([b.id, "picture"], `${b.name}'s picture`, true);
+  for (const b of instances) {
+    const port = !grouped.has(b.id) && b.category !== "Outputs" && b.outputs.find(p => p.kind === "picture");
+    if (port) add([b.id, port.id], b.name);
+  }
+  for (const g of groups) {
+    const made = g.outputs.filter(p => p.kind === "picture");
+    for (const p of made) add(p.port, made.length > 1 ? `${g.name}, ${p.name}` : g.name);
+  }
+  if (now && !out.some(o => o.from[0] === now[0] && o.from[1] === now[1])) {
+    const from = groups.find(g => g.members.includes(now[0])) || instances.find(b => b.id === now[0]);
+    add([now[0], now[1]], from ? from.name : now[0]);
+  }
+  return out;
+}
 
 // All outputs' picture and regions (#463): the input picture picked (#467: the instance id
 // `pick`, the page's own view state), else, as when the pick is no longer wired into any Mapping,

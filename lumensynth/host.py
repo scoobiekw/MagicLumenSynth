@@ -345,6 +345,7 @@ from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
 from . import missing as missing_module
 from . import narrowed_ranges as narrowed_ranges_module
+from . import new_output
 from . import node_graph
 from . import old_names
 from . import patch as patch_file
@@ -4128,6 +4129,26 @@ class Host:
             if self.graph is None:
                 return []
             return projector_list_module.lines(list(self.graph.instances.values()), self.sends.projectors, self.sends.screens)
+
+    def other_outputs(self):
+        """The Outputs that send the whole picture, as the Output list shows them (projector_list.others, #975)."""
+        with self.lock:
+            if self.graph is None:
+                return []
+            return projector_list_module.others(list(self.graph.instances.values()), self.sends.system,
+                                                self.sends.screens.statuses(), self.sends.status)
+
+    def add_output(self, picture, over, screen=None):
+        """Add a Viewport Out showing `picture` ([instance, output]) and place it, as one edit
+        (new_output.add_edits, #975). Returns its id. Raises ManifestError, as while editing is locked."""
+        added = []
+
+        def build(patch):
+            batch, iid = new_output.add_edits(patch, self.module_of({"module": mapping_module.MODULE}), picture, over, screen)
+            added.append(iid)
+            return batch
+        self.edit(build)
+        return added[0]
 
     def identify_screens(self):
         """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""

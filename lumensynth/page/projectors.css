@@ -4,8 +4,8 @@
 #mapping .proj-list { flex: none; list-style: none; margin: 0; padding: 0; }
 #mapping:not(.map-all) .proj-list { max-height: max(45%, 9em); overflow: hidden auto; }
 #mapping .proj-list:empty { display: none; }
-#mapping .proj-list .proj-line { display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; border-radius: 4px; }
-#mapping .proj-line + .proj-line { border-top: 1px solid var(--line); }
+#mapping .proj-list :is(.proj-line, .proj-other) { display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; border-radius: 4px; }
+#mapping .proj-list > li + li { border-top: 1px solid var(--line); }
 #mapping .proj-line:has(.swatch) { cursor: pointer; }
 #mapping .proj-line:has(.swatch):hover { background: #ffffff0d; }
 #mapping .proj-line.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
@@ -15,7 +15,7 @@
 #mapping .proj-row > :not(.proj-name) { flex: none; }
 #mapping .proj-size { white-space: nowrap; }
 #mapping .proj-tools { gap: 3px; }
-#mapping .proj-tools .gap { flex: 1; }
+#mapping .proj-row .gap { flex: 1; }
 #mapping .proj-tools button { min-width: 22px; padding: 0 4px; }
 #mapping .proj-tools button.on { border-color: var(--accent); color: var(--accent); }
 #mapping .proj-line .swatch { width: 12px; height: 12px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; }
@@ -24,10 +24,17 @@
 #mapping .proj-line .palette .swatch.current { outline: 2px solid var(--text, #fff); outline-offset: 1px; }
 #mapping .proj-takes { font-style: italic; }
 #mapping :is(.proj-takes, .proj-note):empty { display: none; }
+#mapping .proj-row > .proj-picture { flex: 1; }
+#mapping .proj-other { cursor: pointer; }
+#mapping .proj-other:hover { background: #ffffff0d; }
+#mapping .proj-to { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mapping .map-listhead .proj-add { flex: 1; min-width: 0; max-width: 11em; margin-left: auto; }
+#mapping .proj-state { color: var(--warn); font-size: 11px; padding: 2px 6px; }
+#mapping .proj-state button { margin-left: 6px; }
 .proj-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-line select { min-width: 0; width: 100%; }
-.proj-line.on .proj-on { color: var(--warn); }
-.proj-line input { margin: 0; }
+:is(.proj-line, .proj-other) select { min-width: 0; width: 100%; }
+:is(.proj-line, .proj-other).on .proj-on { color: var(--warn); }
+:is(.proj-line, .proj-other) input { margin: 0; }
 .proj-note { color: var(--warn); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-card { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 8px; align-items: center; margin: 4px 0; }
 .proj-card .proj-note { grid-column: 1 / -1; white-space: normal; }
