@@ -244,6 +244,7 @@ def test_the_window_adds_outputs_changes_their_picture_and_removes_them(app):  #
 
         page.pick(f'#mapping li[data-id="{first}"] .proj-picture', "Dots")
         until(app, lambda _: (("pattern2", "picture"), (first, "picture1")) in wires(app), "its other picture")
+        page.wait("/: Dots[.,]/.test(document.querySelector('#mapping .map-what').textContent)", "the pane says so")   # it has heard; the row's menu says so at once
         page.wait(f"document.querySelector('#mapping li[data-id=\"{first}\"] .proj-picture').value === '[\"pattern2\",\"picture\"]'", "the row says so")
 
         page.pick("#mapping .proj-add", "On screen 2")                       # of the picture shown now, beside the first
