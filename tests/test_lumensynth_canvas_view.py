@@ -40,7 +40,7 @@ def page():
 def canvas_source():
     """The page's Mappings list and the Canvas view's scene, hit test and drawing, as written there."""
     text = page()
-    start = text.index("// ---------------------------------------------------------------- the Mappings list (#463)")
+    start = text.index("// ---------------------------------------------------------------- boxes on a picture (#974)")
     return text[start:text.index("const canvasPane = (() => {", start)]
 
 

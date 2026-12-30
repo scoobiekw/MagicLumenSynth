@@ -111,11 +111,11 @@ def stage(folder):  # noqa: F811
 
 
 def test_how_far_a_point_is_from_a_line_through_points():
-    far = page_code("mapFar")
+    far = page_code("farFrom")
     line = [[0, 0], [10, 0], [10, 10]]
-    got = node(f"{far}\nconsole.log(JSON.stringify([[5, 3], [12, 5], [-3, 4], [10, 0]].map(p => mapFar(p, {line}))));")
+    got = node(f"{far}\nconsole.log(JSON.stringify([[5, 3], [12, 5], [-3, 4], [10, 0]].map(p => farFrom(p, {line}))));")
     assert got == [3, 2, 5, 0]
-    assert node(f"{far}\nconsole.log(JSON.stringify(mapFar([3, 4], [[0, 0], [0, 0]])));") == 5     # points on one another
+    assert node(f"{far}\nconsole.log(JSON.stringify(farFrom([3, 4], [[0, 0], [0, 0]])));") == 5     # points on one another
 
 
 # --- adding a row or a column

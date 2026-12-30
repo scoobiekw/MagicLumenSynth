@@ -148,16 +148,6 @@ function mapSnap(moved, targets, [rx, ry], lines, axis = null) {
   });
   return out;
 }
-// how far point [x, y] is from the line through `points`, end to end
-function mapFar([x, y], points) {
-  let far = Infinity;
-  for (let i = 1; i < points.length; i++) {
-    const [[ax, ay], [bx, by]] = [points[i - 1], points[i]], dx = bx - ax, dy = by - ay;
-    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-    far = Math.min(far, Math.hypot(x - ax - t * dx, y - ay - t * dy));
-  }
-  return far;
-}
 const mappingPane = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
@@ -2271,10 +2261,10 @@ const mappingPane = (() => {
     const s = surface(sid), m = s && s.mesh;
     if (!m || view !== "to" || flat() || !handled(m) || paneHidden(s)) return;          // no handles: no clicks
     const grid = meshOut(s).map(row => row.map(([px, py]) => [px * fw, py * fh])), p = [x * fw, y * fh];
-    const nearest = lines => lines.map((l, i) => [mapFar(p, l), i]).reduce((a, b) => (b[0] < a[0] ? b : a));
+    const nearest = lines => lines.map((l, i) => [farFrom(p, l), i]).reduce((a, b) => (b[0] < a[0] ? b : a));
     const across = nearest(grid), down = nearest(grid[0].map((_, c) => grid.map(row => row[c])));
     const edge = [...grid[0], ...grid.map(row => row[m.cols]), ...[...grid[m.rows]].reverse(), ...grid.map(row => row[0]).reverse()];
-    if (!insideOf(p, edge) && Math.min(across[0], down[0]) > 6) return;      // off the mesh, on what its pin still covers
+    if (!insidePolygon(edge, p) && Math.min(across[0], down[0]) > 6) return;      // off the mesh, on what its pin still covers
     const row = down[0] <= across[0];
     if (!handled({rows: m.rows + (row ? 1 : 0), cols: m.cols + (row ? 0 : 1)})) {
       msg.textContent = "One more would make this mesh too dense to work on by hand";
@@ -2283,14 +2273,6 @@ const mappingPane = (() => {
     const line = row ? "rows" : "cols", asked = {mid, sid, line, at: linesAt(m, line), other: (row ? down : across)[1]};
     adding = asked;
     if (!(await edit([{op: "map_mesh", id: mid, surface: sid, [row ? "add_row" : "add_col"]: [x, y]}])).ok && adding === asked) adding = null;
-  }
-  function insideOf([x, y], points) {       // whether a point is inside a closed outline
-    let inside = false;
-    points.forEach(([bx, by], i) => {
-      const [ax, ay] = points[(i || points.length) - 1];
-      if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
-    });
-    return inside;
   }
   // which surface a press is on, for addLine: past its corner pin a mesh can still be the current one's
   function pressOn(e, on, background) {

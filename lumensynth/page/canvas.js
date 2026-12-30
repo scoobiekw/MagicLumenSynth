@@ -119,14 +119,6 @@ function canvasPicker(scene) {
   if (!options.some(o => o.selected)) options.unshift({value: "", label: "No picture", selected: true, disabled: true});
   return {hidden: options.length < 2, options};
 }
-function insidePolygon(points, [x, y]) {    // even-odd ray casting, any number of points
-  let inside = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const [xi, yi] = points[i], [xj, yj] = points[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
 // the region at a point of the picture (0..1) that can be picked: the one drawn on top there not
 // of a locked Mapping (#465), or null
 function canvasHit(scene, p) {
