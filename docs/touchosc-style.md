@@ -170,12 +170,15 @@ by 1.28. A departure from the rig is a regression unless it is clearly better; t
     Perform, Inputs ▾ and Routing ▾; Setup holds the inputs' pages and **Routing settings**: a line
     per Matrix outside the Groups, its short label and its Use take. Perform, top left, takes the Master's tab's colour (Composition's
     magenta), so the way back to the show matches the tab it plays; with no Master, Perform's teal.
-12. **A colour is a picker** (#867): a pad (hue across, black to white upwards), a Saturation fader 44
-    wide at its right and the patch's eight Saved colours (GLOSSARY.md) in two lines of four under
-    both, each 44 px either way on a full-height page, always full in their own colour. A tap picks
-    one; a hold (0.6 s) turns it into the colour shown and stores that. The pad and the fader are
-    drawn in the colour picked, not the tab's. A picker is 194 to 300 wide, wider with the page's
-    columns. The colours of what feeds the Source panel are on a page of their own, **Colours** in
+12. **A colour is a button that opens a picker** (the maintainer's ask, 2026-12-29: "show current
+    color on a button, have the picker on a pop out"): a button (44 px) filled with the colour it is
+    now, never the tab's, its name under it, laid out as any button is. It opens the picker (#867) in
+    a panel over the page, as a dropdown does (rule 9), closed by a tap anywhere else, another tab or
+    the top bar: a pad (hue across, black to white upwards), a Saturation fader 44 wide at its right
+    and the patch's eight Saved colours (GLOSSARY.md) in two lines of four under both, each at least
+    44 px high, always full in their own colour. A tap picks one; a hold (0.6 s) turns it into the
+    colour shown and stores that. The pad and the fader are drawn in the colour picked. The picker is
+    300 wide. The colours of what feeds the Source panel are on a page of their own, **Colours** in
     Inputs ▾: the Source panel's one set of controls has no room for them.
 13. **A tab shows the chain that is on air** (#889, the maintainer's ask: "Router control to choose
     chain. Panel for selected fx chains controls"). Where a Group's Bus router picks between

@@ -78,6 +78,9 @@ display or received over NDI or OMT: when one starts, editing stops at once, and
 opens its choices over the page. **Kind…** changes either one. A layout you have edited keeps the kind it has.
 Over a mirror's dropdown, **Mirror** is its Bypass button: press it to turn the mirror off, and again to bring the fold back.
 
+**Colors.** A color shows as a button in the color it is now. Tap it to open its picker over the page, and tap anywhere else to
+close it. Under the pad are the patch's eight saved colors: tap one to use it, or hold one to store the color shown in its place.
+
 **Add controls from the Library.** Press **Library**. It lists every control in the patch by where it is: open a Group, then a
 module. The buttons at the top show one type, such as **Faders**. The search looks in the place you have open. **Not on a page
 yet** shows what you haven't used. Drag a control onto the page, or tap it to put it in the middle. You can drag a whole

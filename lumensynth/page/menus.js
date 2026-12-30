@@ -5,8 +5,9 @@
 // closes. Items marked app_window need the app window (pywebview): a plain browser hides them.
 // window.menuReport() is what the self-test reads.
 // A searchable menu's type-to-search (#435): every item that does something (fn), at any depth, whose
-// label has each word typed, flat, best match first: the label itself, then one starting with it,
-// then one with a word starting with it, then the rest; shorter, then A-Z, among equals. Each
+// label (or its search words: Geometry's "crop") has each word typed, flat, best match first: the
+// label itself, then one starting with it, then one with a word starting with it, then the rest of
+// the labels that have them, then those found by a search word; shorter, then A-Z, among equals. Each
 // keeps its own; shortcut (the dim text on its right) says where it lives ("Shaders › Shadertoy").
 // Favourites (#473: favorite, marked by the Shader manager) come first; the ★ Favourites submenu
 // (favourites) only repeats them, so it isn't searched: each is found where it lives.
@@ -18,9 +19,10 @@ function menuSearch(items, query) {
     for (const it of list || []) {
       if (it.items) { if (it.enabled !== false && !it.favourites) walk(it.items, path.concat(it.label)); }
       else if (it.fn && it.enabled !== false && it.label) {
-        const l = it.label.toLowerCase();
-        if (!words.every(w => l.includes(w))) continue;
-        const rank = l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
+        const l = it.label.toLowerCase(), also = [l, ...(it.search || [])].join(" ").toLowerCase();
+        if (!words.every(w => also.includes(w))) continue;
+        const rank = !words.every(w => l.includes(w)) ? 4
+                   : l === q ? 0 : l.startsWith(q) ? 1 : l.split(/[^\p{L}\p{N}]+/u).some(w => w.startsWith(words[0])) ? 2 : 3;
         found.push({rank, it: {...it, shortcut: path.join(" › ")}});
       }
     }

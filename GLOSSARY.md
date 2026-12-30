@@ -546,15 +546,19 @@ An Effect's wet/dry control, the parameter `mix`: how much of the Effect's resul
 _Avoid_: amount (Color's old name for it, still accepted), opacity, wet/dry as a parameter name
 
 **At rest**:
-An Effect that shows its input unchanged this frame and so isn't drawn: what reads it reads its input's wire, as behind a Bypass, and it costs the GPU nothing. An Effect is at rest at Mix 0, a Blur also at Amount 0, and a Color or a Geometry also with every value neutral, at any Mix: nothing graded, and nothing flipped, moved, turned, scaled, mirrored or tiled (scoobiekw/MagicLumenSynth#887). It is decided frame by frame from the values the pass would see, so a modulated value rests the Effect on the frames it is neutral, a value still gliding or carried by Weight draws until it arrives, and a Geometry that has spun draws until its turn is taken out (set Rotate). It still draws where its picture wouldn't be its input bit for bit: at Half size, on another kind than a picture, with a field wired to one of its neutral values, while another of its outputs is read, and on a feedback wire.
+An Effect that shows its input unchanged this frame and so isn't drawn: what reads it reads its input's wire, as behind a Bypass, and it costs the GPU nothing. An Effect is at rest at Mix 0, a Blur also at Amount 0, and a Color or a Geometry also with every value neutral, at any Mix: nothing graded, and nothing cropped, flipped, moved, turned, scaled, mirrored or tiled (scoobiekw/MagicLumenSynth#887). It is decided frame by frame from the values the pass would see, so a modulated value rests the Effect on the frames it is neutral, a value still gliding or carried by Weight draws until it arrives, and a Geometry that has spun draws until its turn is taken out (set Rotate). It still draws where its picture wouldn't be its input bit for bit: at Half size, on another kind than a picture, with a field wired to one of its neutral values, while another of its outputs is read, and on a feedback wire.
 _Avoid_: bypassed (the performer's switch), idle (not on air or previewed), holding (it drew, and keeps that picture)
+
+**Crop**:
+A Geometry's cut of a share from each side of the picture coming into it (**crop left**, **right**, **top**, **bottom**, 0 to 1), made before its mirror, tiles, flips and moves, so it travels with the picture. The cut moves the picture's edges: what is left stays where it was, and Geometry's **edge** says what is past the new ones (black: clear, so a Compositor's layer below shows). With **edge** zoom the frame is kept inside what is left instead: its middle in the frame's middle, enlarged until it fills it. Left and right that add up to 1, or top and bottom, leave nothing (scoobiekw/MagicLumenSynth#984).
+_Avoid_: trim, mask (a Shape mask's, or an Output's), input region (a Mapping surface's part of the picture)
 
 **Key**:
 An Effect that makes part of its picture transparent: by a screen's color (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
 _Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
 
 **Luma key**:
-An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads brightness as the Key does, and is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
+An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads black as the Key does, by the picture's brightness over black, and white by the pixel's own color, so a white picture that was cropped, turned, scaled or faded is keyed out whole, with no gray line at its edge. It is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
 _Avoid_: luma keyer, black key
 
 **Shape mask**:
@@ -694,7 +698,7 @@ A page in the controller's Inputs ▾ menu with a Color picker for each color ma
 _Avoid_: palette page
 
 **Color picker**:
-A controller's control for one color: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colors under it. A color pad added in the layout editor before there was one is the pad alone.
+A controller's control for one color: a button in the color it is now, which opens the picker over the page: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colors under it. A tap anywhere else closes it. One on a page edited before there was a button stands open on the page, and a color pad added before there was a picker is the pad alone.
 _Avoid_: color wheel
 
 **Saved colors**:

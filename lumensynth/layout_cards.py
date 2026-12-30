@@ -13,7 +13,7 @@ LOOKS = 0.75                            # as high as this of its width at most, 
 _NAME, _OVER, _BESIDE = touchosc_export.LABEL_H, touchosc_export.HEAD_H, touchosc_export.NAME_OVER
 ROOM = {"fader": (_BESIDE, 0, _BESIDE, 0), "choice": (0, _OVER, 0, 0)}      # what a control's name takes round it: left, top, right, bottom
 UNDER = (0, 0, 0, _NAME)                # any other's: under it
-LINES = {"choice": 0, "fader": 1, "xy": 1, "joystick": 1, "colour_pad": 1}  # the order of the lines: choices, what is tall, then the buttons
+LINES = {"choice": 0, "fader": 1, "xy": 1, "joystick": 1}  # the order of the lines: choices, what is tall, then the buttons
 
 
 def _lines(boxes, width):

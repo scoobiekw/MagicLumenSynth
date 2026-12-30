@@ -2,6 +2,7 @@
   "id": "geometry",
   "version": "0.1.0",
   "name": "Geometry",
+  "search": ["crop"],
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
@@ -9,6 +10,14 @@
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
   "parameters": [
+    {"id": "crop_left", "type": "float", "range": [0, 1], "default": 0, "group": "Crop",
+     "tip": "How much of the picture is cut from its left, as a share of its width; it travels with the picture, and Edge says what shows past the cut. Left and right that add up to 1 leave nothing"},
+    {"id": "crop_right", "type": "float", "range": [0, 1], "default": 0, "group": "Crop",
+     "tip": "How much of the picture is cut from its right, as a share of its width"},
+    {"id": "crop_top", "type": "float", "range": [0, 1], "default": 0, "group": "Crop",
+     "tip": "How much of the picture is cut from its top, as a share of its height. Top and bottom that add up to 1 leave nothing"},
+    {"id": "crop_bottom", "type": "float", "range": [0, 1], "default": 0, "group": "Crop",
+     "tip": "How much of the picture is cut from its bottom, as a share of its height"},
     {"id": "flip_h", "type": "toggle", "default": false, "group": "Flip"},
     {"id": "flip_v", "type": "toggle", "default": false, "group": "Flip"},
     {"id": "position_x", "perform": true, "type": "float", "range": [-1, 1], "default": 0, "group": "Move"},
@@ -31,10 +40,10 @@
      "tip": "The old kaleidoscope's wedges, for patches made with it: the Kaleidoscope module has taken it over"},
     {"id": "tiles", "perform": true, "type": "float", "whole": true, "range": [1, 8], "default": 1, "group": "Tile"},
     {"id": "edge", "type": "choice", "choices": ["black", "clamp", "repeat", "mirror", "zoom"], "default": "black", "group": "Tile",
-     "tip": "What shows past the picture's edge. Zoom: the picture never shows an edge, zooming in as far as its position, turn and scale need, and back out"}
+     "tip": "What shows past the picture's edge, or past a crop's, made from what is left. Zoom: the picture never shows an edge, zooming in as far as its crop, position, turn and scale need, and back out"}
   ],
   "mix": true,
-  "rests": {"flip_h": false, "flip_v": false, "position_x": 0, "position_y": 0, "rotate": 0, "spin": 0,
+  "rests": {"crop_left": 0, "crop_right": 0, "crop_top": 0, "crop_bottom": 0, "flip_h": false, "flip_v": false, "position_x": 0, "position_y": 0, "rotate": 0, "spin": 0,
             "scale": 1, "scale_x": 1, "scale_y": 1, "mirror": "off", "tiles": 1},
   "passes": [
     {"fragment": "geometry.frag"}
