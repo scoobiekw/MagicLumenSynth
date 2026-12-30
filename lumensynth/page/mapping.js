@@ -618,9 +618,9 @@ const mappingPane = (() => {
     });
     // and a press on a button or a menu that leaves the focus outside the window brings it here, so that
     // Ctrl+Z next is the window's Undo (#977); what has just opened, a color's picker, keeps the focus it took
-    for (const kind of ["change", "click"]) box.addEventListener(kind, () => {
-      const now = document.activeElement;
-      if (!box.contains(now) && (now === document.body || now === held)) stage.focus({preventScroll: true});
+    for (const kind of ["change", "click"]) box.addEventListener(kind, e => {
+      const now = document.activeElement;       // (a field typed in changes as Tab goes on to the next)
+      if ((kind === "click" || e.target.tagName === "SELECT") && !box.contains(now) && (now === document.body || now === held)) stage.focus({preventScroll: true});
     });
     $("parked").append(box);                // a pane: tiles places it
   }

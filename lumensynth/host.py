@@ -4792,8 +4792,11 @@ class Host:
                 # moved, which would bury the window's own steps under one a message (#977)
                 if (not ops or ops - {mapping_module.MAP_SCREEN, mapping_module.MAP_ON}) and not (
                         mine and all(e.get(mapping_module.OSC) is True for e in mine)):
+                    # a 1:1 surface's region as it will be worked out (_place_viewports)
+                    after = mapping_module.placed(mapping_module.of(raw), MappingService.output_size(
+                        self.graph.values(self.graph.instances[raw["id"]])), self.size)
                     self._history(raw["id"]).record(        # a keystone drag: points and its frame
-                        mapping_module.of(old), mapping_module.of(raw),
+                        mapping_module.of(old), after,
                         bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
             for f in turned:
                 if old.get(f) is not True:

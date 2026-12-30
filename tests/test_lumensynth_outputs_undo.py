@@ -115,6 +115,15 @@ def test_undo_leaves_the_screen_picked_since_and_whether_it_is_on(two):
     assert at(two, "left") == [0.0] and {k: v for k, v in now.items() if k != "surfaces"} == was
 
 
+def test_1_to_1_is_undone_to_where_the_viewport_was_with_the_outputs_size_changed_since_too(two):
+    was = two.host.mapping("left")["mapping"]["surfaces"][0]["from"]
+    did(two, {"op": "map_surface", "id": "left", "surface": "surface1", "pixels": [100, 8]})
+    osc(two, "/lumensynth/left/width", 800)
+    did(two, *UNDO)
+    surface = two.host.mapping("left")["mapping"]["surfaces"][0]
+    assert "pixels" not in surface and surface["from"] == was
+
+
 def test_a_step_is_taken_back_out_of_what_has_changed_since():
     before = {"surfaces": [{"id": "a", "to": [[0, 0], [1, 0]]}], "masks": [], "fit": True}
     after = {"surfaces": [{"id": "a", "to": [[0.2, 0], [1, 0]]}, {"id": "b", "to": [[0, 0], [1, 0]]}], "masks": [], "fit": True}
@@ -242,6 +251,17 @@ def test_the_windows_undo_is_a_batch_of_its_own_and_a_loaded_patch_starts_with_n
     assert not r["ok"] and "batch of its own" in r["error"]
     load(two, wide(mapping("left", "Left", send_over="nothing")))
     assert two.edit(UNDO, outputs=True)["error"] == "Nothing to undo in the Outputs window"
+
+
+def test_the_pages_state_is_read_again_when_an_output_goes_while_it_is_being_read(two, monkeypatch):
+    real = two.host.mapping
+
+    def going(iid):
+        monkeypatch.setattr(two.host, "mapping", real)
+        did(two, {"op": "remove_instance", "id": iid})
+        return real(iid)
+    monkeypatch.setattr(two.host, "mapping", going)
+    assert [i["id"] for i in two.state()["instances"] if "mapping" in i] == ["right"]
 
 
 # ---------------------------------------------------------------- the window's buttons and keys

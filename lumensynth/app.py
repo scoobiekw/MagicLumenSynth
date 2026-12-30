@@ -1593,8 +1593,12 @@ class App:
         kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
         try:
             return self._state(host, kept)
+        except ValueError:
+            if host.graph is graph:
+                raise
         finally:
             kept.end()
+        return self.state(kept)         # an instance was removed as it was being read: read what is there now
 
     def poll_state(self, since=None):
         """GET /api/state?since=<token>: what changed in the state since the poll that gave the
