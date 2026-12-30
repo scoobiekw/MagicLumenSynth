@@ -101,47 +101,70 @@ what feeds it, measures this computer, and suggests a size. [The Canvas wizard](
 
 ## Map to projectors
 
-Add one **Viewport Out** for each projector. The **Outputs** pane's guide takes you through it. By hand: wire the
+Add one **Viewport Out** for each projector. The **Outputs** window's guide takes you through it. By hand: wire the
 picture into the Viewport Out, then **View > Projector window** puts it on a screen, and **Identify screens** there
 shows each screen's number.
 
-The top of the **Outputs** pane says where you are:
+### The Outputs window
 
-- **The picker** names the Viewport Out you are editing and its screen ("Viewport Out 2, screen 3"). Pick another to switch to
-  it; clicking a Viewport Out in the node graph or the Canvas pane switches too.
+**View > Outputs** opens on **All outputs**: the canvas's picture, with each Viewport Out's
+[viewport](#place-a-viewport) drawn over it in that output's color. Where two overlap is striped, and what no output
+shows is dimmed. The [Output list](#turn-outputs-on-and-off) stands at the left, and the picked output's settings at
+the right.
+
+- **Pick** an output: click its viewport, its row in the list, or its box in the node graph.
+- **Open** it: double-click its viewport or its row. That shows its own picture and corners, to
+  [fit it](#fit-by-hand).
+- **Step back out**: **◂ All outputs**, or <kbd>Esc</kbd>.
+
+If the outputs take different pictures, a menu at the top picks which one you see; a row says when its output takes
+another.
+
+The lines at the top say where you are:
+
+- **The picker**, with an output open, names it and its screen ("Viewport Out 2, screen 3"). Pick another to switch to
+  it.
 - **Whether a drag shows**: "On screen 2: changes show on the wall now", or "On no screen". Spout or Syphon receivers
   get your changes even then, so a wall fed by one can still show them. While a blackout keeps the picture black, the
   app's or the Viewport Out's own, the line says that in place of this.
-- **What you are looking at** (Output or Input) and which picture is wired in.
+- **What you are looking at** (All outputs, or one output's Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
-### Turn projectors on and off
+### Turn outputs on and off
 
-At the very top of the **Outputs** pane is the **Output list**: one line for each **Viewport Out** and
-**Combine**, whether or not it has a screen yet. With more than three, the list scrolls.
+At the left of the **Outputs** window is the **Output list**: a row for each **Viewport Out** and **Combine**, whether
+or not it has a screen yet.
 
-- **The screen menu** lists the screens by the numbers **Identify screens** shows. **In a window** shows a projector
-  window as an ordinary window. A chosen screen that isn't connected stays listed and says so. Choosing a screen for a
-  projector that is off doesn't turn it on; on one with no screen yet, it opens there.
-- **On**: off closes the projector window and keeps its screen for next time.
+- **The screen menu** lists the screens by the numbers **Identify screens** shows. **In a window** shows the output
+  in an ordinary window. A chosen screen that isn't connected stays listed and says so. Choosing a screen for an
+  output that is off doesn't turn it on; on one with no screen yet, it opens there.
+- **On**: off closes its window and keeps its screen for next time.
 - **Blackout**: the Viewport Out's or the Combine's own.
+
+A Viewport Out's row also has:
+
+- **Its color**: press the square to pick another.
+- **S** and **H** (in All outputs): show only this output's viewports, or leave them out. That changes your view, not
+  the output, and isn't saved.
+- **The padlock**: nothing in the window moves or changes this output. It is saved with the patch.
+- **E** and **T**: outlines on its output (**edit**), and its test card.
 
 The screen menu and **On** are on the Viewport Out's or Combine's own card in **Parameters** too.
 
-A line also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
+A row also says when its picture is on a screen through a **Full Screen** wired to it. Such a Full Screen is not in
 the list: set it in **Parameters**.
 
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every projector off, and the next press turns the same ones back
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every output on a screen off, and the next press turns the same ones back
 on, on the same screens. It works with a projector window or a Full Screen in front too, and a controller can send
 `/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>,
 the Blackout of every Output, works with either in front too.
 
-The screen menu, **On**, **Blackout** and the key all work while an Output is on air and editing is locked. In a narrow
-pane, the list is hidden while **Surfaces** or **Settings** is unfolded.
+The screen menu, **On**, **Blackout** and the key all work while an Output is on air and editing is locked. In a small
+pane with an output open, the list is under **Lists**.
 
 ### Fit to a surface
 
-**Fit to a surface**, beside the picker at the top of the **Outputs** pane, says whether this Viewport Out's picture
+**Fit to a surface**, at the top right of the **Outputs** window, says whether this Viewport Out's picture
 is fitted to the thing it lands on.
 
 - **Off**, for an LED wall processor or a screen: the first surface's [viewport](#place-a-viewport) is drawn straight
@@ -175,7 +198,8 @@ button, and each button says under its name whether it changes the wall.
    projector with other software, over Syphon, and go on.
 3. **Aim**: **Show test card**, then move and focus the projector.
 4. **Fit**: turns [Fit to a surface](#fit-to-a-surface) on. Drag the four corners until the edges on the wall sit where
-   you want them. The test card on the wall follows each corner as you drag it.
+   you want them: they are in the output's own view, so in All outputs double-click its viewport first. The test card
+   on the wall follows each corner as you drag it.
 5. **Done**: **Finish** turns the test card and outlines off. **Another projector** sets up the next one. With two or
    more, **Show the blend helper** takes you to where overlapping projectors are blended.
 
@@ -187,26 +211,28 @@ the patch has reached.
 
 **View > Outputs**, or **Fill window** on the pane, gives the whole window to it:
 
-- **Top**: the Output list, then the Viewport Out, the view (Input, Output, Both, Camera), Edit, Test card, Blend check,
-  Snap, Fit, Undo and Redo. **Both** puts the input above the output, each with its own zoom: press or scroll one to work
+- **Top**: Snap, Fit, Undo and Redo. With an output open, also **All outputs**, which output, and its view (Input,
+  Output, Both, Camera). **Both** puts the input above the output, each with its own zoom: press or scroll one to work
   on it.
-- **Left**: the screen it is on, the surfaces and the masks.
+- **Left**: the Output list. With an output open, also the screen it is on, its surfaces and its masks.
 - **Middle**: the picture, as large as it can be.
-- **Right**: the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or
-  **Projector**, for the keystone, the blend helper and the mapping file.
+- **Right**: the picked output's Fit to a surface, Edit, Test card and Blend check, and its viewport. With it open, also
+  the settings of the surface or mask you picked, in sections that fold. Press the empty stage, or **Projector**, for
+  the keystone, the blend helper and the mapping file.
 
-The same item or button, or <kbd>Esc</kbd>, goes back. <kbd>Space</kbd> still takes, and Blackout still works.
-The menu bar is out of the way: <kbd>Alt</kbd> or <kbd>F10</kbd> shows it. In a small pane the side columns fold
-away, and **Surfaces** and **Settings** unfold them.
+The same item or button goes back. So does <kbd>Esc</kbd>, a step at a time: from an open output to All outputs, then
+to the panes. <kbd>Space</kbd> still takes, and Blackout still works.
+The menu bar is out of the way: <kbd>Alt</kbd> or <kbd>F10</kbd> shows it. In a small pane an open output's side columns
+fold away, and **Lists** and **Settings** unfold them.
 
 ### Fit by hand
 
-In the **Outputs** pane, with [Fit to a surface](#fit-to-a-surface) on:
+In the **Outputs** window, with the output open and [Fit to a surface](#fit-to-a-surface) on:
 
 1. Press <kbd>T</kbd> for a test card, then move and focus the projector.
 2. Turn on **edit** (<kbd>E</kbd>). Outlines and handles appear on the wall, so you can align by looking at it. While
-   the mouse is over the pane's Output view, a round pointer on the wall shows where it is, so you can aim before you
-   press.
+   the mouse is over the Output view, or over its viewport in All outputs, a round pointer on the wall shows where it is,
+   so you can aim before you press.
 3. Drag a surface's four corners until it fits. That is its **corner pin**. Arrow keys nudge.
 4. For a curved screen, use **Bend**, or move the points of its **mesh**. You can
    [add rows and columns](#add-and-remove-mesh-rows-and-columns) where you need them.
@@ -230,10 +256,21 @@ Held down as you press the button, they add to and take from the selection inste
 
 ### Place a viewport
 
-The part of the picture a surface shows is its **viewport** on the canvas. The **Canvas** pane, and the Outputs pane
-under **Viewport**, show it as **X**, **Y**, **W** and **H** in canvas pixels. Type a number, or drag the region. In
-the Canvas pane, its edges land on the canvas's edges and on other viewports' edges, while the Outputs pane's **Snap**
-is on; <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) pressed during a drag stops that.
+The part of the picture an output shows is its **viewport** on the canvas. In **All outputs**, click one and drag it:
+
+- **Its middle** moves all of it. <kbd>Shift</kbd> keeps the move to one axis.
+- **An edge** moves that edge alone, and so changes the shape.
+- **A corner** resizes it in the shape of its output, so the picture isn't stretched. Hold <kbd>Shift</kbd> for any shape.
+
+**Viewport**, at the right, shows it as **X**, **Y**, **W** and **H** in canvas pixels, to type. With **Lock shape** on,
+W changes H with it, and H changes W. With it off, a corner drags to any shape, and <kbd>Shift</kbd> keeps the shape.
+
+While **Snap** is on, edges land on the canvas's edges and on other viewports' edges. <kbd>Ctrl</kbd> (<kbd>Cmd</kbd>
+on a Mac) pressed during a drag stops that. The arrow keys nudge the picked viewport, further with <kbd>Shift</kbd> and
+less far with <kbd>Alt</kbd>.
+
+The **Input** view of an open output shows its viewports too. Edges drag alone there as well. With
+[Fit to a surface](#fit-to-a-surface) on, a corner there moves by itself, for a viewport that isn't a rectangle.
 
 Tick **1:1** to send that part of the canvas pixel for pixel, for a projector or an LED wall processor. Set the
 Viewport Out's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied
@@ -272,15 +309,15 @@ Click the pane's picture first, so that it has the focus.
 - <kbd>Ctrl</kbd> (<kbd>Cmd</kbd> on a Mac) and an arrow key pick the next point that way on the same surface or mask.
 - The arrow keys alone move what you picked.
 
-### Move around the Outputs pane
+### Move around the picture
 
-The pane's view moves as the node graph's does:
+In All outputs and in an open output, the view moves as the node graph's does:
 
 - The wheel, or <kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>, zooms up to 8 times.
 - Drag with the middle button, or hold <kbd>Alt</kbd> and drag, to pan, even from on a corner. **File > Settings >
   Performing > Change keys…** has the mouse choices: a right drag to pan, a background drag that pans, and a wheel
   that pans.
-- A corner may go past the edge of the view. The view stays where it is, and scrollbars show there is more.
+- A corner or a viewport may go past the edge of the view. The view stays where it is, and scrollbars show there is more.
 - **Fit** (<kbd>F</kbd>) brings the whole picture and every handle back into view. Opening a Viewport Out does the same.
 
 ### Name, copy and reset a surface
@@ -288,7 +325,7 @@ The pane's view moves as the node graph's does:
 - **Rename:** double-click a surface's name in the list, type, and press <kbd>Enter</kbd>. <kbd>Esc</kbd>, or a click
   elsewhere, keeps the old name. Its OSC address stays as it was.
 - **Duplicate:** <kbd>Ctrl</kbd>+<kbd>D</kbd> (<kbd>Cmd</kbd>+<kbd>D</kbd> on a Mac) copies the current surface while
-  the Outputs pane has the focus.
+  the Outputs window has the focus.
 - **Reset corners**, under **Corners**, puts the current surface back over the whole output, in one step of **Undo**.
   Its mesh, flips and turn stay, and a corner welded to it comes with it.
 
@@ -305,11 +342,10 @@ Each row of the surface list has three switches:
 | Padlock | Stops drags, arrow keys, typed values, <kbd>Delete</kbd> and the eye for that surface | No |
 
 A padlock is saved with the patch. It protects against slips in the pane only: OSC, MIDI, the **keystone**, camera
-mapping, the blend helper, a mapping file and the Canvas pane can still move a locked surface, and Undo can take those
-moves back.
+mapping, the blend helper and a mapping file can still move a locked surface, and Undo can take those moves back.
 
-The pane also respects the Viewport Out's own lock, which you set in the Canvas pane: nothing of its surfaces and masks
-changes by hand until you press **Unlock** above the surface list (in a small pane, under **Surfaces**). The
+The window also respects the Viewport Out's own lock, the padlock on its row in the Output list: nothing of its
+viewports, surfaces and masks changes by hand until you press it again, or **Unlock** above the surface list. The
 **keystone** is the exception: it still moves everything on a locked Viewport Out, so a knocked projector can be put right
 without unlocking. **Lock keystone**, in the Keystone section, stops that too: while it is on, nothing in the pane moves
 or resets the keystone. OSC and controllers still move it.
@@ -320,17 +356,13 @@ taken back while it is on.
 
 ### Blend projectors
 
-Where two projectors overlap, a **soft edge** on each makes the light even. The Outputs pane's **blend helper** sets
+Where two projectors overlap, a **soft edge** on each makes the light even. The Outputs window's **blend helper** sets
 up a row or grid of projectors for you. **Blend check** shows a flat white or gray, so you can judge the overlap with
 no picture in the way. The helper's list starts with the Viewport Outs that have **Fit to a surface** on checked, so an
 LED wall beside the projectors is left alone; blending one turns it on.
 
-The **Canvas** pane shows one picture with every projector's part drawn over it. Drag a part, or a corner of the one
-you picked, to move it, or [type where it goes](#place-a-viewport). The view moves as the Outputs pane's does, with the same mouse choices: the wheel, or
-<kbd>Ctrl</kbd>+<kbd>=</kbd> and <kbd>Ctrl</kbd>+<kbd>-</kbd>, zooms, and a middle or <kbd>Alt</kbd> drag pans. A
-part may go past the edge of the view, and scrollbars show there is more. **Fit** (<kbd>F</kbd>) brings the picture
-and every part back. Zoomed in, the picture gets soft, as it is a small copy of the one playing; the outlines stay
-sharp.
+**All outputs** shows how much of the picture two projectors share: the overlap is striped. Drag a viewport or its
+edge to change it, or [type where it goes](#place-a-viewport).
 
 To see how the whole blend is shaping up, project a **Test grid** (**Sources** in the add menu). It draws over the
 whole canvas, so blended projectors should show one continuous picture, which the Viewport Out's own **Test card** can't
@@ -364,5 +396,5 @@ These patches are ready to start from: [two projectors](../patches/mapping_two_p
 
 ### Align with a camera
 
-The app can project patterns, watch them with a camera, and work out the mapping. Start a scan from the Outputs pane.
+The app can project patterns, watch them with a camera, and work out the mapping. Start a scan from the Outputs window.
 Keep the camera still until it finishes.

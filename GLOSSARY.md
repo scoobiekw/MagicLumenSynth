@@ -337,15 +337,15 @@ One region of a Viewport Out's input placed, warped, on its output; later surfac
 _Avoid_: slice, layer, quad
 
 **Padlock**:
-A surface's `locked` field, saved in the patch (#957): the Outputs pane's hands can't change that surface (drag, nudge, typed value, Delete, its eye), while OSC, MIDI, the keystone, camera mapping, the blend helper, mapping files and the Canvas view still can, and Undo takes those back. Turning a padlock, the **Viewport Out**'s lock or **Lock keystone** on or off is a step of the Viewport Out's Undo. The **Viewport Out**'s own lock (#465) holds every surface and mask in the pane the same way, and its regions on the Canvas view, but not its **Keystone**, which has a lock of its own.
+A surface's `locked` field, saved in the patch (#957): the Outputs window's hands can't change that surface (drag, nudge, typed value, Delete, its eye), while OSC, MIDI, the keystone, camera mapping, the blend helper, and mapping files still can, and Undo takes those back. Turning a padlock, the **Viewport Out**'s lock or **Lock keystone** on or off is a step of the Viewport Out's Undo. The **Viewport Out**'s own lock (#465) holds every surface and mask there the same way, its viewports in **All outputs** too, but not its **Keystone**, which has a lock of its own.
 _Avoid_: freeze, protect
 
 **Fit to a surface**:
-A Viewport Out's switch (`fit` in its mapping, #973): whether its picture is fitted to the thing it lands on. On, its surfaces, masks, keystone, blend map, black level, blend check and outlines are all drawn. Off, its first surface alone is drawn straight over the whole output, black past the picture's edge (`mapping.drawn()` is the one place that says so), and the Outputs pane offers none of the rest; nothing stored is cleared. A new Viewport Out starts with it off.
+A Viewport Out's switch (`fit` in its mapping, #973): whether its picture is fitted to the thing it lands on. On, its surfaces, masks, keystone, blend map, black level, blend check and outlines are all drawn. Off, its first surface alone is drawn straight over the whole output, black past the picture's edge (`mapping.drawn()` is the one place that says so), and the Outputs window offers none of the rest; nothing stored is cleared. A new Viewport Out starts with it off.
 _Avoid_: warp mode, projector mode, straight mode
 
 **Viewport**:
-The part of the picture an output shows: a Viewport Out surface's four corners, frame-relative (`regions.py`; a surface's `from`). The Canvas view and the Outputs pane show and set it as X, Y, W and H in canvas px, typed or dragged (#972). Only Viewport Out has one (docs/adr/0019). A **1:1** viewport is one canvas pixel to one output pixel: kept as the surface's `pixels` [x, y], its top-left in canvas px, from which the viewport is worked out in one place (`mapping.placed()`) from the output's size and the picture's, so it stays on its pixels as either changes, and they are copied, not sampled. Only a surface drawn filling its output straight can be 1:1, as every one is with **Fit to a surface** off; resizing it, bending it or the blend helper turns that off.
+The part of the picture an output shows: a Viewport Out surface's four corners, frame-relative (`regions.py`; a surface's `from`). The Outputs window shows and sets it as X, Y, W and H in canvas px, typed or dragged (#972, #974): an edge moves alone, and a corner keeps it in the shape of its output unless **Lock shape** is off or Shift is held. Only Viewport Out has one (docs/adr/0019). A **1:1** viewport is one canvas pixel to one output pixel: kept as the surface's `pixels` [x, y], its top-left in canvas px, from which the viewport is worked out in one place (`mapping.placed()`) from the output's size and the picture's, so it stays on its pixels as either changes, and they are copied, not sampled. Only a surface drawn filling its output straight can be 1:1, as every one is with **Fit to a surface** off; resizing it, bending it or the blend helper turns that off.
 _Avoid_: input region (its name until #971), slice, crop (a Geometry's); pixel-perfect, native (for 1:1)
 
 **Corner pin**:
@@ -357,7 +357,7 @@ A perspective correction of a whole Viewport Out's output: drag the four corners
 _Avoid_: output pin, master pin
 
 **Mesh warp**:
-A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69). Its rows and columns are evenly spaced in the picture until one is added or removed by hand on the Outputs pane's stage (#961).
+A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69). Its rows and columns are evenly spaced in the picture until one is added or removed by hand on the Outputs window's stage (#961).
 _Avoid_: grid warp, bezier warp
 
 **Bend**:
@@ -385,23 +385,23 @@ A Viewport Out's weight per output pixel, 0 to 1, made from a **Scan set** for o
 _Avoid_: blend mask, alpha map, weight map
 
 **Blend helper**:
-The Outputs pane's tool that sets several Viewport Outs' viewports and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Viewport Out's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Viewport Outs of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
+The Outputs window's tool that sets several Viewport Outs' viewports and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Viewport Out's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Viewport Outs of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
-**Canvas view**:
-The pane that shows one input picture (the one most surfaces take, unless another is picked) with every Viewport Out's viewports drawn over it, each Viewport Out outlined in its own **Viewport Out color**, its **Overlaps** shaded and its gaps left dim, beside a list of the patch's Viewport Outs (#290). It reads and edits the Viewport Out instances themselves: there is no module behind it, and each projector keeps its own Viewport Out (docs/adr/0011). The Outputs pane stays the place to edit one Viewport Out closely, and the two follow the same selection.
-_Avoid_: combined mapper, stage view, advanced output
+**All outputs**:
+What the **Outputs** window opens with (#974): one input picture (the one most surfaces take, unless another is picked) with every Viewport Out's viewports drawn over it, each outlined in its own **Viewport Out color**, their **Overlaps** shaded and the gaps left dim (#290). It reads and edits the Viewport Out instances themselves: there is no module behind it, and each output keeps its own Viewport Out (docs/adr/0011). A double-click on a viewport, or on a row of the **Output list**, opens that one; its **All outputs** button and Esc step back out.
+_Avoid_: Canvas view, Canvas pane (a pane of its own until #974), combined mapper, stage view, advanced output
 
 **Viewport Out color**:
-A Viewport Out's own color (`colour`, an instance field kept in the patch, like a box's `position`), which the **Canvas view** and the coverage view of a **Scan set** draw it in. A new Viewport Out gets the first color of the palette no other Viewport Out has. Mapping files don't carry it: it is the patch's, not the calibration's.
+A Viewport Out's own color (`colour`, an instance field kept in the patch, like a box's `position`), which **All outputs** and the coverage view of a **Scan set** draw it in. A new Viewport Out gets the first color of the palette no other Viewport Out has. Mapping files don't carry it: it is the patch's, not the calibration's.
 _Avoid_: tint, label color, Mapping color (its name until #971)
 
 **Overlap**:
-Part of an input picture that surfaces of two or more Viewport Outs both show, where their **Soft edges** should meet so the projectors' light adds up to even. The **Canvas view** shades each one; where no Viewport Out shows the picture is a gap.
+Part of an input picture that surfaces of two or more Viewport Outs both show, where their **Soft edges** should meet so the projectors' light adds up to even. **All outputs** shades each one; where no Viewport Out shows the picture is a gap.
 _Avoid_: blend zone, blend area, coverage (a field's, see **Coverage**)
 
 **Overlap picture**:
-The host's picture of an input picture, at reduced size, saying per pixel how many Viewport Outs show it and which: what the **Canvas view** shades **Overlaps** and gaps from. It is worked out per pixel, not by intersecting rectangles, so any region shape (later, a 3D model's UV outline) and, later, masks can count in it.
+The host's picture of an input picture, at reduced size, saying per pixel how many Viewport Outs show it and which: what **All outputs** shades **Overlaps** and gaps from. It is worked out per pixel, not by intersecting rectangles, so any region shape (later, a 3D model's UV outline) and, later, masks can count in it.
 _Avoid_: coverage map, coverage (a field's)
 
 **Scan**:
@@ -429,12 +429,12 @@ A borderless window showing a Viewport Out or a **Combine** full screen on a scr
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
 
 **Output list**:
-The list at the top of the Outputs pane (#967, `projector_list.py`, `page/projectors.js`), one line for each Viewport Out and **Combine**, whether its **Projector window** is open, closed or not yet on a screen. Its screen menu, on/off and blackout change the Output's own settings, so they work while editing is locked. A Full Screen is not in it: a line says when its picture is on a screen through one. The screen menu and on/off of a line are on the module's card in Parameters too. **Ctrl+Shift+D** (`/lumensynth/fullscreen/toggle`) switches off every projector window that is on and every Full Screen, and the next press the same ones back on.
+The list beside the Outputs window's picture (#967, `projector_list.py`, `page/projectors.js`), a row for each Viewport Out and **Combine**, whether its **Projector window** is open, closed or not yet on a screen. A Viewport Out's row also has its **Viewport Out color**, its lock, **Edit mode** and the test card, and in **All outputs** solo and hide, which change that view alone and aren't saved. Its screen menu, on/off and blackout change the Output's own settings, so they work while editing is locked. A Full Screen is not in it: a row says when its picture is on a screen through one. The screen menu and on/off of a row are on the module's card in Parameters too. **Ctrl+Shift+D** (`/lumensynth/fullscreen/toggle`) switches off every projector window that is on and every Full Screen, and the next press the same ones back on.
 _Avoid_: projector list (its name until #971)
 
 **Outputs** (the window):
-The pane (View > Outputs) where outputs are placed and fitted: the **Output list**, and one Viewport Out's surfaces, viewports and corner pins at a time. The **Canvas view**, beside it, is to become part of it (#974, docs/adr/0019).
-_Avoid_: Mapping pane, mapping editor (its names until #971)
+The pane (View > Outputs) where outputs are placed and fitted, on one stage: **All outputs**, every viewport over the picture, or one output open, with its surfaces, viewports and corner pins. The **Output list** stands beside either, and the picked output's settings on the other side (#974, docs/adr/0019).
+_Avoid_: Mapping pane, mapping editor (its names until #971), Canvas pane (part of it since #974)
 
 **Combine**:
 An Output that tiles several Viewport Outs into one output for a splitter or wall controller, whose outputs are locked together where a GPU's are not (#197): input n is tile n, laid out as a grid (`columns` × `rows`, left to right then top to bottom; the default 2 × 2 over 3840 × 2160 is a UHD to 4 × 1080 wall controller) or as custom rectangles. Each Viewport Out is drawn at its own size into its tile, so its blackout, test card and edit overlay stay in its tile and nothing it does spills onto the next projector. Its `identify` shows each tile's number and what feeds it.
@@ -445,7 +445,7 @@ One rectangle of a **Combine**'s output: what one output of the splitter shows, 
 _Avoid_: region (a Viewport Out's viewport), quadrant
 
 **Edit mode**:
-A Viewport Out's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Outputs pane highlighted, and a round pointer where the mouse is over that pane's Output view (#962), so you align by watching the wall (#68).
+A Viewport Out's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Outputs window highlighted, and a round pointer where the mouse is over its Output view, or over its viewport in **All outputs** (#962, #974), so you align by watching the wall (#68).
 _Avoid_: overlay mode, calibration mode
 
 **Test card**:
@@ -457,7 +457,7 @@ A source module for setting up several projectors: test patterns at the canvas's
 _Avoid_: test card (the Viewport Out's), alignment grid
 
 **Projector wizard**:
-The Outputs pane's steps that put a Viewport Out on a projector (Picture, Screen, Aim, Fit, Done), called the guide in the pane: its **Guide** button opens it (#963, `page/mapwizard.js`). The step comes from the patch's state, so closing it loses nothing.
+The Outputs window's steps that put a Viewport Out on a projector (Picture, Screen, Aim, Fit, Done), called the guide in the pane: its **Guide** button opens it (#963, `page/mapwizard.js`). The step comes from the patch's state, so closing it loses nothing.
 _Avoid_: setup wizard, blend wizard
 
 **Composition**:
@@ -579,7 +579,7 @@ _Avoid_: bypassed (the performer's switch), idle (not on air or previewed), hold
 
 **Crop**:
 A Geometry's cut of a share from each side of the picture coming into it (**crop left**, **right**, **top**, **bottom**, 0 to 1), made before its mirror, tiles, flips and moves, so it travels with the picture. The cut moves the picture's edges: what is left stays where it was, and Geometry's **edge** says what is past the new ones (black: clear, so a Compositor's layer below shows). With **edge** zoom the frame is kept inside what is left instead: its middle in the frame's middle, enlarged until it fills it. Left and right that add up to 1, or top and bottom, leave nothing (scoobiekw/MagicLumenSynth#984).
-_Avoid_: trim, mask (a Shape mask's, or an Output's), input region (a Mapping surface's part of the picture)
+_Avoid_: trim, mask (a Shape mask's, or an Output's), viewport (a Viewport Out surface's part of the picture)
 
 **Key**:
 An Effect that makes part of its picture transparent: by a screen's color (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Viewport Out puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
@@ -800,7 +800,7 @@ One key, with its modifiers, that runs an Action, such as Ctrl+S for Save. `Mod`
 _Avoid_: shortcut, accelerator, hotkey, keymap (a Profile)
 
 **Scope**:
-Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Outputs**, **Canvas**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
+Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Outputs**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
 _Avoid_: context, mode, layer
 
 **Fixed key**:
@@ -816,7 +816,7 @@ Two Actions on one key in one Scope that the performer didn't make on the Keys p
 _Avoid_: clash, collision
 
 **Mouse navigation**:
-Four choices, each from a short list, for how the node graph (and the Outputs pane's view and the Canvas view) answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
+Four choices, each from a short list, for how the node graph (and the Outputs window's stage) answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
 _Avoid_: mouse bindings, gestures (in general)
 
 **Cheat sheet**:

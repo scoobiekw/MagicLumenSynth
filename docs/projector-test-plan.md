@@ -281,7 +281,7 @@ that leaks between tiles, and the Combine's frame rate in its Parameters.
 
 ### 4.1 Test card, tiles and size
 
-- [ ] Press **Test card** in the Outputs pane head (or T). Route A: a whole card on each
+- [ ] Press **Test card** in the Outputs window head (or T). Route A: a whole card on each
   surface, all with the one Viewport Out's name, so with one surface to a projector each projector shows
   a card of its own. Route B: one card per Viewport Out, with its name.
 
@@ -313,7 +313,7 @@ on which projector.
 
 - [ ] Test card off (T). Press **Edit** (E): each surface's outline and corner handles are
   drawn into the output, on the wall.
-- [ ] Click a corner handle in the Outputs pane's **Output** view. **Good**: an **amber
+- [ ] Click a corner handle in the Outputs window's **Output** view. **Good**: an **amber
   crosshair** marks that corner on the wall, so you can see which corner a nudge moves.
 - [ ] Nudge it with the arrows (1 px; Shift 10 px; Alt 0.1 px). **Good**: the crosshair and the
   picture's corner move together on the wall, by the step you expect, with no lag you'd mind.
@@ -351,7 +351,7 @@ projectors of different resolutions (the blend helper can't do it yet, #352):
    Route B: the patch's Wall Viewer only lines up at 5184 × 1080; ignore it at another size.
 2. **Each surface's viewport** is its projector's footprint, as a share of the screen:
    left = left edge ÷ S, right = right edge ÷ S, top = top ÷ T, bottom = bottom ÷ T. Select the
-   surface, switch the Outputs pane to **Input**, and type each corner in **Point** (in canvas
+   surface, switch the Outputs window to **Input**, and type each corner in **Point** (in canvas
    px: the share × the canvas size), or drag the corners.
 3. **Its soft edges**: each side it shares, the overlap's width ÷ its own footprint's width, as a
    % in **Soft % L R T B**. The two sides of one overlap get different percentages when the
@@ -375,7 +375,7 @@ viewports in the **Input** view's **Point**, and the soft edges in **Soft % L R 
 surface's corner pin stays its tile, as the patch has it. Or set the numbers up with the blend
 helper on route B's patch, and copy them over by hand.
 
-**Route B, matched projectors**: the **blend helper** (0.2.17), in the Outputs pane:
+**Route B, matched projectors**: the **blend helper** (0.2.17), in the Outputs window:
 - [ ] Check **Left projector**, **Middle projector** and **Right projector**, in that order.
   **Across** 3, **Down** 1. **Overlap px ↔**: your measured overlap in projector px (overlap
   cm × 1920 ÷ a projector's picture width in cm).
@@ -397,7 +397,7 @@ edges as typed.
 
 ### 5.2 Blend check: white, grey, black (0.2.17)
 
-- [ ] Set **Check: white** in the Outputs pane head (route B: on every Viewport Out), or over OSC
+- [ ] Set **Check: white** in the Outputs window head (route B: on every Viewport Out), or over OSC
   `/lumensynth/splitter/blend_check white` (route B: `/lumensynth/left/blend_check white`, and
   `middle`, `right`). **Good**: one even field across the screen, with no bright or dark band at
   any overlap, seen from the audience. Unmatched projectors will differ in brightness here:
@@ -463,7 +463,7 @@ projector a frame behind; through a splitter the projectors should never be a fr
 ## 6. The camera scan (priority)
 
 Camera-assisted mapping stage 1: #341 (patterns and decode), #342 (patterns on the Viewport Out,
-capture loop, camera lock), #343 (the Camera view in the Outputs pane: corners on the camera
+capture loop, camera lock), #343 (the Camera view in the Outputs window: corners on the camera
 picture, Apply), #344 (uncompressed Camera In), in PRs #349, #355, #358 and #362, and the multi-projector scan in #370 and #371. Plan
 **about 1½ hours** for this step whatever has
 landed: the hardware checks (6.1–6.3) are needed for every later stage.
@@ -520,7 +520,7 @@ the build you run; without them, stop after 6.3.
   and restores them after. Without one, set them manual on the camera.
 
 **For each projector (surface)**
-1. [ ] Outputs pane, **Camera** view. Pick the surface in the list, then the Camera In, the PTZ
+1. [ ] Outputs window, **Camera** view. Pick the surface in the list, then the Camera In, the PTZ
    (or none), and **Light: this surface** (**Light: all** with one projector).
 2. [ ] **Scan**: about 48 patterns, 20–60 s. The bar shows Timing, Scanning and Decoding. Keep
    people out of the beam.
@@ -554,7 +554,7 @@ the PTZ module optional. A "projector" is a Viewport Out (routes B and C), or, t
 without Combine (route A), one tile surface of the 3840 × 2160 Viewport Out, each surface's pin
 roughly on its tile.
 
-1. [ ] Outputs pane, **Camera** view: pick the Camera In and the PTZ. On the **Projectors** row,
+1. [ ] Outputs window, **Camera** view: pick the Camera In and the PTZ. On the **Projectors** row,
    tick each projector (the Viewport Outs, or the tile surfaces).
 2. [ ] **Scan all**: each projector flashes white, then scans in turn while the others are black,
    about 30–60 s each. Read the message at the end: scanned, kept, "the camera doesn't see X",
@@ -599,7 +599,7 @@ For a projector that sits off-axis, or gets knocked after the blend is set. **Ro
 in route A, Keystone moves all three projectors at once; use the surface's corners (7.1)
 instead.
 
-- [ ] Select the Viewport Out, and press **Keystone** in the Outputs pane head, with the **Output**
+- [ ] Select the Viewport Out, and press **Keystone** in the Outputs window head, with the **Output**
   view showing: a dashed frame with four handles on the output's corners.
 - [ ] Drag a corner (or pick it and nudge with the arrows). **Good**: every surface and mask of
   that Viewport Out follows by one perspective correction, and its soft edges stay where they were
@@ -630,7 +630,7 @@ do.
 
 ## 8. Save, reload, and run for a while
 
-- [ ] **File > Save**. In the Outputs pane's **Mapping file** section, type a name for each
+- [ ] **File > Save**. In the Outputs window's **Mapping file** section, type a name for each
   Viewport Out (`splitter 2026-12-xx`) and **Save**: its surfaces, size, keystone and blend
   parameters, kept on their own for any patch. (The match Colors are in the patch, not the
   mapping file.)
