@@ -109,6 +109,7 @@ def test_the_picker_switches_the_pane_and_stays_in_step_with_the_shared_selectio
     with browser(app) as b:
         page = Page(b)
         page.wall(no_screen(app))
+        assert app.edit([{"op": "map_fit", "id": "map2", "fit": True}])["ok"]       # with a surface to move
         assert page.choices() == ["Mapping 1, no screen", "Mapping 2, no screen"] and page.picked() == "map1"
         page.js("(() => { const p = document.querySelector('#mapping .map-pick'); p.value = 'map2'; p.onchange(); })()")
         page.moves("Moving: Surface 1, the whole surface")      # map2's own surface

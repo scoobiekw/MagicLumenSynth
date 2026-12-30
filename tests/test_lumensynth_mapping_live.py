@@ -154,6 +154,7 @@ def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(ap
     def view(name):                                         # the header's Output, Input and Camera buttons
         press(browser, name)
 
+    assert app.edit([{"op": "map_fit", "id": "map1", "fit": True}])["ok"]       # the Camera view is a fitted output's
     with page_probe.Browser(app.url, gpu=False) as browser:
         page_probe.settle(browser, len(PATCH["instances"]))
         until(lambda: browser.evaluate("mappingReport().live") == "mapping:map1")
