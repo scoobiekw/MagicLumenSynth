@@ -53,6 +53,10 @@ MOST = 256          # rows, and columns, a mesh may have
 FINE = 64           # a mesh is drawn as about this many cells across (fine())
 SUBDIVIDE = 8       # ... with at most this many for each of its own cells
 LINES = ("rows", "cols")
+SKIRT = 3.0         # px a mesh is drawn past its edge, at least (skirted())
+SKIRT_MOST = 64     # ... in cells of its own size, for one with cells of next to no size
+TOUCH = 0.25        # px two edges may be apart and still be one that two surfaces share (seams())
+UNIT_GRID = np.array([[[0.0, 0.0], [1.0, 0.0]], [[0.0, 1.0], [1.0, 1.0]]])   # a bare pin, as a grid
 NEAREST = 0.001     # the least two rows, or columns, stand apart, as a share of the picture
 CORNERS = ((0, 0, 1), (0, -1, 2), (-1, -1, 3), (-1, 0, 4))      # (row, col, pin corner n): -1 the last
 
@@ -335,6 +339,61 @@ def _cuts(at):
     cuts = [np.linspace(a, b, max(1, min(SUBDIVIDE, math.ceil((b - a) * FINE - 1e-9))), endpoint=False)
             for a, b in zip(at, at[1:])]
     return np.concatenate([*cuts, [1.0]])
+
+
+def skirted(pin, points, us, vs, size):
+    """fine()'s grid with a row or a column more past each edge, its cells there carried straight on
+    for SKIRT px or more of an output of `size` px: the pixels a smooth edge lights in part have
+    their centre up to half a pixel outside it (services.SURFACE). Returns (points, us, vs)."""
+    lines = [np.asarray(vs, dtype=float), np.asarray(us, dtype=float)]
+    for axis in (0, 1):
+        grid, at = np.moveaxis(points, axis, 0), lines[axis]
+        ends = []
+        for edge, inner in ((0, 1), (-1, -2)):
+            long = np.linalg.norm((through(pin, grid[edge]) - through(pin, grid[inner])) * size, axis=-1)
+            on = min(SKIRT / max(float(long.min()), 1e-6), SKIRT_MOST)
+            ends.append((grid[edge] + (grid[edge] - grid[inner]) * on, at[edge] + (at[edge] - at[inner]) * on))
+        (first, start), (last, stop) = ends
+        points = np.moveaxis(np.concatenate([first[None], grid, last[None]]), 0, axis)
+        lines[axis] = np.concatenate([[start], at, [stop]])
+    return points, lines[1], lines[0]
+
+
+def sides(pin, points, size):
+    """The lines of points that a drawn grid's edges are, left, right, top, bottom, in px of an
+    output of `size` px. A bare pin's grid is UNIT_GRID."""
+    return [through(pin, line) * size for line in (points[:, 0], points[:, -1], points[0], points[-1])]
+
+
+def seams(outlines):
+    """For each of these surfaces (its sides(), in the order they are drawn) and each of its edges:
+    the places in the order of the later ones it meets there. Two surfaces meet at an edge when
+    their lines lie on each other, within TOUCH px from end to end, with a surface on either side."""
+    out = [[[] for _ in own] for own in outlines]
+    if len(outlines) < 2:
+        return out
+    ends = np.array([[(line[0], line[-1]) for line in own] for own in outlines]).reshape(-1, 2, 2)
+    apart = [np.abs(ends[:, None] - other[None]).max(axis=(2, 3)) for other in (ends, ends[:, ::-1])]
+    near = np.argwhere(np.minimum(*apart) <= TOUCH)     # the few edges whose ends agree, either way round
+    middles = [np.mean([line.mean(axis=0) for line in own], axis=0) for own in outlines]
+    for i, j in near.tolist():
+        (n, side), (later, its_side) = divmod(i, 4), divmod(j, 4)
+        if later <= n or later in out[n][side]:
+            continue
+        a, b = outlines[n][side], outlines[later][its_side]
+        x, y = a[-1] - a[0]
+        lies = [x * (m[1] - a[0][1]) - y * (m[0] - a[0][0]) for m in (middles[n], middles[later])]
+        if lies[0] * lies[1] < 0 and max(_off(a, b), _off(b, a)) <= TOUCH:
+            out[n][side].append(later)
+    return out
+
+
+def _off(points, line):
+    """The furthest any of `points` is from the line through the points `line`."""
+    start, along = line[:-1], np.diff(line, axis=0)
+    from_start = points[:, None] - start
+    t = np.clip((from_start * along).sum(-1) / np.maximum((along * along).sum(-1), 1e-12), 0.0, 1.0)
+    return float(np.linalg.norm(from_start - t[..., None] * along, axis=-1).min(axis=1).max())
 
 
 def triangles(pin, points, us, vs):

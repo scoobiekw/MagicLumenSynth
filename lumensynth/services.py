@@ -646,6 +646,7 @@ class FullScreenService(SendService):
 
 SURFACE_VERTEX = """#version 330 core
 uniform vec4 box;       // the surface's bounding box on the output: x0, y0, x1, y1, GL's 0..1 (y up)
+uniform vec2 out_size;
 uniform int meshed;     // 1: a mesh's triangles (mesh.triangles), from its vertices
 in vec4 in_position;    // a mesh vertex: its clip position, homogeneous (the pin's perspective)
 in vec2 in_grid;        // ... and the picture's grid position there
@@ -654,7 +655,8 @@ void main() {
     mesh_grid = in_grid;
     if (meshed == 1) { gl_Position = in_position; return; }
     vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-    gl_Position = vec4(mix(box.xy, box.zw, c) * 2.0 - 1.0, 0.0, 1.0);
+    vec2 at = mix(box.xy - 1.0 / out_size, box.zw + 1.0 / out_size, c);     // and the pixels its edges light in part
+    gl_Position = vec4(clamp(at, 0.0, 1.0) * 2.0 - 1.0, 0.0, 1.0);
 }
 """
 
@@ -672,6 +674,8 @@ uniform int exact;          // 1: a 1:1 surface (#972): the picture's pixels are
 uniform ivec2 from_px;      // ... from this far right of and above the output's (GL, y up)
 uniform int straight;       // 1: Fit to a surface is off (#973): past the picture's edge is black
 in vec2 mesh_grid;
+uniform vec4 under;         // px further each edge of the pin runs, left, right, top, bottom: 1 where a surface
+                            // drawn over this one shares it, 0 elsewhere (MappingService._draw)
 uniform vec4 soft;          // its soft edges, left, right, top, bottom: shares of the input region
 uniform vec2 blend_curve;   // the Mapping's blend power p and centre luminance L
 uniform vec3 blend_gamma;   // its gamma times each channel's, r, g, b
@@ -689,16 +693,35 @@ float ramp(float d, float w) {
                    : 1.0 - (1.0 - blend_curve.y) * pow(2.0 - 2.0 * t, blend_curve.x);
 }
 
+// The share of a pixel that lies between two opposite edges, its centre `inside` px within each: a
+// ramp a pixel wide. A hundredth of a pixel at either end is taken as whole, so that rounding never
+// dims an edge that lies on whole pixels.
+float covered(vec2 inside) {
+    vec2 c = clamp((inside + 0.49) / 0.98, 0.0, 1.0);
+    return max(c.x + c.y - 1.0, 0.0);
+}
+
 void main() {
-    vec2 uv;
-    if (meshed == 1) uv = clamp(mesh_grid, 0.0, 1.0);
-    else {
+    vec2 uv, across, down;      // how far inside its left and right, its top and bottom edge, px
+    if (meshed == 1) {
+        uv = mesh_grid;
+        across = vec2(uv.x, 1.0 - uv.x) / max(length(vec2(dFdx(uv.x), dFdy(uv.x))), 1e-9);
+        down = vec2(uv.y, 1.0 - uv.y) / max(length(vec2(dFdx(uv.y), dFdy(uv.y))), 1e-9);
+    } else {
         vec2 p = vec2(gl_FragCoord.x / out_size.x, 1.0 - gl_FragCoord.y / out_size.y);
         vec3 q = to_unit * vec3(p, 1.0);
         if (q.z <= 0.0) discard;
         uv = q.xy / q.z;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+        // q.x is 0 on the left edge and q.z - q.x on the right, and each grows evenly away from it
+        vec2 gx = vec2(to_unit[0].x, to_unit[1].x) / out_size, gy = vec2(to_unit[0].y, to_unit[1].y) / out_size,
+             gz = vec2(to_unit[0].z, to_unit[1].z) / out_size;
+        across = vec2(q.x / length(gx), (q.z - q.x) / length(gz - gx));
+        down = vec2(q.y / length(gy), (q.z - q.y) / length(gz - gy));
     }
+    // further one way or the other, not both: past a corner there may be nothing to run on beneath
+    float share = max(covered(across + under.xy) * covered(down), covered(across) * covered(down + under.zw));
+    if (share <= 0.0) discard;
+    uv = clamp(uv, 0.0, 1.0);       // outside its edge, its last pixels: nothing from past its viewport
     uv = mix(uv, 1.0 - uv, vec2(flip));
     for (int i = 0; i < turn; i++) uv = vec2(uv.y, 1.0 - uv.x);     // what the turned picture shows here
     vec3 r = to_input * vec3(uv, 1.0);
@@ -711,7 +734,7 @@ void main() {
     picture = (check < 0.0 ? lumen_picture(exact == 1
                    ? texelFetch(source, clamp(copied, ivec2(0), textureSize(source, 0) - 1), 0)
                    : texture(source, vec2(at.x, 1.0 - at.y)), source_kind)
-                           : vec4(vec3(check), 1.0)) * opacity;
+                           : vec4(vec3(check), 1.0)) * opacity * share;
     // soft edges, in the input region's own 0..1 space (uv): they follow the content through
     // the pin. They dim the light, not the coverage: alpha stays, so the edge goes dark, as a
     // projector's must, rather than showing what is beneath. The Mapping's blend map (a camera
@@ -906,7 +929,7 @@ class MappingService(SendService):
         self.surface_vao = ctx.vertex_array(self.surface_program, [])
         self.sampler = ctx.sampler(filter=(moderngl.LINEAR, moderngl.LINEAR), repeat_x=False, repeat_y=False)
         self.blank = ctx.texture((1, 1), 4)     # bound for a blend check on a surface with no wire
-        self._raw, self._surfaces = None, None  # the mapping as last drawn, and its surfaces' geometry
+        self._raw, self._surfaces = None, None  # (the mapping as last drawn, its size), its surfaces' geometry
         self._checked = (None, None)            # (field, normalized) as last checked: see _mapping (#707)
         self._as_drawn = (None, None)           # (normalized, what is drawn of it): see _shown
         self._meshes = []                       # the mesh vertex buffers and arrays it made
@@ -957,17 +980,18 @@ class MappingService(SendService):
             self._as_drawn = (normalized, shown)
         return shown
 
-    def _geometry(self, raw):
+    def _geometry(self, raw, size):
         """[(surface, mesh vertex array or None, its uniforms that don't change from frame to
-        frame as ((name, value), ...))] for the surfaces of the instance's mapping field `raw`
-        that can be drawn. Made again only when the Host gives the field a new value (an edit),
-        so a dense mesh costs nothing on a frame it doesn't change."""
-        if raw is self._raw and self._surfaces is not None:
+        frame as ((name, value), ...), the ids of the later surfaces that share its left, right,
+        top and bottom edge)] for the surfaces of the instance's mapping field `raw` that can be
+        drawn on an output of `size` px. Made again only when the Host gives the field a new value
+        (an edit) or the size changes, so a dense mesh costs nothing on a frame it doesn't change."""
+        if self._surfaces is not None and raw is self._raw[0] and size == self._raw[1]:
             return self._surfaces
         for obj in self._meshes:
             obj.release()
         self._meshes = []
-        out = []
+        out, outlines = [], []
         for s in self._shown(raw)["surfaces"]:
             pin, region = regions.homography(regions.UNIT, s["to"]), regions.homography(regions.UNIT, s["from"])
             if pin is None or region is None:
@@ -978,9 +1002,10 @@ class MappingService(SendService):
                 to_unit = -to_unit              # w > 0 inside the pin (the shader discards w <= 0)
             xs, ys = [p[0] for p in s["to"]], [p[1] for p in s["to"]]
             box = tuple(min(max(v, 0.0), 1.0) for v in (min(xs), 1.0 - max(ys), max(xs), 1.0 - min(ys)))
-            vao = None
+            vao, grid = None, meshes.UNIT_GRID
             if s.get("mesh"):                   # its triangles, through the pin (mesh.py)
-                buffer = self.graph.ctx.buffer(meshes.triangles(pin, *meshes.fine(s["mesh"])).tobytes())
+                grid, us, vs = meshes.fine(s["mesh"])
+                buffer = self.graph.ctx.buffer(meshes.triangles(pin, *meshes.skirted(pin, grid, us, vs, size)).tobytes())
                 vao = self.graph.ctx.vertex_array(self.surface_program, [(buffer, "4f 2f", "in_position", "in_grid")])
                 self._meshes += [vao, buffer]
             if vao is not None or (box[0] < box[2] and box[1] < box[3]):
@@ -988,7 +1013,10 @@ class MappingService(SendService):
                          ("flip", tuple(int(f) for f in s["flip"])), ("turn", s["turn"]),
                          ("meshed", int(vao is not None)), ("soft", tuple(float(v) for v in s["soft"])))
                 out.append((s, vao, tuple((n, v) for n, v in fixed if self.surface_program.get(n, None) is not None)))
-        self._raw, self._surfaces = raw, out
+                outlines.append(meshes.sides(pin, grid, size))
+        out = [(*drawn, [[out[later][0]["id"] for later in over] for over in shared])
+               for drawn, shared in zip(out, meshes.seams(outlines))]
+        self._raw, self._surfaces = (raw, size), out
         return out
 
     def _draw(self, inst, mapping, size, params, card=None):
@@ -997,9 +1025,12 @@ class MappingService(SendService):
         and _opacity), premultiplied over those beneath; each marks its soft edges in self.zone.
         With a blend check (#304), each draws its flat colour (BLEND_CHECK) in place of its
         picture, wired or not. With `card`, a texture (the test card), each shows all of that instead,
-        at full strength: no opacity, soft edge, blend map or blend check."""
+        at full strength: no opacity, soft edge, blend map or blend check.
+        An edge is smooth: a pixel it crosses is lit by the share of it the surface covers. Where a
+        surface drawn over this one shares the edge, only that one's is, and this one runs on a pixel
+        beneath it: two halves over each other would leave a dark line between them."""
         ctx, prog = self.graph.ctx, self.surface_program
-        surfaces = self._geometry(inst.extra.get(mapping_module.FIELD))
+        surfaces = self._geometry(inst.extra.get(mapping_module.FIELD), size)
         prog["out_size"].value = (float(size[0]), float(size[1]))
         g = float(params["blend_gamma"])
         for name, value in (("blend_curve", (float(params["blend_power"]), float(params["blend_luminance"]))),
@@ -1018,14 +1049,17 @@ class MappingService(SendService):
                 prog[name].value = value
         ctx.enable(moderngl.BLEND)
         ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA      # premultiplied over
+        shown = {}                              # what each surface that is drawn shows, and its opacity
+        for s, *_ in surfaces:
+            opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
+            wire = self.graph.wire_texture(inst, f"picture{s['input']}") if card is None else (card, 0)
+            if opacity > 0.0 and (wire is not None or check >= 0):
+                shown[s["id"]] = wire, opacity if card is None else 1.0
         try:
-            for s, mesh_vao, fixed in surfaces:
-                opacity = params.get(f"{s['id']}_opacity", 1.0) if params.get(f"{s['id']}_visible", True) else 0.0
-                wire = self.graph.wire_texture(inst, f"picture{s['input']}") if card is None else (card, 0)
-                if card is not None and opacity > 0.0:
-                    opacity = 1.0
-                if (wire is None and check < 0) or opacity <= 0.0:
+            for s, mesh_vao, fixed, shared in surfaces:
+                if s["id"] not in shown:
                     continue
+                wire, opacity = shown[s["id"]]
                 texture, kind = wire if wire is not None else (self.blank, 0)     # a check samples nothing
                 texture.use(0)
                 self.sampler.use(0)
@@ -1034,7 +1068,8 @@ class MappingService(SendService):
                 for name, value in (("source", 0), ("source_kind", kind), ("check", check),
                                     ("exact", int(exact)),
                                     ("from_px", (at[0], texture.size[1] - at[1] - size[1]) if exact else (0, 0)),
-                                    ("opacity", float(min(opacity, 1.0)))):
+                                    ("opacity", float(min(opacity, 1.0))),
+                                    ("under", tuple(float(any(o in shown for o in over)) for over in shared))):
                     if prog.get(name, None) is not None:
                         prog[name].value = value
                 for name, value in fixed if card is None else (*fixed, *WHOLE):
@@ -1148,7 +1183,7 @@ class MappingService(SendService):
             self.card, self.card_frame = (self._card_texture(drawn, rgba) for rgba in (
                 testcard.draw(inst.name, drawn, label_size=size), testcard.frame(drawn)))
             self._card_key = key
-        surfaces = bool(self._geometry(inst.extra.get(mapping_module.FIELD)))
+        surfaces = bool(self._geometry(inst.extra.get(mapping_module.FIELD), size))
         (self.card_frame if surfaces else self.card).use(0)
         self.card_program["card"].value = 0
         self.card_program["out_size"].value = (float(size[0]), float(size[1]))

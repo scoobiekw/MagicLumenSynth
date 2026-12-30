@@ -242,6 +242,14 @@ Two keys work once a drag is under way:
 
 Held down as you press the button, they add to and take from the selection instead.
 
+### Smooth edges
+
+A slanted or bent edge is smooth: each pixel it crosses is lit by the share of it the surface covers. An edge on whole
+pixels stays sharp. Two surfaces that share an edge, such as two with **welded** corners, meet without a dark line.
+
+An edge's softness is sent as transparency. A projector window and **Full Screen** show it over black. An app that
+receives the picture over Spout, Syphon, NDI or OMT must use its alpha, or the edge looks stepped there.
+
 ### Place a viewport
 
 The part of the picture a surface shows is its **viewport** on the canvas. The **Canvas** pane, and the Outputs pane
