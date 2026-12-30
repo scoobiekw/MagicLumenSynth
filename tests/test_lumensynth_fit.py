@@ -403,7 +403,7 @@ def test_it_says_whether_turning_it_on_would_show_anything(ctx):  # noqa: F811
     (field(plain(**{"from": [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]})), False),     # past the edge: nothing made
     (field(plain(to=BENT)), True),
     (field(plain(soft=[0.1, 0, 0, 0])), True),
-    (field(plain(), plain("surface2")), True),
+    (field(plain(), plain(id="surface2")), True),
     ({**field(), "masks": [mapping.mask("mask1")]}, True),
 ])
 def test_it_says_whether_something_made_is_not_drawn(ctx, what, kept):  # noqa: F811

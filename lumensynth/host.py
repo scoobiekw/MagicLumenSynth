@@ -3483,7 +3483,7 @@ class Host:
                 k: values[k] for k in ("black_level", "blend_check", "edit")}})
             return {"mapping": mapping, "size": list(size), "input_size": list(self.size), "fit_changes": changes,
                     "kept": mapping_module.holds(mapping),
-                    "colour":inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
+                    "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "locked": inst.extra.get(mapping_module.LOCKED) is True,
                     "keystone_locked": inst.extra.get(mapping_module.KEYSTONE_LOCKED) is True,
                     "no_one_to_one": {s["id"]: why for s in mapping["surfaces"]
