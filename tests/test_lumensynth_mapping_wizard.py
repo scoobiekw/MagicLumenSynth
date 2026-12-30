@@ -233,6 +233,7 @@ def test_another_projector_obeys_the_edit_lock_and_adds_a_mapping_of_its_own(app
         wizard.press("use")                                         # no Mapping yet: it adds one and wires it
         wizard.step(2)
         assert [m["id"] for m in mappings(app)] == ["mapping1"]
+        assert mappings(app)[0]["params"]["send_over"] == "nothing"     # made for a screen (#976)
         wizard.press("open")
         wizard.press("card")
         wizard.press("next")
@@ -272,6 +273,7 @@ def test_where_there_are_no_projector_windows_it_says_so_and_goes_on(app):
         wizard = Wizard(b, 3)
         wizard.press("use")
         second = wizard.step(2)
+        assert mappings(app)[0]["params"]["send_over"] == "host"        # no window here: it goes out this way
         assert second["say"].startswith("Projector windows are Windows only for now.")
         assert list(second["buttons"]) == ["elsewhere", "back"]
         wizard.press("elsewhere")

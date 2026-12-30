@@ -34,7 +34,8 @@ the host reads the manifest and runs the passes. A manifest says:
                     no main input, is listed as if it had no picture input, and takes no wire
                     dropped on it (node_graph.py).
   parameters        [{"id", "type", "unit", "range", "curve", "default", "group", ...}]
-                    type: float, choice (with "choices"), toggle, trigger, color ("#rrggbb",
+                    type: float, choice (with "choices", or "choices_from" naming a list the
+                    host keeps, CHOICE_LISTS: a Viewport Out's "feeds"), toggle, trigger, color ("#rrggbb",
                     sRGB) or text (a name for the host, such as an Output's sender; not in the
                     shader). A trigger is a Trigger: a one-shot action rather than a value (no
                     default; the shader sees how many times it has fired, and a patch doesn't
@@ -223,6 +224,7 @@ from .clock import QUANTIZE
 from .history import History
 from .prelude import KINDS
 from .prelude import SHADERS_DIRS
+from .sends import FEEDS
 from .services import SERVICES
 
 log = logging.getLogger("lumensynth.manifest")
@@ -250,6 +252,7 @@ cast namespace using
 GLOBAL_QUANTIZE = "global"      # a Quantize choice's step that follows the global one (MasterClock.quantize, #903)
 QUANTIZE_LABELS = {"immediate": "on the next frame", "next_beat": "at the next beat", "next_bar": "at the next bar",
                    GLOBAL_QUANTIZE: "when the global Quantize says"}
+CHOICE_LISTS = {"feeds": FEEDS}     # what "choices_from" can name
 MAX_TEXT = 255                  # characters in a text parameter (a Spout sender name is < 256 bytes)
 MAX_MULTILINE = 2000            # and in a multiline one, a block of text on screen
 DEFAULT_GLIDE = 0.05         # seconds
@@ -711,6 +714,11 @@ def _parameter(raw, where):
     if not isinstance(multiline, bool) or "multiline" in raw and ptype != "text":
         raise ManifestError(f"{where}: only a text parameter is multiline, true or false ({pid})")
     rng, curve, choices = raw.get("range"), raw.get("curve", "linear"), tuple(raw.get("choices", ()))
+    if "choices_from" in raw:           # a list the host keeps, so a module never repeats it
+        if ptype != "choice" or "choices" in raw or raw["choices_from"] not in CHOICE_LISTS:
+            raise ManifestError(f"{where}: choices_from names one of {sorted(CHOICE_LISTS)}, for a choice "
+                                f"parameter without choices of its own ({pid})")
+        choices = CHOICE_LISTS[raw["choices_from"]]
     if ptype == "float":
         if not (isinstance(rng, list) and len(rng) == 2 and rng[0] < rng[1]):
             raise ManifestError(f"{where}: float parameter {pid} needs a range [low, high]")

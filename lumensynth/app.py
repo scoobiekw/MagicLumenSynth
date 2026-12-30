@@ -593,6 +593,8 @@ from .preview import Previews
 from .ptz import PtzService
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
+from .sends import feed_labels
+from .sends import video_system
 from .served_layout import ServedLayout
 from .services import FullScreenService
 from .services import NdiService
@@ -1285,7 +1287,8 @@ class App:
                             "snap_lines": list(mapping_module.SNAP_LINES),   # where its drags snap (#960),
                             "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
                 "clock_names": dict(CLOCK_NAMES),
-                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS,
+                                  **feed_labels(video_system())},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
@@ -1624,7 +1627,8 @@ class App:
                                  inst.manifest.triggers) else {}),          # its Take or Auto armed (#395, #167)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
-                              "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
+                              "sends_over": SYSTEMS.get(inst.send.system_over(inst, inst.values.targets))
+                                            if is_output and not full_screen else None,
                               **({"names_output": "output", "outputs": [{"name": o, "label": name} for o, name in outputs]}
                                  if inst and is_viewer(inst) else {}),
                               **({"full_screen": True, "names_display": "display",

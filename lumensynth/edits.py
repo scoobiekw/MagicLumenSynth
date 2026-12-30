@@ -351,12 +351,13 @@ def apply(patch, edits, main_ports=None, base_name=None):
                 _show(patch, iid, port)
         elif op == LABEL:
             _label(_own(patch, edit.get("id")), edit)
-        elif op == mapping.MAP_SCREEN and instance(patch, edit.get("id")).get("module") == combine.MODULE:
+        elif op in (mapping.MAP_SCREEN, mapping.MAP_ON) and instance(patch, edit.get("id")).get("module") == combine.MODULE:
             inst = _own(patch, edit.get("id"))          # a Combine's projector window: as a Mapping's
             try:
                 screen = edit.get("screen")
-                inst[combine.FIELD] = combine.with_screen(
-                    inst.get(combine.FIELD), None if screen is None else mapping._screen(screen))
+                inst[combine.FIELD] = (combine.with_on(inst.get(combine.FIELD), mapping.switch(edit)) if op == mapping.MAP_ON
+                                       else combine.with_screen(inst.get(combine.FIELD),
+                                                                None if screen is None else mapping._screen(screen)))
             except (mapping.MappingError, combine.CombineError) as e:
                 raise ManifestError(f"{inst['id']}: {e}") from None
         elif op in combine.OPS:

@@ -566,7 +566,7 @@ Every parameter has an `id`, a `type`, and (but for a trigger) a `default`.
 | Type | Needs | In the shader |
 |---|---|---|
 | `float` | `range`: `[low, high]`, with the default inside it | `float` |
-| `choice` | `choices`: a list with the default in it | `int`, its place in the list |
+| `choice` | `choices`: a list with the default in it, or `choices_from`: the name of a list the app keeps (`"feeds"`, a Viewport Out's) | `int`, its place in the list |
 | `toggle` | a `true` or `false` default | `int`, 0 or 1 |
 | `trigger` | nothing | `int`, how many times it has fired |
 | `color` | a `"#rrggbb"` default, in sRGB | `vec3`, linear light |

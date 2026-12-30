@@ -37,9 +37,10 @@ ON_AT_FIRST = {"map1", "combine1", "out1"}
 
 
 def on(app):  # noqa: F811
-    """The ids of the projectors that are on: the list's lines, and the Full Screens."""
+    """The ids of the projectors that are on: the list's lines' windows (a Viewport Out's feed goes on,
+    #976), and the Full Screens."""
     screens = [i.id for i in list(app.host.graph.instances.values()) if "fullscreen" in i.manifest.services]
-    return ({iid for iid, line in lines(app).items() if line["on"]}
+    return ({iid for iid, line in lines(app).items() if line["window"]}
             | {iid for iid in screens if params(app, iid)["on"]})
 
 

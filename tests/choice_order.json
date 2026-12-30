@@ -73,6 +73,7 @@
     "view": ["result", "matte", "checkerboard"]
   },
   "mapping": {
+    "send_over": ["nothing", "host", "ndi", "omt"],
     "highlights": ["clip", "roll_off"],
     "blend_check": ["off", "white", "gray", "black"]
   },

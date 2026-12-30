@@ -132,7 +132,8 @@ const mapWizard = (() => {
       const next = primary => v.buttons.push({act: "next", text: "Next: aim", tag: SAME, primary});
       if (state.projector_error) {
         v.say.push(`${state.projector_error}. If ${inst.name}'s picture reaches the projector another way `
-                   + `(${inst.sends_over} into other software), press It's on the projector: next.`);
+                   + `(${inst.sends_over || "sent with Send over, in Parameters,"} into other software), `
+                   + "press It's on the projector: next.");
         v.buttons.push({act: "elsewhere", text: "It's on the projector: next", tag: SAME, primary: true});
         return;
       }
@@ -237,14 +238,19 @@ const mapWizard = (() => {
     went.set(key(), n);
     if (n === 4) pane.output();             // the corners to drag are the Output view's
   }
-  // the Mapping module's sender name, numbered, where another Output sends under it: each needs its own
-  function sender() {
+  // the parameters a new Mapping starts with: nothing to send over, where it will have a window on
+  // a screen (#976), and the module's sender name, numbered, where another Output sends under it:
+  // each needs its own
+  function starts() {
+    const params = state.projector_error ? {} : {send_over: "nothing"};
     const like = mappings()[0], usual = like && param(like, "sender") && param(like, "sender").default;
-    if (!usual) return {};
-    const names = new Set(state.instances.map(i => param(i, "sender")).filter(Boolean).map(p => p.value));
-    let name = usual;
-    for (let n = 2; names.has(name); n++) name = `${usual} ${n}`;
-    return name === usual ? {} : {params: {sender: name}};
+    if (usual) {
+      const names = new Set(state.instances.map(i => param(i, "sender")).filter(Boolean).map(p => p.value));
+      let name = usual;
+      for (let n = 2; names.has(name); n++) name = `${usual} ${n}`;
+      if (name !== usual) params.sender = name;
+    }
+    return {params};
   }
   // wire the picture picked (or a new Pattern: `pattern`) into the Mapping, adding one where there is
   // none: one edit, so one Undo
@@ -264,7 +270,7 @@ const mapWizard = (() => {
     }
     const id = target ? target.id : free("mapping");
     let port = "picture1";
-    if (!target) edits.push({op: "add_instance", instance: {module: "mapping", id, ...sender()}});
+    if (!target) edits.push({op: "add_instance", instance: {module: "mapping", id, ...starts()}});
     else if (surfaces().length) {
       const now = pictureWire();
       port = now ? now.to[1] : `picture${surfaces()[0].input}`;

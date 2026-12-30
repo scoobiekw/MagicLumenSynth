@@ -228,9 +228,11 @@ function drawInstance(inst, s, u, shared) {
   if (inst.names_output) {          // a Viewer: the Outputs it can follow (#401)
     fillLists("outputs", inst.id, JSON.stringify(inst.outputs), () => inst.outputs.map(o => new Option(o.label, o.name)));
   }
-  if (inst.sends_over) {
+  if (inst.sends_over || inst.mapping) {      // (a Viewport Out may send over nothing, or be switched off: #976)
     const o = inst.output;
-    sendsText = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
+    const sent = inst.sends_over ? `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}`
+      : inst.mapping.mapping.feed === false ? "Feed switched off" : "Sends over nothing";
+    sendsText = sent + (o && o.sender ? ` as "${o.sender}"` : "")
       + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
       + frameText(o)
       + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`

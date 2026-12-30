@@ -550,9 +550,13 @@ class SendService(Service):
         return (f"the canvas size, not {src.name}'s {w} × {h}: wire this Output straight from "
                 f"{src.name} to send its full size")
 
+    def system_over(self, inst, params):
+        """The system it sends over with these values, or None for none."""
+        return self.graph.sends.system if self.system is None else self.system
+
     def after(self, inst, params, on_air):
         sends = self.graph.sends
-        system = sends.system if self.system is None else self.system
+        system = self.system_over(inst, params)
         name = params["sender"]
         empty = on_air and system not in ("ndi", "omt") and self._nothing_in(inst)
         if empty and self._cleared == self._clear_frame(sends, system, name):
@@ -888,7 +892,8 @@ class MappingService(SendService):
     a linear, premultiplied texture, lifted by its black level outside the soft edges, then
     multiplied by its masks' coverage (drawn only when they change), so a mask stays black; the
     edit overlay goes over it all. Its pass fits that into the canvas; after it, encodes that
-    as Video Out's frames are and sends it under `sender` (empty: nothing is sent)."""
+    as Video Out's frames are and sends it under `sender`, over what its Send over says (empty,
+    nothing or switched off: not sent)."""
     canvas_sized = False        # its own size (width, height)
 
     def __init__(self, graph):
@@ -1288,13 +1293,23 @@ class MappingService(SendService):
         self.resize(self.output.size)
         self._draw_encoded(self.output, params["highlights"] == "roll_off")
         name, sends = params["sender"].strip(), self.graph.sends
-        if not name:                            # no sender name: nothing is sent
+        system = self.system_over(inst, params)
+        if system is None or not name:          # no feed, or no name to send it under
             sends.status.pop(inst.id, None)
         elif on_air:
-            sends.send(sends.system, name, self.texture, inst.id)
+            sends.send(system, name, self.texture, inst.id)
         else:
-            sends.open(sends.system, name, inst.id)
+            sends.open(system, name, inst.id)
         self.show_projector(inst, on_air)
+
+    def feed(self, inst, params):
+        """The system its Send over and sender name ask for, switched on or off; None for none."""
+        return self.graph.sends.feed(params["send_over"]) if params["sender"].strip() else None
+
+    def system_over(self, inst, params):
+        """What its Send over says (sends.FEEDS), beside its projector window; None for nothing,
+        and while it is switched off (map_on)."""
+        return None if mapping_module.switched_off(inst.extra) else self.graph.sends.feed(params["send_over"])
 
     def projector_screen(self, inst):
         return (inst.extra.get(mapping_module.FIELD) or {}).get("screen")

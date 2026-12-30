@@ -329,8 +329,12 @@ The host's master switch that fades every Output's picture to opaque black over 
 _Avoid_: kill, master fade
 
 **Viewport Out**:
-An Output that takes parts of its input pictures, each its **viewport**, and places them on an output of its own size (#64): a projector, an LED wall processor or a screen, or over Spout or Syphon. One Viewport Out is one output. Use it for part of the canvas, and Full Screen, Video Out, NDI Out or OMT Out for all of it (docs/adr/0019). It was called the Mapping until scoobiekw/MagicLumenSynth#971, and what is saved and addressed still is: its module id (`mapping`), so a box's id and OSC address (`mapping1`), the `map_*` edits, the default sender name. Its surfaces and masks together are its **mapping** (the patch's `mapping` field, a `.lsmap` mapping file), and fitting a picture to a surface with them is **projection mapping**.
+An Output that takes parts of its input pictures, each its **viewport**, and places them on an output of its own size (#64): a projector, an LED wall processor or a screen, and its **feed**, both at once. One Viewport Out is one output. Use it for part of the canvas, and Full Screen, Video Out, NDI Out or OMT Out for all of it (docs/adr/0019). It was called the Mapping until scoobiekw/MagicLumenSynth#971, and what is saved and addressed still is: its module id (`mapping`), so a box's id and OSC address (`mapping1`), the `map_*` edits, the default sender name. Its surfaces and masks together are its **mapping** (the patch's `mapping` field, a `.lsmap` mapping file), and fitting a picture to a surface with them is **projection mapping**.
 _Avoid_: Mapping (the box), mapper, warp output, projector output
+
+**Feed**, **Send over**:
+What a Viewport Out sends to other software or the network beside a screen (#976): its **Send over** (`send_over`) picks this computer's own system (Spout or Syphon; kept as `host`, so a patch made on one sends on the other), NDI, OMT or nothing, under its sender name. Absent from a patch it is the computer's own; the Outputs pane's guide starts one it adds for a screen on nothing. The choices are `sends.FEEDS`, so another system is added there. A Viewport Out's **On** covers its **Projector window** and its feed (the `map_on` edit; `feed: false` in its mapping while off).
+_Avoid_: protocol, output type, sender (that is its name)
 
 **Surface**:
 One region of a Viewport Out's input placed, warped, on its output; later surfaces draw over earlier ones. Each has its own `opacity` and `visible` parameters, `<surface id>_opacity` and `<surface id>_visible`.
@@ -429,7 +433,7 @@ A borderless window showing a Viewport Out or a **Combine** full screen on a scr
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
 
 **Output list**:
-The list at the top of the Outputs pane (#967, `projector_list.py`, `page/projectors.js`), one line for each Viewport Out and **Combine**, whether its **Projector window** is open, closed or not yet on a screen. Its screen menu, on/off and blackout change the Output's own settings, so they work while editing is locked. A Full Screen is not in it: a line says when its picture is on a screen through one. The screen menu and on/off of a line are on the module's card in Parameters too. **Ctrl+Shift+D** (`/lumensynth/fullscreen/toggle`) switches off every projector window that is on and every Full Screen, and the next press the same ones back on.
+The list at the top of the Outputs pane (#967, `projector_list.py`, `page/projectors.js`), one line for each Viewport Out and **Combine**, whether its **Projector window** is open, closed or not yet on a screen. Its screen menu, On and blackout change the Output's own settings, so they work while editing is locked. A Viewport Out's On covers its window and its **feed**, and shows a dash while only one of them is on; a Combine's is its window. A Full Screen is not in it: a line says when its picture is on a screen through one. The screen menu and on/off of a line are on the module's card in Parameters too. **Ctrl+Shift+D** (`/lumensynth/fullscreen/toggle`) switches off every projector window that is on and every Full Screen, and the next press the same ones back on.
 _Avoid_: projector list (its name until #971)
 
 **Outputs** (the window):
@@ -550,7 +554,7 @@ What a module is on a frame. On air: its picture reaches an Output, so it runs e
 _Avoid_: active, live, enabled
 
 **Edit lock**:
-What keeps anything from rebuilding the running patch while an Output is on air for someone: a Full Screen or projector showing, or an NDI or OMT Output with a receiver. It engages by itself; editing is unlocked by hand, above the node graph or in the Edit menu, until the Outputs have gone off air. Adding, removing and wiring modules, their Undo, another patch, the canvas size and a Quality that changes how wires are kept wait for it. Values, moving and naming boxes, and cues (a Swap, or a patch loaded over OSC) don't. The controller layout's Allow editing is another matter.
+What keeps anything from rebuilding the running patch while an Output is on air for someone: a Full Screen or projector showing, or an NDI or OMT Output or **feed** with a receiver. It engages by itself; editing is unlocked by hand, above the node graph or in the Edit menu, until the Outputs have gone off air. Adding, removing and wiring modules, their Undo, another patch, the canvas size and a Quality that changes how wires are kept wait for it. Values, moving and naming boxes, and cues (a Swap, or a patch loaded over OSC) don't. The controller layout's Allow editing is another matter.
 _Avoid_: freeze, protect, show mode (the PC's), a Viewport Out's lock (its surfaces')
 
 **Quality**:
