@@ -90,7 +90,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
-    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap; with its
+                                           restart_same on, the same input on both is cut to again
+                                           (Graph.retaken)
     /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
                                            (armed), 0 once it lands; a Matrix's take too (#395)
     /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a
@@ -322,6 +324,7 @@ import moderngl
 import numpy as np
 
 from . import blackout as blackout_module
+from . import bus_router
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import compositor as compositor_module
@@ -816,6 +819,7 @@ class Host:
         self.measured = self.measurements.take()    # as of the last set_time
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
+        self._retaken = set()               # the Bus routers whose Take landed since the last frame on the input they were on
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.patches_opened = 0             # how many, ever: who keeps the running one's name sees another opened
         self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
@@ -1723,6 +1727,7 @@ class Host:
             self.last_preview.step(self.graph)
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
+            self.graph.retaken, self._retaken = self._retaken, set()
             self.graph.run(self.time, self.clock.reading())
             self._stage_pending()
             if self._precompile_due and self._staged is None:
@@ -2882,6 +2887,8 @@ class Host:
                 inst.values.set(p.swaps[0], [b])
                 inst.values.set(p.swaps[1], [a])
                 changed = True
+                if a == b and inst.values.targets.get(bus_router.RESTART):     # the same input: cut to it again
+                    self._retaken.add(inst.id)
             if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
                 for pid, value in self._held.pop(id(inst), (inst, {}))[1].items():
                     if inst.manifest.parameter(pid) is not None:

@@ -14,7 +14,9 @@
     {"id": "preview", "type": "float", "whole": true, "range": [1, 64], "default": 2},
     {"id": "quantize", "type": "choice", "choices": ["immediate", "next_beat", "next_bar", "global"], "default": "global"},
     {"id": "take", "type": "trigger", "quantize": "quantize", "swaps": ["program", "preview"]},
-    {"id": "keep_preview", "type": "toggle", "default": true}
+    {"id": "keep_preview", "type": "toggle", "default": true},
+    {"id": "restart_same", "type": "toggle", "default": false,
+     "tip": "On: a Take with the same input on Program and Preview cuts from it to itself, so a clip whose off air is stop plays from its start again. Off: that Take changes nothing, so a playing clip is never cut short"}
   ],
   "passes": [
     {"fragment": "router.frag"}

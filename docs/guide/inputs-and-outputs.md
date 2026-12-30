@@ -36,7 +36,10 @@ the button says so.
 | **continue** (the default) | Plays on, unseen | Is where it would be if you had never cut away |
 
 A clip you paused yourself stays paused. On a Bus router's Preview, **stop** and **pause** hold the clip, so a Take
-starts it where you cued it. **Off air** doesn't apply to an audio file, or with **follow** on.
+starts it where you cued it. A Take with the clip on both Program and Preview changes nothing, so it can't cut a
+playing clip short. Turn on the Bus router's **Restart Same** to have that Take play a **stop** clip from the
+start again; the other two still carry on. **Off air** doesn't apply to an audio file, or with
+**follow** on.
 
 ### Move a PTZ camera
 
