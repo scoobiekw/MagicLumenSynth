@@ -238,7 +238,7 @@ def _view(window, ctx):
                   else "The patch has no Viewport Out: add one (under Outputs) to put it on a screen"),
             # checked: the page's own (each window fills itself), with or without a Mapping (#964)
             _item("Outputs", "mapping_full", checked=False,
-                  title="The Outputs pane alone on the whole window; again, or Esc: back to the panes"),
+                  title="The Outputs window alone on the whole window; again, or Esc: back to the panes"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),

@@ -21,10 +21,10 @@ The WebSocket (RFC 6455, just enough of it; GET /api/viewers on the app's HTTP s
   host -> page   binary: little-endian uint32 width, height, frame, n; n bytes of the Viewer's id
                  (UTF-8); then width x height RGB bytes (sRGB), bottom row first (the page flips
                  them, as WebGL's texture rows run bottom-up); width and height 0 and no bytes: there
-                 is no picture, for a Mapping pane's (the page shows none, not the last one)
+                 is no picture, for a Outputs window's (the page shows none, not the last one)
 A Viewer is shown while any page shows it (shown()); the app puts shown Viewers in Host.watch.
 
-The Mapping pane's own live picture (#952) goes the same way, asked for in the same "show" by a key
+The Outputs window's own live picture (#952) goes the same way, asked for in the same "show" by a key
 no instance id can be: "mapping:<id>" the Mapping's output, "mapping:<id>/<n>" what is wired into
 its input picture<n> (mapping_pictures). It is sent at MAPPING_FPS at most, its longest side at
 most MAPPING_PX; a shown one runs its Mapping as a shown Viewer runs what it shows.
@@ -45,7 +45,7 @@ MAX_PANE = 4096             # px a side a page can ask for
 MAX_MESSAGE = 16 * 1024     # bytes a page's message can declare: control messages only
 CLOSE_TOO_BIG = 1009
 OPCODE_TEXT, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG = 1, 2, 8, 9, 10
-MAPPING_KEY = "mapping:"    # the keys of the Mapping pane's picture (#952)
+MAPPING_KEY = "mapping:"    # the keys of the Outputs window's picture (#952)
 MAPPING_FPS = 15
 MAPPING_PX = 1280           # its longest side at most
 MAPPING_STEP = 320          # and in steps: a texture is kept for every size read back (preview.py)
@@ -53,7 +53,7 @@ MAPPING_STEP = 320          # and in steps: a texture is kept for every size rea
 
 def mapping_pictures(keys, instances):
     """{key: {"mapping": instance id, "shows": (instance id, output port) or None, "refresh_cap"}}
-    of those of `keys` a Mapping pane asks by (the module docstring), in `instances` ({id:
+    of those of `keys` a Outputs window asks by (the module docstring), in `instances` ({id:
     graph.Instance}): a Viewer's entry (Host.viewers), for ViewerFeed.request."""
     out = {}
     for key in keys:
@@ -156,7 +156,7 @@ class Client:
         self._thread.start()
 
     def show(self, panes):
-        """The Viewer panes the page shows: {viewer id (or a Mapping pane's key): (width, height)}."""
+        """The Viewer panes the page shows: {viewer id (or a Outputs window's key): (width, height)}."""
         out = {}
         for vid, size in dict(panes).items():
             try:
@@ -274,7 +274,7 @@ class ViewerFeed:
         client.close()
 
     def shown(self):
-        """{viewer id (or a Mapping pane's key): (width, height)} of the panes any page shows (the
+        """{viewer id (or a Outputs window's key): (width, height)} of the panes any page shows (the
         largest pane)."""
         out = {}
         with self._lock:

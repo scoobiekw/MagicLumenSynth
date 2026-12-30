@@ -35,7 +35,7 @@ HTTP API (JSON in and out):
                               what MIDI learn takes ("midi_learn": midimap.learnable), the panes
                               ("layout": their ids, the optional ones, names, a Viewer pane's
                               prefix and the default layout: layout.py), the Router's buses
-                              ("router"), the Mapping pane's nudge steps ("mapping") and
+                              ("router"), the Outputs window's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
                               the app's version, settings folder and log folder (Help > About),
                               the first-run note ("first_run": first_run.note, None once dismissed) and the
@@ -102,7 +102,7 @@ HTTP API (JSON in and out):
                               "edit_refused": why the node graph can't be edited now even
                               unlocked, or "" (Host.edit_refused), and "gpu_apps": the note about
                               programs holding a lot of graphics memory, or "" (gpu_apps.py),
-                              and for the Mapping pane's wizard (#963) "projector_screens":
+                              and for the Outputs window's wizard (#963) "projector_screens":
                               [{"n", "name", "x", "y", "width", "height", "app": the app's own
                               window is on it}] as Identify numbers them, "projector_error":
                               why there are no projector windows here, or null,
@@ -121,7 +121,7 @@ HTTP API (JSON in and out):
                               first Output): that Output at full resolution, read back for
                               FULL_PREVIEW_HOLD seconds after its page last asked; X-Frame: the
                               frame it shows (404 until there is one, and for what isn't an Output)
-  POST /api/control           {"address", "args", "hand"? (the Mapping pane's eye: refused for a
+  POST /api/control           {"address", "args", "hand"? (the Outputs window's eye: refused for a
                               locked surface)}: Host.apply_control_message, as OSC does (so
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
@@ -159,7 +159,7 @@ HTTP API (JSON in and out):
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
                               (graph_history.py; state's "history" names their steps)
-  POST /api/map_pointer       {"id", "at": [x, y] or null}: the Mapping pane's mouse over that
+  POST /api/map_pointer       {"id", "at": [x, y] or null}: the Outputs window's mouse over that
                               Mapping's Output view, as shares of its output, for edit mode to
                               draw on the wall (Host.map_pointer, #962); null: gone. Taken at
                               the start of the next frame: {"ok"}
@@ -189,11 +189,11 @@ HTTP API (JSON in and out):
                               (Host.clear_blend) -> {"ok", "frame", "mappings"}
   GET  /api/scan/coverage.png ?projectors=<key>,<key>: their coverage (Host.coverage_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
-  GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: the Canvas view's Overlap
+  GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: All outputs' Overlap
                               picture of that input picture (Host.overlap; picture empty: the
                               surfaces taking nothing), grey: each pixel's value 64 × how many
                               Mappings show it (255: 4 or more); hide=<id>,<id>: Mappings left out (the
-                              Canvas view's hidden ones, #465); v, the page's stamp of the regions it shades, is not read
+                              window's hidden ones, #465); v, the page's stamp of the regions it shades, is not read
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -313,11 +313,11 @@ HTTP API (JSON in and out):
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance", "show"?}: a box selected in a node graph (App.select): the last
                               Preview too, and the Parameters pane's tab shows (a Mapping's:
-                              the Mapping pane's; a Matrix's: the Matrix pane's; "show": false,
-                              as a click in the Canvas view sends: no tab changes); state's
+                              the Outputs window's; a Matrix's: the Matrix pane's; "show": false,
+                              as a click in that window sends: no tab changes); state's
                               "selection" ({"instance", "n"}) tells every window, whose Parameters
                               pane shows that box alone; "instance": null, none selected
-  GET  /api/viewers           a WebSocket: the Viewer panes' pictures and the Mapping pane's
+  GET  /api/viewers           a WebSocket: the Viewer panes' pictures and the Outputs window's
                               (viewer_feed.py has its messages); what a page shows goes in
                               Host.watch, so it runs
   GET  /api/update            the update check (updater.Updater.status): what it found, whether
@@ -1279,11 +1279,11 @@ class App:
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
-                "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
+                "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Outputs window's arrow keys,
                             "pointer_hold": mapping_module.POINTER_HOLD,  # how long its mouse stays on the wall,
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
                             "snap_lines": list(mapping_module.SNAP_LINES),   # where its drags snap (#960),
-                            "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
+                            "palette": list(mapping_module.PALETTE)},  # the Viewport Out colors (#461) the Output list offers
                 "clock_names": dict(CLOCK_NAMES),
                 "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
@@ -2091,8 +2091,8 @@ class App:
     @needs_host
     def select(self, host, instance_id, show=True):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
-        (a Mapping's: the Mapping pane's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
-        pane stays hidden; show False, a Mapping picked in the Canvas view, which shares that
+        (a Mapping's: the Outputs window's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
+        pane stays hidden; show False, a Mapping picked in the Outputs window, whose
         tab group (#463): every tab stays as it is), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it.
         A Group's box (groups.py): its first output's instance becomes the last Preview, and the
@@ -2349,7 +2349,7 @@ class App:
 
     def overlap_png(self, picture, hide=""):
         """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png), or None (no
-        such picture), leaving out the Mappings in `hide` ("a,b": the Canvas view's hidden ones): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
+        such picture), leaving out the Mappings in `hide` ("a,b": the Outputs window's hidden ones): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
         (Host.overlap), at most 255 (4 or more), so a web view's colour conversion of the image,
         which can move a value by a step or two, can't turn one count into another."""
         host = self.host

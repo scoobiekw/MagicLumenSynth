@@ -34,7 +34,7 @@ from, with which `from` will be that part's UV outline and `to` a correction on 
 projection. tests/test_lumensynth_reserved_3d.py proves every path keeps them.
 
 Beside `mapping`, a Mapping instance has its **Mapping colour** (#461, docs/adr/0011): `colour`,
-"#rrggbb", the colour the Canvas view and the scan coverage view draw it in. It is the patch's,
+"#rrggbb", the colour All outputs and the scan coverage view draw it in. It is the patch's,
 not the calibration's, so mapping files don't carry it. Every Mapping has one: a patch's Mappings
 without one get the first PALETTE colour no other Mapping has (with_colours(), on load and after
 every edit batch), and `{"op": "color", "id", "color": "#rrggbb"}` (edits.py) changes it.
@@ -45,12 +45,12 @@ multiply the whole output after the surfaces, so moving a surface never moves a 
 and mask ids are one namespace (surface<n>, mask<n>), since both are OSC address parts.
 
 A surface may be `locked` (its padlock in the pane, #957), kept as true and left out where it
-isn't. An edit with `"hand": true` (the Mapping pane's, and only the pane's) leaves a locked
+isn't. An edit with `"hand": true` (the Outputs window's, and only the pane's) leaves a locked
 surface exactly as it is, removing it included, whether it moves it itself or through a weld, and
 the pane's eye is refused for it (Host.apply_control_message). With the Mapping's own lock (#465)
 a hand edit changes no surface, mask or weld at all, adding, removing and reordering included.
 Neither lock stops anything else: OSC, MIDI, the
-keystone, camera mapping, the blend helper, mapping files and the Canvas view (which has its own
+keystone, camera mapping, the blend helper, mapping files (which has its own
 rule for the Mapping's lock) change locked surfaces as ever, as undo does a padlocked one.
 
 The keystone has a lock of its own (KEYSTONE_LOCKED), since a knocked projector is what a locked
@@ -246,12 +246,12 @@ COLOUR = "colour"               # a Mapping instance's field: its Mapping colour
 COLOUR_OP = "color"             # the edit that sets it: {"op": "color", "id", "color"}
 COLOUR_OPS = (COLOUR_OP, "colour")  # and as 0.3 spelled it, still taken ("colour" the field too)
 LOCKED = "locked"               # a Mapping instance's field: true where it is locked (#465; the
-                                # Canvas view and the Mapping pane respect it), left out where
+                                # Canvas view and the Outputs window respect it), left out where
                                 # it isn't; also a surface's field, its padlock (#957)
 KEYSTONE_LOCKED = "keystone_locked"  # a Mapping instance's field: true where the pane's hands leave its
                                      # keystone be; a lock of its own, which LOCKED doesn't set
 LOCKS = (LOCKED, KEYSTONE_LOCKED)    # a Mapping instance's locks: each turn of one is an Undo step
-HAND = "hand"                   # an edit's field: true on the Mapping pane's, which respects locks
+HAND = "hand"                   # an edit's field: true on the Outputs window's, which respects locks
 LOCK_OP = "lock"                # the edit that sets it: {"op": "lock", "id", "locked": true | false}
 PALETTE = ("#ff785a", "#5aaaff", "#82dc6e", "#f0c846", "#c878f0", "#50dcd2", "#ff96c8", "#b4b4b4")
                                 # the colours a new Mapping takes, in order (the scan coverage
@@ -625,7 +625,7 @@ def pointer_place(raw):
 
 
 class Pointer:
-    """The Mapping pane's mouse on a Mapping's Output view (#962), which edit mode draws on the
+    """The Outputs window's mouse on a Mapping's Output view (#962), which edit mode draws on the
     wall: one Mapping's at a time, and gone POINTER_HOLD s after it was last put there, so a page
     that closes or loses its connection can't leave it on the wall. Not in the patch. What is held
     is replaced whole, never changed, so it is read without a lock."""
