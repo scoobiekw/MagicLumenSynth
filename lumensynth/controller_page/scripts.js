@@ -1317,7 +1317,7 @@ B.COLOUR = (self, env) => {        // a control in a colour of its own (#688): p
 };
 
 B.COLOUR_PAD = (self, env) => {    // an XY pad that picks a colour (#688): hue across, black to white upwards; a picker's saturation and saved colours (#867)
-  let plays = null, quiet = false, sat = null;
+  let plays = null, quiet = false, sat = null, swatch = null;       // swatch: the button that opens its panel
   const heard = {}, was = {...env}, within = v => Math.max(0, Math.min(1, v));      // heard: what is picked, [hue, saturation, lightness]
   function playing() {
     if (plays === null) plays = split((/colour:(\S+)/.exec(self.tag || "") || ["", ""])[1]);
@@ -1347,6 +1347,8 @@ B.COLOUR_PAD = (self, env) => {    // an XY pad that picks a colour (#688): hue 
     const c = mixed(p), low = Math.max(0, 0.2 - Math.max(...c)), lit = c.map(v => v + low);
     self.color = Color(...lit);
     if (saturation()) sat.notify("shown", [p[1], ...lit]);
+    if (swatch === null) swatch = self.parent.parent && self.parent.parent.findByName(self.name + "_swatch") || false;
+    if (swatch) swatch.notify("shown", [p[1], ...lit]);
   }
   const at = a => heard[lower(a)] || [self.values.x, 1, self.values.y];
   function show() {
@@ -1393,6 +1395,32 @@ function unhex(arg) {              // the host's colour, "#rrggbb", as [r, g, b]
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(arg !== undefined ? arg.value : ""));
   return m && [1, 2, 3].map(i => parseInt(m[i], 16) / 255);
 }
+
+B.SWATCH = (self, env) => {        // a colour's button: in the colour its pad shows, it opens the picker's panel
+  let quiet = false;
+  const base = self.name.replace(/_swatch$/, ""), panel = () => self.parent.findByName(base + "_picker_panel");
+  env.onValueChanged = key => {
+    if (key === "x") {                    // filled, whether it is pressed or not
+      if (quiet) return;
+      quiet = true; self.values.x = 1; quiet = false;
+    } else if (key === "touch" && self.values.touch) {
+      const p = panel(), bar = root.findByName("bar");
+      if (!p) return;
+      p.visible = !p.visible;
+      if (p.visible && bar) bar.notify("opened", p.name);
+    }
+  };
+  env.onReceiveNotify = (key, value) => {
+    if (key === "shown") { self.color = Color(value[1], value[2], value[3]); return; }
+    const p = panel();
+    if (key !== "target" || !p) return;
+    p.visible = false;
+    for (const child of p.children) child.notify("target", value);
+    const pad = p.findByName(base), name = self.parent.findByName(base + "_name");
+    self.visible = !pad || (pad.tag || "").charAt(value[0] - 1) === "1";
+    if (name) name.visible = self.visible;
+  };
+};
 
 B.SATURATION = (self, env) => {    // a colour pad's saturation (#867), the fader beside it: moved, it tells the pad
   let quiet = false;
@@ -1613,7 +1641,7 @@ B.CAMERA = (self, env) => {        // shows a PTZ camera's panel beside it while
     active = value[0];
     const p = panel();
     if (p && value[2] !== undefined) {
-      for (const c of p.children) if (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel") || p.findByName(c.name + "_up")) c.color = Color(value[2], value[3], value[4], c.color.a);
+      for (const c of p.children) if (!c.name.endsWith("_swatch") && (c.interactive || c.name.includes("_card") || p.findByName(c.name + "_wheel") || p.findByName(c.name + "_up"))) c.color = Color(value[2], value[3], value[4], c.color.a);
     }
     show();
   };
@@ -1822,6 +1850,7 @@ const MARKERS = [
   ["HOLD", "-- A button held to act for MagicLumenSynth"],
   ["COLOUR", "-- A control in a colour of its own for MagicLumenSynth"],
   ["COLOUR_PAD", "-- A colour pad for MagicLumenSynth"],
+  ["SWATCH", "-- A colour's button for MagicLumenSynth"],
   ["SATURATION", "-- A colour pad's saturation for MagicLumenSynth"],
   ["SAVED_COLOUR", "-- One of the patch's saved colours for MagicLumenSynth"],
   ["ROCKER", "-- A zoom rocker's button for MagicLumenSynth"],

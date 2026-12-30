@@ -212,7 +212,8 @@ class _Reader:
         words = tag.split()
         w = {"kind": None, "frame": frame, "colour": self.colour(n, len(tabs) > 1)}
         settings = {}
-        named = next((d for d in decor if _name(d) in (_name(n) + "_label", _name(n) + "_name")), None)
+        base = _name(n).removesuffix(e.SWATCH)      # a colour's button is named after its pad, its name's label after that too
+        named = next((d for d in decor if _name(d) in (_name(n) + "_label", base + "_name")), None)
         follows = named is not None and any(not send for _, send, _ in _messages(named))
         text = "" if named is None or follows else _label_text(named)      # a name that follows feedback: the renderer's
         if type_ == "RADIO" and e.TAB_SCRIPT in script:
@@ -241,7 +242,10 @@ class _Reader:
                     settings["columns"] = len(choices)
                 if _name(n).endswith("_preview"):
                     settings["preview"] = True
-        elif type_ == "XY" and e.COLOUR_PAD_SCRIPT in script:
+        elif type_ == "XY" and e.COLOUR_PAD_SCRIPT in script or script == e.SWATCH_SCRIPT:
+            if script == e.SWATCH_SCRIPT:           # one button: its pad is in the panel it opens
+                words = _words(next(c for d in decor if _name(d) == base + e.PICKS for c in d[5] if _name(c) == base))
+                settings = {"picker": True, "popout": True}
             addresses = next(x[len("colour:"):].split("|") for x in words if x.startswith("colour:"))
             key = next(a for a in addresses if a != "-")
             w.update(kind="colour_pad", bind={"address": self.per_tab(addresses, tabs)}, colour={"role": "tab"})
@@ -404,7 +408,8 @@ class _Reader:
             elif script_of[id(n)] in (e.SATURATION_SCRIPT, e.SAVED_COLOUR_SCRIPT):       # a colour picker's, called after its pad
                 beside.setdefault(re.sub(r"_(sat|colour\d)$", "", _name(n)), []).append(n)
         pickers = {_name(n).removesuffix("_picker"): _name(n) for n in nodes if script_of[id(n)] == e.TIMING_SCRIPT
-                   and (_prop(n, "tag") or "").endswith(e.PICKS)}         # a choice's name -> its picker's button
+                   and (_prop(n, "tag") or "").endswith(e.PICKS)}         # a choice's name -> its picker's button,
+        pickers |= {_name(n).removesuffix(e.SWATCH): _name(n) for n in nodes if script_of[id(n)] == e.SWATCH_SCRIPT}     # a colour's
         made = {id(n) for more in beside.values() for n in more}
         played = [n for n in nodes if _TYPES[n[1]] in ("FADER", "XY", "RADIO", "BUTTON") and id(n) not in made]
         lines = {}                                  # a grid's lines after its first: one choice
@@ -1133,7 +1138,7 @@ def _called(n):
 
 def _name_node(nodes):
     """The label a control's name is in: <control>_name, or a button's <control>_label; None for one without."""
-    base = _called(nodes[0])
+    base = _called(nodes[0]).removesuffix(touchosc_export.SWATCH)
     return next((n for n in nodes if _name(n) in (base + "_name", base + "_label") and _TYPES[n[1]] == "LABEL"), None)
 
 
@@ -1180,14 +1185,15 @@ def _made(rig, group, page, parts, shown, frame, name, key, like=None):
     key = f"{key}|{json.dumps(binds, sort_keys=True)}"
     try:
         nodes = maker.make(name, w, binds, at, _rgb(w.get("colour") or {"role": "tab"}, page, palette, tabs), key,
-                           None if old is None else _name(old).endswith("_label"))
+                           None if old is None else _name(old).endswith("_label"), _frame(home)[2:])
     except layout_controls.Unbound as e:
         rig.gone[w["id"]] = str(e)
         return layout_controls.unbound(name, at, key, str(e))
     own = _name_node(nodes)
     if own is not None and old is not None:
         _set(own, "frame", _prop(old, "frame"))
-    _syncs(home, binds, [_prop(n, "tag") for n in nodes if _prop(n, "script") == touchosc_export.SAVED_COLOUR_SCRIPT])
+    _syncs(home, binds, [_prop(n, "tag") for n in [*nodes, *(c for n in nodes for c in n[5])]      # in its panel, or on the page
+                         if _prop(n, "script") == touchosc_export.SAVED_COLOUR_SCRIPT])
     return nodes
 
 
@@ -2141,9 +2147,10 @@ def _added(unit, page, theirs, wid, w, frame, homes, shown, routed, rig, stands,
     if w["kind"] == "tab_row" and rig.plans[page["id"]].apart:
         stands(wid, _own_row(w, page, theirs, nodes, frame, colours))
         return
-    makes = maker is not None and w.get("bind") and w["kind"] in MAKES and (like is None or _remakes(w, rig.kinds[like]))
+    anew = maker is not None and w["kind"] == "colour_pad" and bool((w.get("settings") or {}).get("popout"))     # its panel goes by its name, beside it
+    makes = maker is not None and w.get("bind") and w["kind"] in MAKES and (like is None or anew or _remakes(w, rig.kinds[like]))
     for home, corner, tabs in list(homes):          # a tab's own group: the generator's control of what it plays there, where it has one
-        if len(tabs) == 1 and (wid, tabs[0]) in rig.sources:
+        if len(tabs) == 1 and (wid, tabs[0]) in rig.sources and not anew:
             of, entry, _ = rig.sources[(wid, tabs[0])]
             made = _copied(entry, w, frame, (home, corner, []), f"{wid}|{_name(home)}")
             why = _shaped((home, corner, made), _made_as(rig.kinds[of]["kind"]), w, frame, {id(c): _rect(n) for c, n in zip(made, entry[2])})
@@ -2316,7 +2323,7 @@ def _changed(unit, page, theirs, w, frame, parts, mine, shown, showed, both, rig
     entry = nodes[wid]
     if remade:
         try:
-            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], _called(old[0]).removesuffix("_picker"), wid, old)
+            new = _made(rig, (home, corner, tabs), page, parts, shown, mine[1], re.sub(r"_(picker|swatch)$", "", _called(old[0])), wid, old)
         except ValueError as e:
             notes.append(f"{what}: {e}")
             return None

@@ -2427,10 +2427,10 @@ function onReceiveNotify(key, value)
   active = value[1]
   local p = panel()
   if p ~= nil and value[3] ~= nil then
-    for i = 1, #p.children do           -- its controls, a wheel's or a rocker's bar and its card (as opaque as it was), not their names
+    for i = 1, #p.children do           -- its controls (a colour's button is in that colour), a wheel's or a rocker's bar and its card (as opaque as it was), not their names
       local c = p.children[i]
-      if c.interactive or string.find(c.name, "_card") ~= nil or p:findByName(c.name .. "_wheel") ~= nil
-         or p:findByName(c.name .. "_up") ~= nil then
+      if string.find(c.name, "_swatch$") == nil and (c.interactive or string.find(c.name, "_card") ~= nil
+         or p:findByName(c.name .. "_wheel") ~= nil or p:findByName(c.name .. "_up") ~= nil) then
         c.color = Color(value[3], value[4], value[5], c.color.a)
       end
     end
@@ -3540,10 +3540,13 @@ COLOUR_PAD_SCRIPT = """\
 -- "pick" {r, g, b} picks one, "store" <address> sends that address the colour picked now). A pad
 -- without that fader picks full colours alone. What is picked is kept as its hue, saturation and
 -- lightness: a grey, black and white have no hue, so they keep the one that was picked before.
+-- One in a panel tells the button that opens it, <pad>_swatch beside the panel, what it tells the
+-- fader (SWATCH_SCRIPT: notify "shown").
 local plays = nil
 local heard = {}                        -- an address in lower case -> {hue, saturation, lightness}, 0 to 1, picked there
 local quiet = false
 local sat = nil                         -- the saturation's fader; false: none
+local swatch = nil                      -- the button that opens its panel; false: none
 local pad_heard, pad_notified = onReceiveOSC, onReceiveNotify
 
 local function playing()
@@ -3599,6 +3602,11 @@ local function drawn(p)                 -- a near black still shows where the pa
   local low = math.max(0, 0.2 - math.max(c[1], c[2], c[3]))
   self.color = Color(c[1] + low, c[2] + low, c[3] + low)
   if saturation() then sat:notify("shown", {p[2], c[1] + low, c[2] + low, c[3] + low}) end
+  if swatch == nil then
+    local beside = self.parent.parent
+    swatch = beside ~= nil and beside:findByName(self.name .. "_swatch") or false
+  end
+  if swatch then swatch:notify("shown", {p[2], c[1] + low, c[2] + low, c[3] + low}) end
 end
 
 local function at(a)                    -- what is picked at address a
@@ -3770,13 +3778,56 @@ function onReceiveNotify(key, value)
 end
 """ % {"hold": HOLD_SECONDS}
 
-PICKER_W, PICKER_MAX = 194, 300         # a colour picker's width: four of its saved colours a line, BUTTON wide each
+SWATCH = "_swatch"                      # a colour's button: <pad>_swatch, its panel <pad>_picker_panel (PICKS)
+SWATCH_SCRIPT = """\
+-- A colour's button for MagicLumenSynth, <pad>_swatch: drawn in the colour its pad shows, which the
+-- pad tells it (COLOUR_PAD_SCRIPT, notify "shown" {saturation, r, g, b}), filled whether it is
+-- pressed or not. A press shows or hides the panel its picker is in, <pad>_picker_panel, which the
+-- top bar is told of as it opens, to close it (BAR_SCRIPT). The tab row's "target" {t, ...} closes
+-- the panel, is passed on to what is in it, and hides the button, with its name, where its pad is.
+local quiet = false
+
+local function part(suffix) return self.parent:findByName((string.gsub(self.name, "_swatch$", "")) .. suffix) end
+
+function onValueChanged(key)
+  if key == "x" then
+    if quiet then return end
+    quiet = true
+    self.values.x = 1
+    quiet = false
+  elseif key == "touch" and self.values.touch then
+    local p, bar = part("_picker_panel"), root:findByName("bar")
+    if p == nil then return end
+    p.visible = not p.visible
+    if p.visible and bar ~= nil then bar:notify("opened", p.name) end
+  end
+end
+
+function onReceiveNotify(key, value)
+  if key == "shown" then
+    self.color = Color(value[2], value[3], value[4])
+    return
+  end
+  local p = part("_picker_panel")
+  if key ~= "target" or p == nil then return end
+  p.visible = false
+  local children = p.children
+  for i = 1, #children do children[i]:notify("target", value) end
+  local pad = p:findByName((string.gsub(self.name, "_swatch$", "")))
+  self.visible = pad == nil or string.sub(pad.tag or "", value[1], value[1]) == "1"
+  local l = part("_name")
+  if l ~= nil then l.visible = self.visible end
+end
+"""
+
+PICKER_MAX = 300                        # a colour picker's width in its panel: four of its saved colours a line
 SATURATION_W = 44
 
 
 def colour_nodes(name, slot, frame, colour, text, follow=None, picker=True):
-    """A colour's control in `frame`, its name's label under it: a pad (COLOUR_PAD_SCRIPT); a
-    `picker` (#867) with its saturation's fader at its right, <name>_sat, and the patch's saved
+    """A colour's control in `frame`, its name's label under it (`text` None: none, as in a panel
+    with a heading): a pad (COLOUR_PAD_SCRIPT); a `picker` (#867) with its saturation's fader at
+    its right, <name>_sat, and the patch's saved
     colours in two lines under both, <name>_colour1 on."""
     x, y, w, h = frame
     pad, shown = frame, [prop("visible", "b", slot.params[0] is not None)]
@@ -3802,7 +3853,7 @@ def colour_nodes(name, slot, frame, colour, text, follow=None, picker=True):
     return [node("XY", name, pad, _shared_props(slot, colour, word=word) + _script(slot, COLOUR_PAD_SCRIPT),
                  values=value("x", 0) + value("y", 0.5) + value("touch", "false"),
                  messages=_blocks(slot.addresses(), lambda a, on: osc(a, "ANY", receive=True, send=False, enabled=on))),
-            *parts, _under(name, text, (x, y + h, w, LABEL_H), follow)]
+            *parts, *([] if text is None else [_under(name, text, (x, y + h, w, LABEL_H), follow)])]
 
 
 ROCKER_HOLD_MS = 400                    # a zoom rocker's button repeats once held this long
@@ -4785,8 +4836,7 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
     room = {}                                       # a cluster's own width at the narrowest: its columns, an
     for it in items:                                # XY pad's (so a wider pitch moves no row into its cluster)
         if it[0] in ("fader", "xy", "button", "colour", "picker"):
-            room[_member(it[1])] = room.get(_member(it[1]), 0) + {"xy": XY_MIN, "colour": PICKER_W + GROUP_GAP,
-                                                                  "picker": PICK_W + GAP}.get(it[0], PITCH)
+            room[_member(it[1])] = room.get(_member(it[1]), 0) + {"xy": XY_MIN, "picker": PICK_W + GAP}.get(it[0], PITCH)
     drawn = {m for m, w in room.items() if any(it[0] == "xy" and _member(it[1]) == m for it in items)}
     drawn |= {_member(it[1]) for it in items if it[0] == "row" and _member(it[1]) in room
               and NAME_W + len(_steps(it[1])) * INNER_STEP <= room[_member(it[1])]}
@@ -4938,20 +4988,20 @@ def _place(slots, height, width, taken, rank, pitch, bands_wanted):
                 if last:
                     x += PICK_W + GAP + GAP
                 continue
-            if it[0] == "button" and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
+            if it[0] in ("button", "colour") and column is not None and column[1] < (gb + GAP) // (BUTTON + LABEL_H + GAP):
                 mine.append((it, (column[0], body_top + column[1] * (BUTTON + LABEL_H + GAP), pitch, BUTTON + LABEL_H)))
                 column[1] += 1
                 continue
-            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else _picker_width(gb, pitch) + GROUP_GAP if it[0] == "colour" else pitch
+            w = min(gb - LABEL_H, XY_MAX) + GAP if it[0] == "xy" else pitch
             if x + w > end:
                 break
-            if it[0] == "button":
+            if it[0] in ("button", "colour"):
                 column = [x, 1]
                 mine.append((it, (x, body_top, pitch, BUTTON + LABEL_H)))
             else:
                 column = None
-                over = {"xy": GAP, "colour": GROUP_GAP}.get(it[0], 0)       # clear of the next: a picker's saved colours of its own
-                h = min(gb, w - over + LABEL_H + 2 * BUTTON * (it[0] == "colour")) if over else gb
+                over = GAP if it[0] == "xy" else 0      # clear of the next
+                h = min(gb, w - over + LABEL_H) if over else gb
                 mine.append((it, (x, body_top, w - over, h)))
             x += w
         else:
@@ -5057,12 +5107,6 @@ def _beside_bypass(inner, group, width):
     room = width - HEAD_NAME - GAP - BYPASS_W - HEAD_GAP
     wide = NAME_W + len(steps) * max([STEP_MAX] + [_fits(text) for _, text in steps])
     return min(wide, room) if room >= NAME_W + len(steps) * STEP_MAX else 0
-
-
-def _picker_width(height, pitch):
-    """A colour picker's width on a page of columns `pitch` wide, wider with them, where its card has
-    `height` for it: its pad no wider than about as high."""
-    return max(PICKER_W, min(PICKER_MAX, PICKER_W * pitch // PITCH, height - LABEL_H - BUTTON))
 
 
 def _card(own, bypass):
@@ -5948,7 +5992,7 @@ def _drawn(pp, page, item, frame, colour):
         return [_xy_nodes(pp, name, slot, ys, (x, y, w, h - LABEL_H), colour),
                 _under(name, " / ".join(texts), (x, y + h - LABEL_H, w, LABEL_H), _follow([slot, ys], texts))]
     if kind == "colour":
-        return colour_nodes(name, slot, (x, y, w, h - LABEL_H), colour, text, _follow([slot], [text]))
+        return _swatch_nodes(name, slot, (x + (w - BUTTON) // 2, y, BUTTON, BUTTON), text, _follow([slot], [text]), (x, w))
     bw = BUTTON                                     # a square, no more (the maintainer: "a lot of interior padding")
     return _button_nodes(name, slot, (x + (w - bw) // 2, y, bw, BUTTON), colour) + [
         _under(name, text, (x, y + BUTTON, w, LABEL_H), _follow([slot], [text]))]
@@ -5986,8 +6030,65 @@ def _items_nodes(pp, page, items, colour, size=(SIZE[0], PAGE_H)):
 
 
 def _picker_panels(pp, page, items, colour, size):
-    return [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour, size, _offable(item[1]))
-            for item, frame in items if item[0] == "picker"]
+    return [_picker_panel(pp, _slot_name(page, item[1]), item[1], frame, colour, size, _offable(item[1])) if item[0] == "picker"
+            else _swatch_panel(pp, _slot_name(page, item[1]), item[1], (*frame[:3], BUTTON), colour, size)
+            for item, frame in items if item[0] in ("picker", "colour")]
+
+
+def _swatch_nodes(name, slot, frame, text, follow=None, under=None):
+    """A colour as one button (rule 12) in the colour it has now, which shows and hides its picker
+    (_swatch_panel), its name under it, `under` (x, width) wide where that isn't the button's."""
+    x, y, w, h = frame
+    inst, p = slot.present[0]
+    now = str(inst.values.targets.get(p.id, p.default))
+    rgb = [int(now[k:k + 2], 16) / 255 for k in (1, 3, 5)] if re.fullmatch(r"#[0-9a-fA-F]{6}", now) else [0, 0, 0]
+    low = max(0, 0.2 - max(rgb))                    # a near black still shows, as its pad draws it (COLOUR_PAD_SCRIPT)
+    shown = slot.params[0] is not None
+    lx, lw = under or (x, w)
+    return [node("BUTTON", name + SWATCH, frame, [prop("color", "c", tuple(v + low for v in rgb)), prop("buttonType", "i", 0),
+                                                  prop("script", "s", SWATCH_SCRIPT), prop("visible", "b", shown)],
+                 values=value("x", 1) + value("touch", "false")),
+            _under(name, text, (lx, y + h, lw, LABEL_H), follow)]
+
+
+def _swatch_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H)):
+    """The panel a colour's button (at `frame`) opens, hidden: its picker (colour_nodes), as big as
+    the page has room for up to PICKER_MAX wide. `size`: of the group it goes in, which it fills."""
+    wide, high = size
+    pw = min(wide - 2 * MARGIN, PICKER_MAX + 2 * MARGIN)
+    tall = min(high - 2 * MARGIN - BUTTON + GAP - MARGIN, PICKER_MAX + BUTTON)
+    kids, (px, py) = _panel_shell(name + PICKS, _panel_heading(pp, slot), frame, (pw, BUTTON - GAP + tall + MARGIN), size)
+    kids += colour_nodes(name, slot, (px + MARGIN, py + BUTTON - GAP, pw - 2 * MARGIN, tall), colour, None)
+    return _panel_group(name + PICKS, kids, size)
+
+
+def _panel_heading(pp, slot):
+    """What a control's panel is headed: its name, after its module's where that doesn't say it (which mirror's fold)."""
+    head = _head_text(pp, slot)
+    return slot.text if slot.text.lower().startswith(head.lower()) else f"{head} · {slot.text}"
+
+
+def _panel_shell(panel, heading, frame, inside, size):
+    """What a panel `inside` (width, height) big is drawn on, over a group of `size`: a shield that
+    closes it at a tap anywhere else, a shade, its back, edge and `heading`; and its corner,
+    beside its button at `frame` where there is room."""
+    (x, y, w, _), (pw, ph), (wide, high) = frame, inside, size
+    px = x + w + GAP if x + w + GAP + pw <= wide - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (wide - pw) // 2
+    py = max(MARGIN, min(y - BUTTON, high - MARGIN - ph))
+    return [node("BUTTON", f"{panel}_shield", (0, 0, wide, high),
+                 [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False), prop("outline", "b", False),
+                  prop("tag", "s", panel), prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
+            node("BOX", f"{panel}_shade", (0, 0, wide, high), [prop("color", "c", SHADE), prop("interactive", "b", False),
+                                                               prop("background", "b", True), prop("outline", "b", False)]),
+            node("BOX", f"{panel}_back", (px, py, pw, ph), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
+                                                            prop("background", "b", True), prop("outline", "b", False)]),
+            _edge(f"{panel}_edge", (px, py, pw, ph)),
+            label(f"{panel}_heading", heading, (px + MARGIN, py, pw - 2 * MARGIN, BUTTON - GAP), 16)], (px, py)
+
+
+def _panel_group(panel, kids, size):
+    return node("GROUP", panel, (0, 0, *size), [prop("background", "b", False), prop("interactive", "b", True),
+                                                prop("visible", "b", False)], children=kids)
 
 
 def _picker_nodes(pp, name, slot, frame, colour, text):
@@ -6023,7 +6124,6 @@ def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H), bare=Fa
     """A picker's panel, hidden: its choices, big, a few a line, beside its button; a tap anywhere
     else on the page closes it. Its lines are a grid's (CHOICE_SCRIPT), named as the row they stand for.
     `size`: of the group it goes in, which it fills."""
-    x, y, w, h = frame
     steps = _steps(slot, bare)
     across = max(3, -(-len(steps) // 4))
     lines = [steps[i:i + across] for i in range(0, len(steps), across)]
@@ -6033,26 +6133,13 @@ def _picker_panel(pp, name, slot, frame, colour, size=(SIZE[0], PAGE_H), bare=Fa
     pw = min(wide - 2 * MARGIN, max(map(len, lines)) * PICK_STEP_W + 2 * MARGIN)
     each = min(PICK_STEP_H, (high - 2 * MARGIN - BUTTON - MARGIN) // len(lines) - GAP)
     ph = BUTTON - GAP + len(lines) * (each + GAP) + MARGIN
-    px = x + w + GAP if x + w + GAP + pw <= wide - MARGIN else x - GAP - pw if x - GAP - pw >= MARGIN else (wide - pw) // 2
-    py = max(MARGIN, min(y - BUTTON, high - MARGIN - ph))
-    panel, head = name + PICKS, _head_text(pp, slot)
-    heading = slot.text if slot.text.lower().startswith(head.lower()) else f"{head} · {slot.text}"     # which mirror's fold
-    kids = [node("BUTTON", f"{panel}_shield", (0, 0, wide, high),
-                 [prop("color", "c", PANEL_COLOUR), prop("buttonType", "i", 0), prop("background", "b", False), prop("outline", "b", False),
-                  prop("tag", "s", panel), prop("script", "s", TIMING_SCRIPT)], values=value("x", 0) + value("touch", "false")),
-            node("BOX", f"{panel}_shade", (0, 0, wide, high), [prop("color", "c", SHADE), prop("interactive", "b", False),
-                                                               prop("background", "b", True), prop("outline", "b", False)]),
-            node("BOX", f"{panel}_back", (px, py, pw, ph), [prop("color", "c", PANEL_COLOUR), prop("interactive", "b", False),
-                                                            prop("background", "b", True), prop("outline", "b", False)]),
-            _edge(f"{panel}_edge", (px, py, pw, ph)),
-            label(f"{panel}_heading", heading, (px + MARGIN, py, pw - 2 * MARGIN, BUTTON - GAP), 16)]
+    kids, (px, py) = _panel_shell(name + PICKS, _panel_heading(pp, slot), frame, (pw, ph), size)
     for k, part in enumerate(lines):
         made = _row_nodes(pp, name if k == 0 else f"{name}_line{k + 1}", slot,
                           (px + MARGIN, py + BUTTON - GAP + k * (each + GAP), round((pw - 2 * MARGIN) * len(part) / max(map(len, lines))), each),
                           colour, named=False, steps=part)
         kids += made
-    return node("GROUP", panel, (0, 0, wide, high), [prop("background", "b", False), prop("interactive", "b", True),
-                                                          prop("visible", "b", False)], children=kids)
+    return _panel_group(name + PICKS, kids, size)
 
 
 def _panel_nodes(pp, page, panels, colour):
@@ -6860,7 +6947,8 @@ def xml_for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved
             mid, own_slots = page["matrix"]
             children = _matrix_page_nodes(pp, names[n], instances[mid], own_slots, colour)
             laid |= {(ip[0].id, ip[1].id) for s in own_slots for ip in s.present}
-        own, played = _items_nodes(pp, names[n], page["items"], colour)
+        own, played = _items_nodes(pp, names[n], page["items"], colour,      # its panels cover all of it
+                                   (SIZE[0], PAGE_H if not page["top"] else NEST_H if "nest" in page else BODY_H))
         children += own
         laid |= played
         if "panels" in page:                        # a panel per chain its Bus router picks between (#889)

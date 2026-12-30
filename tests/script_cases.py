@@ -522,6 +522,28 @@ case("SAVED_COLOUR", "let go too soon it is its own colour again, and a tab pick
          hear(SAVE, "#000000"), at(0), touch(True), at(300), update(), target(2, 2), expect(visible=False, color=[0, 0, 0]),
          at(900), update(), touch(False), expect({"p.notified": []}), target(1, 2), expect(visible=True)],
      around=[pad(tag="10 colour:/a|-", color=WHITE)])
+SWATCH, PANEL = node("p_swatch", x=1), node("p_picker_panel", "GROUP", visible=False, children=[pad(), node("p_sat", "FADER", x=1)])
+case("COLOUR_PAD", "in a panel, it tells the button that opens it the colour it shows, the host's and a pick", pad(), [
+         hear(TINT, "#6b7f99"), expect({"p_swatch.notified": [["shown", [BLUE[1], *DUSTY]]]}, took=[True], color=DUSTY),
+         notify("pick", WHITE), expect({"p_swatch.notified": [["shown", [BLUE[1], *WHITE]]] * 2}, sent=[[TINT, WHITE]])], elsewhere=[SWATCH])
+case("SWATCH", "a colour's button is drawn in the colour its pad shows, filled whether pressed or not", node("p_swatch", x=1), [
+         notify("shown", [0.2, *DUSTY]), expect(color=DUSTY), touch(True), press(), release(), touch(False),
+         expect(x=1, color=DUSTY, sent=[])], around=[PANEL])
+case("SWATCH", "a press opens its picker and tells the bar, another closes it", node("p_swatch", x=1), [
+         touch(True), touch(False), expect({"p_picker_panel.visible": True, "bar.notified": [["opened", "p_picker_panel"]]}),
+         touch(True), touch(False), expect({"p_picker_panel.visible": False, "bar.notified": []})],
+     around=[PANEL], elsewhere=[node("bar", "GROUP")])
+case("SWATCH", "a tab picked closes its picker, points it at the tab and leaves the button its own colour; without the colour it is hidden",
+     node("p_swatch", x=1, color=DUSTY), [
+         touch(True), touch(False), expect({"p_picker_panel.visible": True}), target(1, 2, (1, 0, 0)),
+         expect({"p_picker_panel.visible": False, "p.notified": [["target", [1, 2, 1, 0, 0]]], "p_sat.notified": [["target", [1, 2, 1, 0, 0]]],
+                 "p_name.visible": True}, visible=True, color=DUSTY),
+         target(2, 2, (0, 1, 0)), expect({"p_name.visible": False}, visible=False), target(1, 2, (1, 0, 0)), expect(visible=True)],
+     around=[node("p_picker_panel", "GROUP", visible=False, children=[pad(tag="10 colour:/a|-"), node("p_sat", "FADER", x=1)]), label("p_name")])
+case("CAMERA", "a colour's button on its panel keeps the colour it shows",
+     node("cam_routes", tag=f"{OUT1}=3\ninput 3", messages=(True,)), [
+         init(), target(1, 1, (1, 0.8, 0.6)), expect({"tint_swatch.color": DUSTY, "pan.color": [1, 0.8, 0.6]})],
+     around=[node("cam", "GROUP", children=[node("tint_swatch", color=DUSTY), node("pan", "XY", color=BASE)])])
 case("NEST_FADER+SPRING", "routed elsewhere while held, it still stops the camera",
      node("f", "FADER", tag=f"{OUT1}=3\n2=Hue\n3=Focus\nspring:-|/c/focus_speed", messages=(False, True, True), x=0.5), [
          init(), target(1, 2), touch(True), hand("x", 0.9), hear(OUT1, 2), touch(False),

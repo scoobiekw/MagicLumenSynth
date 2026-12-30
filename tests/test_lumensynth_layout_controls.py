@@ -236,6 +236,12 @@ def test_a_rebound_fader_plays_and_hears_its_new_parameter_on_every_tab_in_the_t
     assert all("uvc1_color" in part.split() for part in layout_tree._prop(page, "tag").split("|"))      # a tab picked asks for its value
 
 
+def plays(nodes):
+    """The addresses the nodes of a widget play, or its control's tag names; a colour's button's, those of the pad in its panel."""
+    inside = [c for n in nodes if layout_tree._name(n).endswith(touchosc_export.PICKS) for c in n[5]]
+    return " ".join([*(a for n in [*nodes, *inside] for a in hears(n) + sends(n)), layout_tree._prop(nodes[0], "tag") or ""])
+
+
 def test_every_kind_is_served_bound_to_every_type_it_plays(rig):
     """A widget of each kind the generator made, on Perform and elsewhere, bound to a parameter of
     each type its kind plays."""
@@ -253,7 +259,7 @@ def test_every_kind_is_served_bound_to_every_type_it_plays(rig):
         for bind in binds:
             section, _ = do(rig, None, page=page, do="bind", id=w["id"], bind=bind)
             _, nodes, notes = serve(rig, section)
-            played = " ".join(a for n in nodes[w["id"]] for a in hears(n) + sends(n)) + layout_tree._prop(nodes[w["id"]][0], "tag")
+            played = plays(nodes[w["id"]])
             assert notes == [] and all(a in played for a in bind.values()), (kind, bind)
             tried += 1
     assert tried >= 10
@@ -412,7 +418,7 @@ def test_an_added_control_is_served_playing_its_parameter_on_every_tab(rig, type
     mine = nodes[w["id"]]
     assert notes == [] and did.startswith("Add ") and "tabs" not in w
     assert touchosc_wire.changed(touchosc_wire.tree(touchosc_wire.xml(tree)), tree) == []       # exported, it is the same
-    assert address in " ".join(a for n in mine for a in hears(n) + sends(n)) + layout_tree._prop(mine[0], "tag")
+    assert address in plays(mine)
     assert type_ == "text" or layout_tree._prop(mine[0], "interactive") is not False
 
 
