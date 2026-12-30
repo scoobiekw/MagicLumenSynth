@@ -104,6 +104,7 @@ def stage(folder):  # noqa: F811
         with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
             s = MeshStage(app, browser)
             page_probe.settle(browser, 2)
+            page_probe.open_output(browser)
             s.until("!!document.querySelector('#mapping circle[data-key=\"surface1/1,1\"]')"
                     " && !!document.querySelector('#mapping .map-stage').offsetParent")
             time.sleep(0.5)                  # its tile and the side panel laid out

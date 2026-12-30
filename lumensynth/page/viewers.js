@@ -6,7 +6,7 @@
 // picture: its key colour)
 // (the host's pick address, x y, -1..+1 across the picture, +y down; the picture is drawn
 // whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
-// The Mapping pane's live pictures (#952) come the same way, onto canvases of its own (viewerPanes.own).
+// The Outputs window's live pictures (#952) come the same way, onto canvases of its own (viewerPanes.own).
 const viewerPanes = (() => {
   const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
   let ws = null, root = null, sig = "", sentShow = "";

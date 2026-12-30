@@ -127,7 +127,7 @@ const menubar = (() => {
     closeAll();
     run(it);
   }
-  // an item that acts on another pane brings the panes back from the Mapping pane filling the window (#964)
+  // an item that acts on another pane brings the panes back from the Outputs window filling the window (#964)
   const ELSEWHERE = /^(graph_|delete_selected$|rename_selected$|pane_to_window$|layout_reset$|show_window$)/;
   async function run(it) {
     if (it.confirm && !confirm(it.confirm)) return;
@@ -1262,7 +1262,7 @@ const menubar = (() => {
         reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
         tr.insertCell().append(reset);
       }
-      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers work on the Outputs pane's stage too."}));
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers work on the Outputs window's stage too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});

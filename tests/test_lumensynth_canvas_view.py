@@ -38,10 +38,10 @@ def page():
 
 
 def canvas_source():
-    """The page's Mappings list and the Canvas view's scene, hit test and drawing, as written there."""
+    """The page's picked output and All outputs' scene, hit test and drawing, as written there."""
     text = page()
     start = text.index("// ---------------------------------------------------------------- boxes on a picture (#974)")
-    return text[start:text.index("const canvasPane = (() => {", start)]
+    return text[start:text.index("const canvasView = (() => {", start)]
 
 
 def run_js(body, state):
@@ -99,8 +99,9 @@ def test_a_region_of_any_number_of_points_draws_and_hits_as_a_polygon(app):
     assert got == {**got, "middle": "right", "corner": None, "left": "left", "outside": None}
 
 
-def test_a_click_on_the_right_region_selects_that_mapping_and_its_surface_leaving_the_canvas_in_front(app):
-    app.post("/api/layout", {"op": "activate", "pane": "canvas"})
+def test_a_click_on_the_right_region_selects_that_mapping_and_its_surface_leaving_the_tabs_as_they_are(app):
+    app.post("/api/layout", {"op": "tab", "pane": "mapping", "to": "graph"})
+    app.post("/api/layout", {"op": "activate", "pane": "graph"})
     state = app.json("/api/state")
     asks = run_js("""
       const scene = canvasScene(STATE, mappingList.follow(STATE));
@@ -114,15 +115,15 @@ def test_a_click_on_the_right_region_selects_that_mapping_and_its_surface_leavin
     after = app.json("/api/state")
     assert after["selection"]["instance"] == "right" and after["selection"]["n"] > state["selection"]["n"]
     assert instance(after, "right")["mapping"]["selected"] == "surface1"
-    group = next(g for g in tab_groups(after["layout"]) if "canvas" in g["tabs"])
-    assert group["active"] == "canvas"                                  # a click leaves the Canvas view in front
+    group = next(g for g in tab_groups(after["layout"]) if "mapping" in g["tabs"])
+    assert group["active"] == "graph"                                   # a click leaves the tab in front there
     asks = run_js("""
       await mappingList.select("right", "surface1", true);
       return calls;""", after)
     assert asks[-1] == ["/api/select", {"instance": "right", "show": True}]
     assert app.post(*asks[-1])["ok"]
-    group = next(g for g in tab_groups(app.json("/api/state")["layout"]) if "canvas" in g["tabs"])
-    assert group["active"] == "mapping"                                 # a double-click: the Mapping pane
+    group = next(g for g in tab_groups(app.json("/api/state")["layout"]) if "mapping" in g["tabs"])
+    assert group["active"] == "mapping"                                 # a double-click: the Outputs window
 
 
 def test_selecting_in_the_node_graph_highlights_that_mapping_in_the_canvas_and_the_list(app):

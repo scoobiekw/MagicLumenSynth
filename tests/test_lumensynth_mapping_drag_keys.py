@@ -222,6 +222,7 @@ def app(folder):  # noqa: F811
 def opened(app, browser):
     s = Snapping(app, browser)
     page_probe.settle(browser, 2)
+    page_probe.open_output(browser)
     s.until("!!document.querySelector('#mapping circle[data-key=\"surface1/1\"]')"
             " && !!document.querySelector('#mapping .map-stage').offsetParent")
     time.sleep(0.5)                      # its tile and the side panel laid out

@@ -57,7 +57,7 @@ def until(page, js, seconds=20):
 
 def opened(app, page):
     page_probe.settle(page, 2)
-    assert app.post("/api/select", {"instance": "map1"})["ok"]
+    page_probe.open_output(page)
     until(page, "typeof mappingReport === 'function' && mappingReport().mapping === 'map1' && mappingReport().surfaces === 6")
 
 
@@ -266,7 +266,8 @@ def test_another_patch_opened_hides_no_handles(app):
         # the same ids in the patch opened: map1/surface1 there is another surface
         assert app.post("/api/patch/save", {"name": "hidden handles", "overwrite": True})["ok"]
         assert app.post("/api/patch/open", {"name": "hidden handles"})["ok"]
-        assert app.post("/api/select", {"instance": "map1"})["ok"]
+        until(page, "mappingReport().view === 'all'")            # another patch: all of its outputs
+        page_probe.open_output(page)
         until(page, "mappingReport().surfaces === 6 && mappingReport().hidden.length === 0")
 
 

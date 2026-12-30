@@ -351,6 +351,7 @@ class Pane:
 def opened(app, browser):
     pane = Pane(app, browser)
     page_probe.settle(browser, len(PAGE_PATCH["instances"]))
+    page_probe.open_output(browser)
     pane.until("!!document.querySelector('#mapping .map-stage')?.offsetParent"
                " && !!window.mappingReport && mappingReport().mapping === 'map1'")
     time.sleep(0.5)                     # its tile and side panels laid out

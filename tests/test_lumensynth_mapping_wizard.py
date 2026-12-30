@@ -202,7 +202,7 @@ def test_the_step_comes_from_the_patch_and_closing_changes_nothing(app):
         app.host.apply_control_message("/lumensynth/mapping1/test_card", [1])
     with browser(app) as b:
         wizard = Wizard(b, 4)
-        assert wizard.closed()["warn"] == ["The test card is still on: the Test card button above turns it off."]
+        assert wizard.closed()["warn"] == ["The test card is still on: the Test card button turns it off."]
         wizard.press("guide")
         fourth = wizard.step(4)
         wizard.js("[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === 'Input').click()")

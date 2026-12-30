@@ -414,7 +414,7 @@ function buildInstances(state) {
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
     if (inst.module === "mapping" && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
       fitBtn = Object.assign(document.createElement("button"), {className: "small", textContent: "Use the screen's size",
-        hidden: true, title: "Set Width and Height to the projector's screen, so the picture shows pixel for pixel, not scaled to fit it"});
+        hidden: true, title: "Set Width and Height to the size of the screen it is on, so the picture shows pixel for pixel, not scaled to fit it"});
       fitBtn.onclick = () => {
         const fit = JSON.parse(fitBtn.dataset.fit || "null");
         if (fit) ["width", "height"].forEach((id, i) => send(paramAddress(inst.id, id), fit[i]));

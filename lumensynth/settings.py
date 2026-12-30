@@ -810,7 +810,7 @@ def read_keys(folder):
         if not isinstance(doc, dict):
             raise ValueError("not a keys setting")
         mouse, profile = doc.get("mouse", {}), keys.profile_name(doc.get("profile"))
-        return {"profile": profile, "changes": keys.clean_changes(doc.get("changes", {}), strict=False, profile=profile),
+        return {"profile": profile, "changes": keys.clean_changes(keys.renamed(doc.get("changes", {}), profile), strict=False, profile=profile),
                 "mouse": keys.clean_mouse(mouse if isinstance(mouse, dict) else {}, strict=False, profile=profile)}
     except (OSError, ValueError):
         return copy.deepcopy(DEFAULT_KEYS)

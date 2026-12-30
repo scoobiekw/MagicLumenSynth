@@ -1,6 +1,6 @@
-"""Fit to a surface on the page (#973): with it off, the Outputs pane shows none of what fits a
+"""Fit to a surface on the page (#973): with it off, the Outputs window shows none of what fits a
 picture to a surface (corners, mesh, soft edges, masks, keystone, blending, the outlines on the
-output, the Camera view), says what is kept, and its keys move nothing; the Canvas view draws the
+output, the Camera view), says what is kept, and its keys move nothing; All outputs draws the
 first surface alone; the projector guide's Fit step turns it on.
 
 The real page in a headless Edge or Chrome, with real pointer and key events; skips without one. The
@@ -66,17 +66,20 @@ def eventually(seen, what, seconds=20):
         time.sleep(0.05)
 
 
-def pane(app, browser, name):
-    ok, got = app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": name}))
+def outputs(app, browser, iid="map1"):
+    """The Outputs window with output `iid` open, or on all of them (None)."""
+    ok, got = app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": "mapping"}))
     assert ok, got
     stage = Stage(app, CanvasStage(app, browser).page)
     page_probe.settle(browser, 3)
-    stage.until(f"!!document.querySelector('#{name}') && !!document.querySelector('#{name}').offsetParent")
+    stage.until("!!document.querySelector('#mapping') && !!document.querySelector('#mapping').offsetParent")
+    if iid:
+        page_probe.open_output(browser, iid)
     time.sleep(0.5)                      # its tile and the side columns laid out
     return stage
 
 
-# which of the Outputs pane's controls are offered: none hidden by itself or by a section round it.
+# which of the Outputs window's controls are offered: none hidden by itself or by a section round it.
 # A column a narrow pane folds away still counts
 OFFERED = """(() => {
   const box = document.querySelector('#mapping');
@@ -125,7 +128,7 @@ def projector_side(stage):
 @in_a_browser
 def test_off_the_pane_offers_only_the_picture_and_its_viewport(app):
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage = pane(app, browser, "mapping")
+        stage = outputs(app, browser)
         switched(stage, False)
         there, missing = fitting(stage)
         assert there == [], there
@@ -159,7 +162,7 @@ def test_off_the_pane_offers_only_the_picture_and_its_viewport(app):
 @in_a_browser
 def test_off_the_viewport_is_still_placed_and_dragged(app):
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage = pane(app, browser, "mapping")
+        stage = outputs(app, browser)
         stage.page.evaluate("[...document.querySelectorAll('#mapping button')].find(b => b.textContent === 'Input').click()")
         stage.until("!!document.querySelector('#mapping circle[data-key]')")
         time.sleep(0.5)
@@ -175,7 +178,7 @@ def test_off_the_viewport_is_still_placed_and_dragged(app):
 def test_the_switch_turns_it_on_and_off_and_keeps_what_was_made(app):
     made = mapping(app)
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage = pane(app, browser, "mapping")
+        stage = outputs(app, browser)
         switch(stage)
         eventually(lambda: mapping(app)["fit"] is True, "turned on")
         stage.until("window.mappingReport().surfaces === 2")
@@ -200,7 +203,7 @@ def test_a_locked_viewport_outs_switch_cant_be_turned(app):
     ok, got = app.on_frame_thread(lambda: app.host.apply_edits([{"op": "lock", "id": "map1", "locked": True}]))
     assert ok, got
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage = pane(app, browser, "mapping")
+        stage = outputs(app, browser)
         stage.until("document.querySelector('#mapping input.map-fit').disabled")
 
 
@@ -208,7 +211,7 @@ def test_a_locked_viewport_outs_switch_cant_be_turned(app):
 def test_the_blend_helper_checks_the_fitted_outputs(app):
     app.on_frame_thread(lambda: app.host.load_patch(patch(True)))
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage = pane(app, browser, "mapping")
+        stage = outputs(app, browser)
         checked = ("[...document.querySelectorAll('#mapping .blend-list input')].map(e => e.checked)")
         stage.until(f"JSON.stringify({checked}) === '[true,false]'")     # map2 is new: a wall, left alone
         app.on_frame_thread(lambda: app.host.apply_edits([{"op": "map_fit", "id": "map2", "fit": True}]))
@@ -216,15 +219,14 @@ def test_the_blend_helper_checks_the_fitted_outputs(app):
 
 
 @in_a_browser
-def test_the_canvas_view_draws_an_unfitted_outputs_first_surface_alone(app):
+def test_all_outputs_draws_an_unfitted_outputs_first_surface_alone(app):
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage = pane(app, browser, "canvas")
-        stage.until("!!document.querySelector('#canvas polygon.region')")
-        drawn = ("[...document.querySelectorAll('#canvas polygon.region')]"
+        stage = outputs(app, browser, None)
+        stage.until("!!document.querySelector('#mapping polygon.region')")
+        drawn = ("[...document.querySelectorAll('#mapping polygon.region')]"
                  ".map(e => `${e.dataset.mapping}/${e.dataset.surface}`).sort().join()")
         stage.until(f"{drawn} === 'map1/surface1,map2/surface1'")
-        edit_buttons = ("[...document.querySelectorAll('#canvas .canvas-list li')].map(li =>"
-                        " [...li.querySelectorAll('button')].find(b => b.textContent === 'E').disabled)")
+        edit_buttons = "[...document.querySelectorAll('#mapping .proj-list .proj-edit')].map(b => b.disabled)"
         assert stage.page.evaluate(edit_buttons) == [True, True]
         app.on_frame_thread(lambda: app.host.apply_edits([{"op": "map_fit", "id": "map1", "fit": True}]))
         stage.until(f"{drawn} === 'map1/surface1,map1/surface2,map2/surface1'")

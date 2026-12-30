@@ -1,7 +1,8 @@
 // ---------------------------------------------------------------- the pointer on the wall (MagicLumenSynth#962)
-// While the mouse is over the Mapping pane's Output view and that Mapping's Edit is on, the host is
-// told where, as shares of the stage's frame (so also zoomed and panned), and edit mode draws a
-// pointer there (Host.map_pointer). Where the mouse points is worked out again from the page as it
+// While the mouse is over an open output's Output view in the Outputs window and its Edit is on, the
+// host is told where, as shares of the stage's frame (so also zoomed and panned), and edit mode draws a
+// pointer there (Host.map_pointer). Over All outputs it is the same, on the output whose viewport the
+// mouse is on, where that part of the picture shows (mapping.js: wallPoint). Where the mouse points is worked out again from the page as it
 // is (what is under it, which Mapping and view the pane shows, Edit) after each of its events and a
 // few times a second, so a view moved under a still mouse, a pane hidden or a dialog over it all
 // count. One request at a time, always the newest place, at most one a drawn frame; a mouse held
@@ -19,12 +20,14 @@
     const s = stage.getBoundingClientRect();
     if (mouse.x < s.left || mouse.x > s.right || mouse.y < s.top || mouse.y > s.bottom) return null;
     const {mapping, view, both} = mappingReport();
-    if (!mapping || (!both && view !== "to")) return null;
-    const inst = STATE && STATE.instances.find(i => i.id === mapping);
-    if (!inst || !inst.params.some(p => p.id === "edit" && p.value)) return null;
+    if (!mapping || (!both && !["to", "all"].includes(view))) return null;
     const f = stage.querySelector(".map-frame").getBoundingClientRect();
     if (!f.width || !f.height) return null;
-    return {id: mapping, at: [(mouse.x - f.left) / f.width, (mouse.y - f.top) / f.height]};
+    const at = [(mouse.x - f.left) / f.width, (mouse.y - f.top) / f.height];
+    if (view === "all") return mappingPane.wallPoint(at);
+    const inst = STATE && STATE.instances.find(i => i.id === mapping);
+    if (!inst || !inst.params.some(p => p.id === "edit" && p.value)) return null;
+    return {id: mapping, at};
   }
   async function tell() {
     due = false;

@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------- the projector wizard (MagicLumenSynth#963)
-// The guide: a strip of steps in the Mapping pane, under the lines that say where you are (Picture,
+// The guide: a strip of steps in the Outputs window, under the lines that say where you are (Picture,
 // Screen, Aim, Fit, Done), for someone putting a Mapping on a projector for the first time. Which
 // step shows comes from the patch (a picture wired in, a screen asked for, the test card on), so
 // closing it loses nothing; Back and Next only move among the steps the patch allows. It shows by
@@ -187,7 +187,8 @@ const mapWizard = (() => {
         v.warn.push(`Fit to a surface is off, so there are no corners to drag.`);
         v.buttons.push({act: "fit", text: "Turn on Fit to a surface", tag: inst.mapping.fit_changes ? wall : SAME});
       } else if (!surfaces().length) v.warn.push(`${inst.name} has no surfaces: press Add under the surface list.`);
-      if (pane.view() !== "to") v.warn.push("Press Output above: the corners to drag are there.");
+      if (pane.view() === "all") v.warn.push(`The corners to drag are in ${inst.name}'s own view: double-click it below.`);
+      else if (pane.view() !== "to") v.warn.push("Press Output above: the corners to drag are there.");
       if (!isOn("test_card")) {
         v.warn.push("The test card is off.");
         v.buttons.push({act: "card", text: "Show test card", tag: wall});
@@ -209,7 +210,7 @@ const mapWizard = (() => {
   ];
   function view() {
     if (!shows()) {
-      const left = isOn("test_card") ? "The test card is still on: the Test card button above turns it off." : "";
+      const left = isOn("test_card") ? "The test card is still on: the Test card button turns it off." : "";
       return {closed: true, warn: left ? [left] : []};
     }
     if (waiting) return {step: 1, say: ["Adding the Viewport Out…"], warn: [], select: null, buttons: []};
@@ -278,7 +279,7 @@ const mapWizard = (() => {
       adding = null;
       used.delete("");
       waiting = {id, until: Date.now() + 5000};
-      await mappingList.select(id, null, false);      // the pane, the node graph and the Canvas view show it
+      await mappingList.select(id, null, false);      // the window and the node graph show it
     }
     return r;
   }

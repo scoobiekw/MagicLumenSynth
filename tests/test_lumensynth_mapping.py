@@ -517,7 +517,7 @@ def test_the_pane_is_told_the_input_size_and_the_nudge_steps(ctx):
     assert mapping.NUDGE == {"step": 1, "shift": 10, "alt": 0.1}                # output px (#66)
 
 
-def test_a_patch_with_a_mapping_has_the_mapping_pane_beside_the_parameters(ctx):
+def test_a_patch_with_a_viewport_out_has_the_outputs_window_beside_the_parameters(ctx):
     with make_host(ctx) as host:
         host.load_patch({"format": 1, "instances": [{"id": "src1", "module": "markers"}], "wires": []})
         assert "mapping" not in str(host.layout())
@@ -526,7 +526,7 @@ def test_a_patch_with_a_mapping_has_the_mapping_pane_beside_the_parameters(ctx):
         row = next(n for n in _nodes(layout["windows"][0]["root"]) if n.get("split") == "row"
                    and {"pane": "parameters"} in n["children"])
         i = row["children"].index({"pane": "parameters"})
-        assert row["children"][i + 1] == {"tabs": ["mapping", "canvas"], "active": "mapping"}     # the Canvas view behind it (#463)
+        assert row["children"][i + 1] == {"pane": "mapping"}
         host.apply_edits([{"op": "remove_instance", "id": "mapping1"}])
         assert "mapping" not in str(host.layout())
 

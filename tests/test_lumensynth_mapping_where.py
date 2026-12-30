@@ -30,7 +30,7 @@ PATCH = {"format": 3, "canvas": [64, 48], "instances": [
     {"id": "map1", "name": "Mapping 1", "module": "mapping", "mapping": {"surfaces": [
         {"id": "surface1", "name": "Door", "from": LEFT, "to": LEFT},
         {"id": "surface2", "name": "Window", "from": RIGHT, "to": RIGHT}]}},
-    {"id": "map2", "name": "Mapping 2", "module": "mapping", "params": {"sender": "Second"}}],
+    {"id": "map2", "name": "Mapping 2", "module": "mapping", "params": {"sender": "Second"}, "mapping": {"surfaces": [{"id": "surface1"}], "fit": True}}],
     "wires": [{"from": ["pattern1", "picture"], "to": ["map1", "picture1"]}]}
 SCREEN = {"name": PJ.name, "x": PJ.x, "y": PJ.y, "width": PJ.width, "height": PJ.height}
 
@@ -52,6 +52,7 @@ class Page:
     def __init__(self, browser):
         self.browser = browser
         page_probe.settle(browser, len(PATCH["instances"]))
+        page_probe.open_output(browser)
 
     def js(self, expression):
         return self.browser.evaluate(expression)
@@ -98,7 +99,7 @@ def browser(app):
     return page_probe.Browser(app.url, gpu=False)
 
 
-OUTPUT = "Output: where each surface lands on the projector."
+OUTPUT = "Output: where each surface lands on it."
 def no_screen(app):
     system = {"spout": "Spout", "syphon": "Syphon"}[app.host.sends.system]
     return f"On no screen. {system} receivers still get your changes"
@@ -113,9 +114,9 @@ def test_the_picker_switches_the_pane_and_stays_in_step_with_the_shared_selectio
         page.js("(() => { const p = document.querySelector('#mapping .map-pick'); p.value = 'map2'; p.onchange(); })()")
         page.moves("Moving: Surface 1, the whole surface")      # map2's own surface
         page.view(f"{OUTPUT} Picture: nothing is wired in.")
-        page.until("map2", lambda: app.selection["instance"])   # the node graph's and Canvas view's pick
+        page.until("map2", lambda: app.selection["instance"])   # the node graph's pick
         assert page.js("mappingReport().mapping") == "map2"
-        assert page.js("mappingList.follow(STATE)") == "map2"  # as the Canvas view's list highlights it
+        assert page.js("mappingList.follow(STATE)") == "map2"  # as the Output list highlights it
         assert page.js("[...document.querySelectorAll('#graph .node.selected')].map(g => g.dataset.id)") == ["map2"]
         assert app.select("map1")["ok"]                        # a click in the node graph
         page.until("map1", page.picked)

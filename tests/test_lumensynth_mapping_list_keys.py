@@ -111,6 +111,7 @@ def pane(folder):  # noqa: F811
         with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
             s = Pane(app, browser)
             page_probe.settle(browser, 2)
+            page_probe.open_output(browser)
             s.until("!!document.querySelector('#mapping .map-surfaces li[data-sid=\"surface2\"]')"
                     " && !!document.querySelector('#mapping .map-stage').offsetParent")
             browser.evaluate(FILL)
