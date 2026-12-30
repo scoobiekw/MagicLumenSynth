@@ -49,6 +49,7 @@ from collections import namedtuple
 
 import moderngl
 
+from .screens import FRAGMENT
 from .screens import GLFW_LOCK
 from .screens import _app_windows
 from .screens import _toggle_key
@@ -493,18 +494,6 @@ void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
     uv = p;
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-"""
-# The frame as sent is sRGB with straight alpha; on a projector it shows over black.
-FRAGMENT = """#version 330 core
-uniform sampler2D picture;
-in vec2 uv;
-out vec4 colour;
-vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
-vec3 encoded(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-void main() {
-    vec4 v = texture(picture, uv);
-    colour = vec4(encoded(linear(v.rgb) * v.a), 1.0);
 }
 """
 # Seven segments (a-g) of a digit, as rectangles on a 4 x 7 grid, (x, y, w, h) with y up.
