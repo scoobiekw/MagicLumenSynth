@@ -141,7 +141,12 @@ Edits (edits.py's form; the Host applies them in place: nothing compiles):
         open the projector window (projectors.py) on that screen (no fields: an ordinary
         window), kept as `screen` with "window": true; null closes it ("window": false), keeping
         the screen for next time. The screen is the machine's, not the calibration's: only this
-        edit changes it (a `map`, an undo or a mapping file keeps it), and it is outside the undo
+        edit and map_on change it (a `map`, an undo or a mapping file keeps it), and it is outside
+        the undo
+    {"op": "map_on", "id", "on": true | false}
+        the Viewport Out on or off: its projector window (the screen kept) and its feed, kept as
+        "feed": false while off. As the screen, it is kept by a `map`, an undo and a mapping file,
+        and is outside the undo
 The Host also takes, for its undo (Host.apply_edits, History):
     {"op": "map_gesture", "id", "gesture": "start" | "end"}   a drag: the map_points edits
                                                               between are one undo step
@@ -208,10 +213,12 @@ MAP_BLEND = "map_blend"
 MAP_KEYSTONE = "map_keystone"
 MAP_FRAME = "map_frame"         # the keystone frame alone (#314)
 MAP_FIT = "map_fit"             # Fit to a surface, on or off (#973)
+MAP_ON = "map_on"               # the output, its projector window and its feed, on or off (#976)
+FEED = "feed"                   # the mapping's field: false while the feed is switched off (map_on)
 FIT = "fit"                     # the mapping's field for it
 KEYSTONE = "keystone"           # the mapping's field for its keystone frame
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
-       MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD, MAP_FRAME, MAP_FIT)              # edits.py applies
+       MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD, MAP_FRAME, MAP_FIT, MAP_ON)      # edits.py applies
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND,
             MAP_KEYSTONE)                                                       # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
@@ -1087,6 +1094,18 @@ def _refuse_locked(before, after, whole):
             raise MappingError(f"{s['name']} is locked: unlock it (its padlock) to change it")
 
 
+def switched_off(fields):
+    """Whether the Viewport Out instance with the fields `fields` has its feed switched off (map_on)."""
+    return (fields.get(FIELD) or {}).get(FEED) is False
+
+
+def switch(edit):
+    """A map_on edit's `on`, checked."""
+    if not isinstance(edit.get("on"), bool):
+        raise MappingError(f"on is true or false, not {edit.get('on')!r}")
+    return edit["on"]
+
+
 def eye_refusal(fields, sid):
     """Why the pane's eye may not change surface `sid` of the Mapping instance with the fields
     `fields` (its padlock, or the Mapping's lock), or "" where it may."""
@@ -1098,11 +1117,12 @@ def eye_refusal(fields, sid):
 
 def _apply(mapping, edit):
     op = edit.get("op")
-    if op == MAP:                               # the screen stays: only map_screen changes it
+    if op == MAP:               # the screen and a switched-off feed stay: map_screen and map_on change them
         m = normalize(edit.get("mapping"))
-        m.pop("screen", None)
-        if isinstance(mapping, dict) and "screen" in mapping:
-            m["screen"] = copy.deepcopy(mapping["screen"])
+        for key in ("screen", FEED):
+            m.pop(key, None)
+            if isinstance(mapping, dict) and key in mapping:
+                m[key] = copy.deepcopy(mapping[key])
         return m
     m = normalize(mapping)
     if "mask" in edit or (op == MAP_ORDER and "masks" in edit) or (op == MAP_ADD and _is_mask(m, edit.get("copy"))):
@@ -1129,6 +1149,15 @@ def _apply(mapping, edit):
                 m["screen"] = {**m["screen"], "window": False}
         else:
             m["screen"] = {**_screen(screen), "window": True}
+        return m
+    if op == MAP_ON:
+        on = switch(edit)
+        if on:
+            m.pop(FEED, None)
+        else:
+            m[FEED] = False
+        if isinstance(m.get("screen"), dict):
+            m["screen"] = {**m["screen"], "window": on}
         return m
     if op == MAP_ADD:
         sid = free_id(m)

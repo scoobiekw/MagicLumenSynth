@@ -116,6 +116,14 @@ def with_screen(field, screen):
     return out
 
 
+def with_on(field, on):
+    """`field` with its projector window on (on the screen it keeps) or off, as map_on sets it."""
+    out = copy.deepcopy(field) if isinstance(field, dict) else {}
+    if isinstance(out.get("screen"), dict):
+        out["screen"] = {**out["screen"], "window": on}
+    return out
+
+
 def _whole(v, low=1):
     return max(low, int(round(float(v))))
 

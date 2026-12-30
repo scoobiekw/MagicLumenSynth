@@ -4741,7 +4741,8 @@ class Host:
             if old.get(mapping_module.FIELD) != raw.get(mapping_module.FIELD):
                 ops = {e.get("op") for e in edits
                        if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
-                if ops != {mapping_module.MAP_SCREEN}:      # the machine's screen, not the calibration: no step
+                # the machine's screen and whether it is on are not the calibration: no step
+                if not ops or ops - {mapping_module.MAP_SCREEN, mapping_module.MAP_ON}:
                     self._history(raw["id"]).record(        # a keystone drag: points and its frame
                         mapping_module.of(old),
                         bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})

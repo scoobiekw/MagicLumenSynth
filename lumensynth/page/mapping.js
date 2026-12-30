@@ -1171,13 +1171,13 @@ const mappingPane = (() => {
   // to (a Combine's window, a Full Screen's), else who its picture is still sent to. {short: the
   // picker's words, at: where ("On screen 2"), does: what a drag does there, live: a screen or
   // window shows it now}; with none live, `at` is the whole line. It never says a wall is
-  // unaffected while the Mapping is sent: it always has a sender name (an empty one is refused),
-  // so a receiver may be showing it.
+  // unaffected while the Mapping is sent over something (#976): it always has a sender name (an
+  // empty one is refused), so a receiver may be showing it.
   function screenOf(inst) {
     const wires = (state.graph && state.graph.wires) || [], outputs = new Set((state.outputs || []).map(o => o.id));
     const reached = new Map([[inst.id, 0]]);      // id -> wires between the Mapping and it
     for (const [id, far] of reached) for (const w of wires) if (w.from[0] === id && !reached.has(w.to[0])) reached.set(w.to[0], far + 1);
-    const sends = !(inst.output && inst.output.error);      // not when another Output has its sender name
+    const sends = !!inst.sends_over && !(inst.output && inst.output.error);   // nor when another Output has its name
     const places = [], gets = sends ? [`${inst.sends_over} receivers`] : [];
     const on = i => { const p = i.params.find(q => q.id === "on"); return !!(p && p.value); };
     for (const [id, far] of reached) {
@@ -1198,7 +1198,8 @@ const mappingPane = (() => {
         : {short: `a window via ${best.name}`, at: `In ${best.name}'s window`, does, live: true};
     }
     const own = inst.output && inst.output.projector, asked = inst.mapping.mapping.screen;
-    const still = !gets.length ? `${inst.sends_over} isn't sending it either (see Parameters)`
+    const still = !gets.length ? (inst.sends_over ? `${inst.sends_over} isn't sending it either (see Parameters)`
+      : "It isn't sent over anything either")
       : `${listed(gets)} still ${sends || gets.length > 1 ? "get" : "gets"} your changes`;
     if (own && own.error) return {short: "no screen", at: `Not showing on a screen (${own.error}). ${still}`};
     if (!own && asked && asked.window) return {short: "opening", at: `Opening its projector window… ${still}`};

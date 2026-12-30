@@ -1,24 +1,27 @@
 """The patch's projectors, as the list at the top of the Mapping pane shows them (#967): one line
 for each Mapping and Combine, the Outputs that can open a projector window (projectors.py), whether
 that window is open, closed with its screen kept, or has no screen yet (a line of kind "none").
+A Viewport Out also sends a feed (its Send over, #976), and its line's On covers both.
 
 The screens are numbered as Identify numbers them (projectors.Projectors.screen_list). A line whose
 picture is on a screen through a Full Screen wired to it says so in words.
 
 What the page changes a line with compiles nothing, so the on-air edit lock lets it through: a
-window's screen and its opening and closing are map_screen edits (a new screen for a closed one:
-the edit twice, the screen and then null), and blackout is the Output's `blackout` parameter."""
+window's screen is a map_screen edit (a new screen for a closed one: the edit twice, the screen
+and then null), On is a map_on edit, and blackout is the Output's `blackout` parameter."""
 from . import combine as combine_module
 from . import mapping as mapping_module
 from .projectors import described
 from .projectors import place
 from .projectors import wanted
+from .sends import SYSTEMS
 
 WHERE = ("name", "x", "y", "width", "height")   # a stored screen's fields (map_screen's)
 
 
 def _line(inst, kind, on, note="", **fields):
-    return {"id": inst.id, "name": inst.name, "kind": kind, "on": on, "screen": None, "in_window": False,
+    return {"id": inst.id, "name": inst.name, "kind": kind, "on": on, "partly": False, "window": on,
+            "feed": None, "off": False, "screen": None, "in_window": False,
             "missing": None, "stored": None, "blackout": bool(inst.values.targets["blackout"]), "note": note,
             **fields}
 
@@ -92,6 +95,17 @@ def _is_source(inst):
     return mapping_module.is_mapping(inst) or combine_module.is_combine(inst)
 
 
+def _switch(line, inst, stored):
+    """Set the line's On, which covers all it has: its projector window, with a screen `stored`
+    for it, and, for a Viewport Out, its feed. "partly": only some of it is on."""
+    if mapping_module.is_mapping(inst):
+        line["feed"] = SYSTEMS.get(inst.send.feed(inst, inst.values.targets))
+        line["off"] = mapping_module.switched_off(inst.extra)
+    has = [line["window"]] * (stored is not None) + [not line["off"]] * (line["feed"] is not None)
+    line["on"] = bool(has) and all(has)
+    line["partly"] = any(has) and not line["on"]
+
+
 def _reached(inst, instances):
     """The instances `inst`'s picture reaches by wires, the nearest first."""
     out = [inst]
@@ -104,7 +118,9 @@ def lines(instances, projectors, screens):
     """The list, in the patch's order. `instances`: the running graph's (the host locked);
     `projectors`: projectors.Projectors; `screens`: screens.Screens.
 
-    A line: {"id", "name", "kind": "window" | "none", "on",
+    A line: {"id", "name", "kind": "window" | "none", "on": whether all it has is on, "partly":
+    only some of it, "window": whether its window is asked for, "feed": what else it sends over, or
+    None, "off": whether that feed is switched off,
     "screen": the number of the chosen screen, or None, "in_window": whether "In a window" is
     chosen, "missing": what the chosen screen is called while it isn't among the screens, or None,
     "stored": the screen as map_screen takes it ({} for one on no screen of its own),
@@ -125,5 +141,6 @@ def lines(instances, projectors, screens):
         else:
             words = f"Goes into {into}" if line["kind"] == "none" and into is not None else ""
         line["note"] = "; ".join(x for x in (line["note"], words) if x)
+        _switch(line, inst, stored.get(inst.id))
         out.append(line)
     return out

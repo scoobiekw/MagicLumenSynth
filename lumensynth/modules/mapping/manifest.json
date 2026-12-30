@@ -2,7 +2,7 @@
   "id": "mapping",
   "version": "0.1.0",
   "name": "Viewport Out",
-  "tip": "Part of the canvas: pick what this output shows (its viewport), and put it on a screen or send it over Spout or Syphon. For all of the canvas, use Full Screen, Video Out, NDI Out or OMT Out.",
+  "tip": "Part of the canvas: pick what this output shows (its viewport), and put it on a screen, send it over Spout, Syphon, NDI or OMT, or both. For all of the canvas, use Full Screen, Video Out, NDI Out or OMT Out.",
   "search": ["mapping", "projector", "LED", "wall"],
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture", "grows": true}
@@ -11,8 +11,10 @@
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],
   "parameters": [
+    {"id": "send_over", "name": "Send over", "type": "choice", "choices_from": "feeds", "default": "host",
+     "group": "Output", "tip": "What else this output is sent over, beside a screen: this computer's own Spout or Syphon, NDI, OMT, or nothing"},
     {"id": "sender", "type": "text", "default": "Magic LumenSynth Mapping", "group": "Output",
-     "tip": "The Spout (Windows) or Syphon (macOS) name the output is sent under; empty sends nothing"},
+     "tip": "The name receivers list this output under (Spout, Syphon, NDI or OMT); empty sends nothing"},
     {"id": "width", "type": "float", "whole": true, "range": [1, 16384], "default": 1920, "unit": "px",
      "follows": "canvas_width", "group": "Output", "tip": "The output's width: your projector's (the canvas's until set)"},
     {"id": "height", "type": "float", "whole": true, "range": [1, 16384], "default": 1080, "unit": "px",

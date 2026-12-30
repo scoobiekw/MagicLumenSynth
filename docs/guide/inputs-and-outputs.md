@@ -67,13 +67,12 @@ of it there is, as Measurements that a [Follower](performing.md#movement-modulat
 | **Video Out** | Other apps on this computer, over Spout (Windows) or Syphon (Mac) |
 | **NDI Out** | The network, as NDI |
 | **OMT Out** | The network, as OMT |
-| **Viewport Out** | Part of the canvas: to one projector, LED wall processor or screen, or over Spout or Syphon |
+| **Viewport Out** | Part of the canvas: to one projector, LED wall processor or screen, and over Spout, Syphon, NDI or OMT |
 | **Combine** | Several Viewport Outs in one picture, for a splitter or wall controller |
 
 **Which to use?** For all of the canvas, use **Full Screen**, **Video Out**, **NDI Out** or **OMT Out**. For part of
 it, use **Viewport Out**: you choose the part, its [viewport](#place-a-viewport), and it can be warped to fit a surface
-(projection mapping). To send part of the canvas over NDI or OMT, wire a **Viewport Out** into an **NDI Out** or
-**OMT Out**.
+(projection mapping).
 
 **Viewport Out** used to be called **Mapping**. Boxes already in a patch keep their names, and their OSC addresses and
 mapping files are as they were. The add menu still finds it by *mapping*, *projector*, *LED* or *wall*.
@@ -83,6 +82,19 @@ A patch can have several Outputs. **View > Full preview** shows exactly what one
 A very large frame may not go out. Spout (**Video Out** and **Full Screen** on Windows) takes up to 16384 px a side,
 and OMT up to 7680 × 4320 px. A larger frame isn't sent, and the Output's card says why. A **Viewport Out** sends its own
 size, whatever the canvas.
+
+### Where a Viewport Out sends
+
+A **Viewport Out** can show on a screen and send its picture on to other software or the network at the same time.
+**Send over**, on its card in **Parameters**, picks how: **Spout** (Windows) or **Syphon** (Mac), **NDI**, **OMT** or
+**Nothing**. Receivers list it under the name in **Sender**.
+
+It starts on Spout or Syphon, so a patch from before Send over sends as it did. One that the **Outputs** pane's guide
+adds for a screen starts on **Nothing** (on a Mac, which has no projector windows, on Syphon). Changing Send over works
+on air and rebuilds nothing.
+
+An NDI or OMT feed locks editing while something receives it, and a receiver that connects late still gets the
+picture. Spout and Syphon send whether or not anything is listening, so they don't lock it.
 
 ## The canvas
 
@@ -109,9 +121,9 @@ The top of the **Outputs** pane says where you are:
 
 - **The picker** names the Viewport Out you are editing and its screen ("Viewport Out 2, screen 3"). Pick another to switch to
   it; clicking a Viewport Out in the node graph or the Canvas pane switches too.
-- **Whether a drag shows**: "On screen 2: changes show on the wall now", or "On no screen". Spout or Syphon receivers
-  get your changes even then, so a wall fed by one can still show them. While a blackout keeps the picture black, the
-  app's or the Viewport Out's own, the line says that in place of this.
+- **Whether a drag shows**: "On screen 2: changes show on the wall now", or "On no screen". Whatever receives its
+  [feed](#where-a-viewport-out-sends) gets your changes even then, so a wall fed by one can still show them. While a
+  blackout keeps the picture black, the app's or the Viewport Out's own, the line says that in place of this.
 - **What you are looking at** (Output or Input) and which picture is wired in.
 - **What will move**, such as "Door, top right corner". The other surfaces are dimmed.
 
@@ -123,7 +135,9 @@ At the very top of the **Outputs** pane is the **Output list**: one line for eac
 - **The screen menu** lists the screens by the numbers **Identify screens** shows. **In a window** shows a projector
   window as an ordinary window. A chosen screen that isn't connected stays listed and says so. Choosing a screen for a
   projector that is off doesn't turn it on; on one with no screen yet, it opens there.
-- **On**: off closes the projector window and keeps its screen for next time.
+- **On**: a Viewport Out's covers its projector window and its [feed](#where-a-viewport-out-sends): off closes the
+  window, keeping its screen for next time, and stops the feed. A box with a dash in it means only one of the two is
+  on (a patch saved with its window closed still sends): press it to turn both on. A Combine's **On** is its window.
 - **Blackout**: the Viewport Out's or the Combine's own.
 
 The screen menu and **On** are on the Viewport Out's or Combine's own card in **Parameters** too.
@@ -132,8 +146,8 @@ A line also says when its picture is on a screen through a **Full Screen** wired
 the list: set it in **Parameters**.
 
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> turns every projector off, and the next press turns the same ones back
-on, on the same screens. It works with a projector window or a Full Screen in front too, and a controller can send
-`/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>,
+on, on the same screens. It works on windows only: a Viewport Out's feed goes on. It works with a projector window or a
+Full Screen in front too, and a controller can send `/lumensynth/fullscreen/toggle`. Loading a patch forgets which ones it turned off. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>,
 the Blackout of every Output, works with either in front too.
 
 The screen menu, **On**, **Blackout** and the key all work while an Output is on air and editing is locked. In a narrow

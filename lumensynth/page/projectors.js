@@ -1,11 +1,12 @@
 // ---------------------------------------------------------------- the projector list (#967)
 // At the top of the Mapping pane, one line for each Mapping and Combine (the state's "projectors":
 // projector_list.py): its name, the screen its projector window is on, on or off, and blackout. The
-// screen and the window's opening and closing are map_screen edits (null closes it and keeps the
-// screen); blackout is the Output's own parameter. Neither rebuilds the patch, so they work while
-// editing is locked. The menu never switches a projector on by itself: a new screen for a closed
-// window is kept by opening and closing it in one edit, which opens nothing. A line with no
-// projector yet is the exception: picking a screen there opens it.
+// screen is a map_screen edit (null closes the window and keeps the screen); on and off is a map_on
+// edit, which covers the window and a Viewport Out's feed (#976); blackout is the Output's own
+// parameter. None rebuilds the patch, so they work while editing is locked. The menu never switches a
+// projector on by itself: a new screen for a closed window is kept by opening and closing it in one
+// edit, which opens nothing. A line with no projector yet, and not off, is the exception: picking a
+// screen there opens it.
 // The same screen menu and on/off stand on the module's own card in Parameters.
 // element() builds the list, for mapping.js to place, and card(id) a card's line, for
 // parameters.js; update(state) redraws both (render.js).
@@ -35,14 +36,24 @@ const projectorList = (() => {
   const windows = (id, now, ...screens) =>
     said(id, api("/api/edit", {edits: screens.map(screen => ({op: "map_screen", id, screen}))}), now);
 
+  // what a line's On reads once its window and feed are so, ahead of the next poll (as
+  // projector_list.py says it)
+  function switches(l, screened, window, off) {
+    const has = [...(screened ? [window] : []), ...(l.feed ? [!off] : [])];
+    const on = has.length > 0 && has.every(Boolean);
+    return {window, off, on, partly: !on && has.some(Boolean)};
+  }
   function choose(id, value) {
     const l = line(id), screen = value === "window" ? {} : fields(screenOf(value));
-    const on = l.on || l.kind === "none";
-    const now = {kind: "window", on, stored: screen, screen: value === "window" ? null : Number(value),
-                 in_window: value === "window", missing: null};
-    return windows(id, now, ...(on ? [screen] : [screen, null]));
+    const open = l.window || (l.kind === "none" && !l.off);
+    const now = {kind: "window", ...switches(l, true, open, l.off), stored: screen,
+                 screen: value === "window" ? null : Number(value), in_window: value === "window", missing: null};
+    return windows(id, now, ...(open ? [screen] : [screen, null]));
   }
-  const turn = (id, on) => windows(id, {on}, on ? line(id).stored : null);
+  function turn(id, on) {
+    const l = line(id), screened = l.kind === "window";
+    return said(id, api("/api/edit", {edits: [{op: "map_on", id, on}]}), switches(l, screened, on && screened, !on));
+  }
   const dark = (id, on) => said(id, send(param(id, "blackout"), on ? 1 : 0), {blackout: on});
 
   // a switch with its word; a press leaves the focus where it was, so Space stays Take
@@ -80,6 +91,15 @@ const projectorList = (() => {
     if (!picked) out.unshift(["", l.kind === "none" ? "No projector: choose a screen" : "Choose a screen", true]);
     return [out, picked];
   }
+  // what pressing a line's On would do, in words
+  function onTitle(l) {
+    const shows = l.kind === "window", feed = l.feed;
+    if (!shows && !feed) return "Pick a screen first";
+    if (l.on) return shows && feed ? `Off: its window closes, the screen kept, and it stops sending over ${feed}`
+      : shows ? "Off: the projector goes dark and keeps its screen" : `Off: it stops sending over ${feed}`;
+    return shows && feed ? `On: it shows on its screen and sends over ${feed}`
+      : shows ? "On: it shows on its screen again" : `On: it sends over ${feed} again`;
+  }
   function draw(li, l) {
     const p = li.parts, [options, picked] = choices(l), sig = JSON.stringify(options);
     setText(p.name, l.name);
@@ -92,15 +112,15 @@ const projectorList = (() => {
     p.select.title = options.find(([value]) => value === picked)?.[1] || "";     // whole, where it is cut off
     p.select.setAttribute("aria-label", `${l.name}'s screen`);
     p.on.checked = l.on;
-    p.on.disabled = l.kind === "none";
-    p.onLabel.title = l.kind === "none" ? "Pick a screen first"
-      : l.on ? "Off: the projector goes dark and keeps its screen" : "On: it shows on its screen again";
+    p.on.indeterminate = l.partly;          // only its window, or only its feed: a press turns both on
+    p.on.disabled = l.kind === "none" && !l.feed;
+    p.onLabel.title = onTitle(l);
     p.black.checked = l.blackout;
     p.darkLabel.title = "Its picture black, the projector still showing";
     const note = refused.get(l.id) || l.note;
     setText(p.note, note);
     p.note.title = note;
-    li.classList.toggle("on", l.on);
+    li.classList.toggle("on", l.on || l.partly);
   }
   function update(s) {
     state = s;

@@ -96,8 +96,8 @@ During a show, the app prepares the change first, then swaps it in between two f
 Adding or removing a module can still hold the picture for a moment, so do that off air when you can.
 
 Editing locks by itself when an Output goes on air. Here that means a Full Screen or a projector that is showing,
-or an NDI or OMT Output with a receiver. Spout and Syphon Outputs don't lock it, because the app can't tell
-whether anyone is watching. To edit anyway, click **On air: unlock editing** above the node graph, or choose
+or an NDI or OMT feed (an Output's, or a Viewport Out's) with a receiver. Spout and Syphon don't lock it, because the
+app can't tell whether anyone is watching. To edit anyway, click **On air: unlock editing** above the node graph, or choose
 **Edit > Unlock editing**. Click the same button to lock it again. It also locks again the next time an Output
 goes on air.
 

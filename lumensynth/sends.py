@@ -46,6 +46,16 @@ FRAME_LIMITS = {
 }
 
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "omt": "OMT"}
+# What a Viewport Out can send over (#976): the choices of its `send_over` (manifest.py's
+# "choices_from"). "host" is this computer's own system, Spout or Syphon, so a patch made on one
+# sends on the other. A choice is kept by its place over OSC and MIDI: a system added here (SDI,
+# #983) goes on the end, and in SYSTEMS.
+FEEDS = ("nothing", "host", "ndi", "omt")
+
+
+def feed_labels(system):
+    """{a choice of FEEDS: its name on the page}, on a host whose own system is `system`."""
+    return {**{choice: SYSTEMS.get(choice) for choice in FEEDS}, "nothing": "Nothing", "host": SYSTEMS[system]}
 
 
 def video_system(platform=None):
@@ -610,6 +620,11 @@ class Sends:
             except Exception:
                 pass
         return None
+
+    def feed(self, choice):
+        """The system a Viewport Out's `send_over` choice (FEEDS) sends over here, or None for
+        nothing."""
+        return None if choice == "nothing" else self.system if choice == "host" else choice
 
     def open(self, system, name, owner, waiting=None):
         """Keep `owner`'s sender, or reserve its name, without sending: the warm-up, off air, or

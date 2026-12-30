@@ -47,9 +47,10 @@ def patch(*instances, wires=()):
             "wires": list(wires)}
 
 
-def mapping(iid, name, screen=None, **fields):
+def mapping(iid, name, screen=None, send_over=None, **fields):
     held = {} if screen is None else {"mapping": {"screen": screen}}
-    return box(iid, name, "mapping", params={"sender": name}, **held, **fields)
+    params = {"sender": name, **({} if send_over is None else {"send_over": send_over})}
+    return box(iid, name, "mapping", params=params, **held, **fields)
 
 
 @pytest.fixture
@@ -113,7 +114,8 @@ def test_a_line_for_each_mapping_and_combine(app):
     assert list(got) == ["map1", "map2", "map3", "combine1", "combine2"]
     assert [got[i]["kind"] for i in got] == ["window", "window", "none", "window", "none"]
     assert [got[i]["name"] for i in got] == ["Left", "Right", "Spare", "Splitter", "Unused"]
-    assert [got[i]["on"] for i in got] == [True, False, False, True, False]
+    assert [got[i]["on"] for i in got] == [True, False, True, True, False]     # map3: its feed (#976)
+    assert [got[i]["partly"] for i in got] == [False, True, False, False, False]   # map2: its window shut, sending
     assert [got[i]["screen"] for i in got] == [2, 3, None, None, None]
     assert [got[i]["in_window"] for i in got] == [False, False, False, True, False]
     assert not any(got[i]["blackout"] for i in got)
@@ -263,7 +265,7 @@ class Cards(Page):
 
 PAGE_PATCH = patch(
     mapping("map1", "Left", {**at(LEFT), "window": True}),
-    mapping("map2", "Spare"),
+    mapping("map2", "Spare", send_over="nothing"),       # nothing to switch until it has a screen
     mapping("map3", "Wired"),
     box("combine1", "Splitter", "combine", combine={"screen": {**at(RIGHT), "window": False}}),
     box("out1", "Wall", "fullscreen_out", params={"display": "EPSON 2"}),
@@ -362,6 +364,42 @@ def test_the_list_takes_one_line_for_one_projector_and_scrolls_with_many(app):
         all_of_them = boxes(page)
         assert all_of_them["scrolls"] and all_of_them["list"] <= 4 * one["line"]
         assert all_of_them["stage"] >= 120 and all_of_them["surfaces"] > 0
+
+
+@needs_browser
+def test_a_lines_on_covers_its_window_and_its_feed_and_shows_when_only_one_is_on(app):
+    load(app, patch(mapping("map1", "Old", {**at(LEFT), "window": False}), mapping("map2", "Feed", send_over="ndi")))
+    own = "Syphon" if sys.platform == "darwin" else "Spout"
+
+    def feeds():                        # the names something is sent under: the host's senders
+        return {name for _, name in app.host.sends.senders}
+
+    boxes = """[...document.querySelectorAll('#mapping .proj-line .proj-on')].map(label => {
+        const box = label.querySelector('input');
+        return [box.checked, box.indeterminate, !box.disabled, label.title];
+    })"""
+    with page_probe.Browser(app.url, gpu=False) as b:
+        page = Page(b, 3)
+
+        def reads(left, feed, what):
+            page.until(lambda _: [row[:3] for row in page.js(boxes)] == [left, feed], what)
+            return [row[3] for row in page.js(boxes)]
+
+        # its window shut and its feed sending, as an old patch can be: neither on nor off
+        titles = reads([False, True, True], [True, False, True], "half on")
+        assert titles == [f"On: it shows on its screen and sends over {own}", "Off: it stops sending over NDI"]
+        page.press("map1", "proj-on")                                   # both on
+        reads([True, False, True], [True, False, True], "on")
+        until(app, lambda _: open_on(app).get("map1") == "EPSON" and "Old" in feeds(), "its window and its feed")
+        page.press("map1", "proj-on")                                   # both off
+        reads([False, False, True], [True, False, True], "off")
+        until(app, lambda _: "map1" not in open_on(app) and "Old" not in feeds(), "neither")
+        page.press("map2", "proj-on")
+        until(app, lambda _: "Feed" not in feeds(), "the feed stopped")
+        sends = "[...document.querySelectorAll('.instance')].map(c => c.textContent)"
+        page.until(lambda _: any("Feed switched off" in text for text in page.js(sends)), "the card says so")
+        page.press("map2", "proj-on")
+        until(app, lambda _: "Feed" in feeds(), "the feed again")
 
 
 @needs_browser
