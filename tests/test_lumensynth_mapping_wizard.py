@@ -1,4 +1,4 @@
-"""The Mapping pane's projector wizard (#963): Picture, Screen, Aim, Fit, Done. The real page in a
+"""The Outputs window's projector wizard (#963): Picture, Screen, Aim, Fit, Done. The real page in a
 headless Edge or Chrome, with a stand-in for GLFW's screens and projector windows (no window opens,
 no number goes on a screen); skips without a browser."""
 import os
@@ -202,7 +202,7 @@ def test_the_step_comes_from_the_patch_and_closing_changes_nothing(app):
         app.host.apply_control_message("/lumensynth/mapping1/test_card", [1])
     with browser(app) as b:
         wizard = Wizard(b, 4)
-        assert wizard.closed()["warn"] == ["The test card is still on: the Test card button above turns it off."]
+        assert wizard.closed()["warn"] == ["The test card is still on: the Test card button turns it off."]
         wizard.press("guide")
         fourth = wizard.step(4)
         wizard.js("[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === 'Input').click()")
@@ -255,7 +255,8 @@ def test_another_projector_obeys_the_edit_lock_and_adds_a_mapping_of_its_own(app
         wizard.step(3)
         wizard.press("next")
         wizard.press("next")
-        fifth = wizard.step(5)
+        # offered once the page has heard that the Fit step turned Fit to a surface on (#973)
+        fifth = wizard.until(lambda w: w["step"] == 5 and "blend" in w["buttons"], "step 5, with the blend helper")
         assert fifth["buttons"]["blend"][:2] == ["Show the blend helper", "wall unchanged"]
         wizard.press("blend")
         assert wizard.js("document.querySelectorAll('#mapping .blend-list.wiz-flash').length") == 1
@@ -274,7 +275,7 @@ def test_where_there_are_no_projector_windows_it_says_so_and_goes_on(app):
         wizard.press("use")
         second = wizard.step(2)
         assert mappings(app)[0]["params"]["send_over"] == "host"        # no window here: it goes out this way
-        assert second["say"].startswith("Projector windows are Windows only for now.")
+        assert second["say"].startswith("Outputs open on a screen only on Windows for now.")
         assert list(second["buttons"]) == ["elsewhere", "back"]
         wizard.press("elsewhere")
         third = wizard.step(3)

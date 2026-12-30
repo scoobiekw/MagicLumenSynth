@@ -847,7 +847,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     panes = config["layout"]
     assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
-    assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
+    assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Outputs window (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
     assert config["router"]["buses"] == ["program", "preview"]
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}

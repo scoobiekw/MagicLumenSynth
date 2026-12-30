@@ -60,7 +60,7 @@ If something fails, attach the log: **Help > Show the log folder** opens it.
 - [ ] **Ctrl+Shift+D** turns projector windows and Full Screens off and the same ones back on,
       also pressed with a projector window in front. **Ctrl+Shift+B** pressed there blacks out,
       and again brings the picture back.
-- [ ] **Projector windows:** View > Projector window opens each Viewport Out on its screen;
+- [ ] **Projector windows:** View > Output on a screen opens each Viewport Out on its screen;
       `python tools/list_displays.py` (from a checkout) lists the displays as the app numbers them.
 - [ ] **Two displays at different refresh rates** (for example 60 and 50 Hz): with a projector
       window on each, the status shows no extra late frames (#706).

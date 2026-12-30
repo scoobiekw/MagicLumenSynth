@@ -1,4 +1,4 @@
-"""The Canvas view's picture picker (#467, #290's stage 1, docs/adr/0011): a picker at the top
+"""All outputs' picture picker (#467, #290's stage 1, docs/adr/0011): a picker at the top
 lists, by name, every instance wired into any Mapping's picture<n> inputs; it starts on the one
 the most surfaces take and is hidden when there is only one. Surfaces taking another picture
 aren't drawn, and their Mapping's row says, greyed, which picture they take. The pick is the

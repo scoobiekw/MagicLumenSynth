@@ -1,4 +1,4 @@
-"""The patch's projectors, as the list at the top of the Mapping pane shows them (#967): one line
+"""The patch's outputs, as the Outputs window's Output list shows them (#967): one line
 for each Mapping and Combine, the Outputs that can open a projector window (projectors.py), whether
 that window is open, closed with its screen kept, or has no screen yet (a line of kind "none").
 A Viewport Out also sends a feed (its Send over, #976), and its line's On covers both.

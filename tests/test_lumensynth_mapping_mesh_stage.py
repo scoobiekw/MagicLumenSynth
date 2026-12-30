@@ -1,4 +1,4 @@
-"""A mesh's rows and columns, and its points, worked on the Mapping pane's stage (#961): Alt+click or
+"""A mesh's rows and columns, and its points, worked on the Outputs window's stage (#961): Alt+click or
 a double-click on the current surface's mesh adds a row or a column there, Delete removes the whole
 one picked, and Tab and Ctrl/Cmd+arrows reach every mesh point. The real page in a headless Edge or
 Chrome, with real pointer and key events; what the edits do is tests/test_lumensynth_mapping_mesh_rows.py's."""
@@ -104,6 +104,7 @@ def stage(folder):  # noqa: F811
         with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
             s = MeshStage(app, browser)
             page_probe.settle(browser, 2)
+            page_probe.open_output(browser)
             s.until("!!document.querySelector('#mapping circle[data-key=\"surface1/1,1\"]')"
                     " && !!document.querySelector('#mapping .map-stage').offsetParent")
             time.sleep(0.5)                  # its tile and the side panel laid out
@@ -111,11 +112,11 @@ def stage(folder):  # noqa: F811
 
 
 def test_how_far_a_point_is_from_a_line_through_points():
-    far = page_code("mapFar")
+    far = page_code("farFrom")
     line = [[0, 0], [10, 0], [10, 10]]
-    got = node(f"{far}\nconsole.log(JSON.stringify([[5, 3], [12, 5], [-3, 4], [10, 0]].map(p => mapFar(p, {line}))));")
+    got = node(f"{far}\nconsole.log(JSON.stringify([[5, 3], [12, 5], [-3, 4], [10, 0]].map(p => farFrom(p, {line}))));")
     assert got == [3, 2, 5, 0]
-    assert node(f"{far}\nconsole.log(JSON.stringify(mapFar([3, 4], [[0, 0], [0, 0]])));") == 5     # points on one another
+    assert node(f"{far}\nconsole.log(JSON.stringify(farFrom([3, 4], [[0, 0], [0, 0]])));") == 5     # points on one another
 
 
 # --- adding a row or a column

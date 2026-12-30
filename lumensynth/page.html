@@ -469,69 +469,15 @@
   #graph .wire.selected { stroke-width: 4; }
   #graph .wire.target { stroke-width: 5; }
   #graph .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
-  /* the Canvas view (#463) */
-  #canvas { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
-  #canvas .hint, #canvas .dim { color: var(--dim); font-size: 11px; }
-  #canvas .canvas-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
-  #canvas .canvas-head { display: flex; gap: 6px; align-items: center; }
-  .viewport { display: flex; gap: 6px; align-items: center; min-width: 0; }
-  .viewport[hidden] { display: none; }
+  .viewport { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }    /* a surface's (#972) */
   .viewport label { display: flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; }
   .viewport input[type=number] { width: 5.2em; min-width: 0; }
-  .viewport { flex-wrap: wrap; }
-  /* narrow, the reason has a line of its own, kept when empty: the stage below never jumps as regions are picked */
-  #canvas .viewport .why { flex: 1 1 14em; min-width: 0; min-height: 1.4em; white-space: nowrap; overflow: hidden;
-                           text-overflow: ellipsis; }
-  #mapping .viewport label:nth-child(-n+4) { flex: 0 0 calc(50% - 3px); }    /* X Y, then W H */
-  #mapping .viewport .why { flex-basis: 100%; }
-  #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013;
-                          overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#958) */
-  #canvas .canvas-stage.panning, #canvas .canvas-stage.panning * { cursor: grabbing; }
-  /* its scrollbars, as the Mapping pane's */
-  #canvas .canvas-scroll { position: absolute; z-index: 1; background: #0e1013e6; }
-  #canvas .canvas-scroll[hidden] { display: none; }
-  #canvas .canvas-scroll.h { left: 0; right: 10px; bottom: 0; height: 10px; }
-  #canvas .canvas-scroll.v { top: 0; bottom: 10px; right: 0; width: 10px; }
-  #canvas .canvas-scroll .thumb { position: absolute; inset: 2px; border-radius: 3px; background: #6b7280; }
-  #canvas .canvas-scroll .thumb:hover, #canvas .canvas-scroll .thumb.held { background: #9ca3af; }
-  #canvas .canvas-frame { position: absolute; background: #000; outline: 1px solid #343a43; }
-  #canvas .canvas-frame img, #canvas .canvas-frame canvas.shade { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #canvas .canvas-frame canvas.shade { pointer-events: none; }
-  #canvas .canvas-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
-  #canvas .canvas-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; }
-  #canvas .region { fill-opacity: .06; stroke-width: 1.5; cursor: pointer; }
-  #canvas .region.selected { fill-opacity: .2; stroke-width: 3; }
-  #canvas svg text { font-size: 11px; text-anchor: middle; dominant-baseline: central; pointer-events: none;
-                     paint-order: stroke; stroke: #000; stroke-width: 3px; }
-  #canvas svg text.selected { font-weight: 600; }
-  #canvas .canvas-list { list-style: none; margin: 0; padding: 0; width: 200px; flex: none; overflow-y: auto; }
-  #canvas .canvas-body.narrow { flex-direction: column; }
-  #canvas .canvas-body.narrow .canvas-list { width: auto; max-height: 30%; }
-  #canvas .canvas-list li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
-  #canvas .canvas-list li:hover { background: #ffffff0d; }
-  #canvas .canvas-list li.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
-  #canvas .canvas-list .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 0; padding: 0; cursor: pointer; }
-  #canvas .canvas-list li { flex-wrap: wrap; }
-  #canvas .canvas-list li.off .name { color: var(--dim); text-decoration: line-through; }   /* hidden, or another solo */
-  #canvas .canvas-list .palette { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; padding: 2px 0 2px 18px; }
-  #canvas .canvas-list .palette[hidden] { display: none; }
-  #canvas .canvas-list .palette .swatch { width: 16px; height: 16px; }
-  #canvas .canvas-list .palette .swatch.current { outline: 2px solid var(--text, #fff); outline-offset: 1px; }
-  #canvas .canvas-list .controls { display: flex; gap: 2px; width: 100%; padding-left: 18px; }
-  #canvas .canvas-list .controls .gap { flex: 1; }
-  #canvas .canvas-list .controls button { min-width: 22px; padding: 0 4px; }
-  #canvas .canvas-list .controls button.on { border-color: var(--accent); color: var(--accent); }   /* as the Mapping pane's */
-  #canvas .region.locked { stroke-dasharray: 6 4; cursor: default; }
-  #canvas .region.selected:not(.locked) { cursor: move; }
-  #canvas .handle { fill: #000; stroke-width: 2; cursor: crosshair; }
-  #canvas .canvas-stage:focus { outline: none; }
-  #canvas .canvas-list .takes { width: 100%; padding-left: 18px; font-style: italic; }   /* "takes Bus 2" (#467) */
-  #canvas .picture-pick { min-width: 0; max-width: 100%; }
-  #canvas .picture-pick[hidden] { display: none; }
-  #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* the Mapping editor (#66) */
+  /* the Outputs window (#66, #974) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
   #mapping [hidden] { display: none !important; }          /* a row's display would win over the attribute */
+  #mapping.map-all .one-only, #mapping:not(.map-all) .all-only { display: none !important; }   /* All outputs, or one open */
+  #mapping .viewport label:nth-child(-n+4) { flex: 0 0 calc(50% - 3px); }    /* X Y, then W H */
+  #mapping .viewport .why { flex-basis: 100%; }
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   #mapping .map-top .sep { width: 1px; align-self: stretch; margin: 0 4px; background: var(--line); }
   #mapping .map-top .gap { flex: 1; }
@@ -549,15 +495,19 @@
   #mapping .map-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; position: relative; }
   #mapping .map-left, #mapping .map-side { display: flex; flex-direction: column; gap: 5px; overflow: auto; padding: 6px;
                                            background: #181b20; border: 1px solid var(--line); border-radius: 4px; }
-  #mapping .map-left { flex: 0 0 220px; }
+  #mapping .map-left { flex: 0 0 240px; }
   #mapping .map-side { flex: 0 0 224px; }
   #mapping .map-left > *, #mapping .map-side > * { flex-shrink: 0; }
   #mapping .map-screen.live { color: var(--warn); }
+  #mapping .map-out { display: flex; flex-direction: column; gap: 5px; padding-bottom: 4px; }      /* the picked output's own */
+  #mapping .map-outname { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping .map-out + .map-sidehead { border-top: 1px solid var(--line); padding-top: 4px; }
+  #mapping .map-listhead h3 { margin: 0; }
   #mapping .map-sidehead { display: flex; gap: 6px; align-items: center; }
   #mapping .map-title { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #mapping input.map-title { background: none; border-color: transparent; border-bottom-color: #343a43; }
   #mapping input.map-title:hover:not(:disabled), #mapping input.map-title:focus { border-color: #343a43; background: #0f1114; }
-  #mapping .map-sidehead button { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping .map-sidehead button { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #mapping details.map-sect { border-top: 1px solid var(--line); padding-top: 3px; }
   #mapping details.map-sect > summary { cursor: pointer; font-weight: 600; user-select: none; }
   #mapping .map-sectbody { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
@@ -586,6 +536,13 @@
   #mapping .map-scroll .thumb { position: absolute; inset: 2px; border-radius: 3px; background: #6b7280; }
   #mapping .map-scroll .thumb:hover, #mapping .map-scroll .thumb.held { background: #9ca3af; }
   #mapping .map-frame { position: absolute; background: #000; outline: 1px solid #343a43; }
+  #mapping .map-stage.over, #mapping .map-stage.over * { cursor: var(--over); }      /* what a press would move (hover) */
+  #mapping .map-frame canvas.shade { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #mapping:not(.map-all) canvas.shade { display: none; }
+  #mapping .region { fill-opacity: .06; stroke-width: 1.5; }
+  #mapping .region.selected { fill-opacity: .2; stroke-width: 3; }
+  #mapping .region.locked { stroke-dasharray: 6 4; }
+  #mapping .vhandle { fill: #000; stroke: var(--accent); stroke-width: 2; }
   #mapping .map-frame .clip { position: absolute; inset: 0; overflow: hidden; }
   #mapping .map-frame img, #mapping .map-frame canvas { position: absolute; max-width: none; }
   #mapping .map-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
@@ -598,7 +555,10 @@
   #mapping .camnum { text-anchor: middle; dominant-baseline: central; fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping .map-cam a { color: var(--accent); }
   #mapping .map-projs { display: inline-flex; flex-wrap: wrap; gap: 8px; }
-  #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #mapping svg text:not(.label) { fill: var(--text); }
+  #mapping svg text.label { text-anchor: middle; dominant-baseline: central; }
+  #mapping svg text.label.selected { font-weight: 600; }
+  #mapping svg text { font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
   #mapping .meshline { fill: none; stroke: #7fb4ff73; stroke-width: 1; pointer-events: none; }
   #mapping .mhandle { fill: #0b0c0e; stroke: var(--accent); stroke-width: 1.2; cursor: pointer; }
@@ -672,11 +632,19 @@
     #mapping.map-both .map-view:not(.active) { display: none; }      /* Both: no room for two, the one worked on */
     #mapping.show-left .map-left, #mapping.show-right .map-side { display: flex; position: absolute; z-index: 2; top: 0; bottom: 0;
                                                                   box-shadow: 0 0 16px #000c; }
-    #mapping:is(.show-left, .show-right) :is(.map-where, .map-wizard, .proj-list) { display: none; }  /* more height for the column */
-    #mapping.show-left .map-left { left: 0; width: 220px; }
+    #mapping:not(.map-all):is(.show-left, .show-right) :is(.map-where, .map-wizard) { display: none; }  /* more height for the column */
+    #mapping.show-left .map-left { left: 0; width: 240px; }
     #mapping.show-right .map-side { right: 0; width: 224px; }
+    /* All outputs: the picked one's settings above the stage, the list below it */
+    #mapping.map-all .map-body { flex-direction: column; gap: 6px; }
+    #mapping.map-all :is(.map-left, .map-side) { display: flex; position: static; width: auto; box-shadow: none; }
+    #mapping.map-all .map-side { order: -1; flex: 0 1 auto; max-height: 30%; }
+    #mapping.map-all .map-left { order: 1; flex: 0 1 auto; max-height: 35%; }
+    #mapping.map-all .map-middle { min-height: 120px; }
+    #mapping.map-all .viewport label:nth-child(n) { flex: 0 0 auto; }
+    #mapping.map-all .viewport .why { min-height: 1.3em; line-height: 1.3; }       /* its line kept, so the stage below doesn't jump */
   }
-  /* the Mapping pane filling the window (#964): nothing else in sight but a Blackout's badge; the menu bar
+  /* the Outputs window filling the window (#964): nothing else in sight but a Blackout's badge; the menu bar
      while a menu is open (Alt, F10) */
   #solo { display: none; flex: 1; min-width: 0; min-height: 0; }
   body.mapping-full #solo { display: flex; }
@@ -717,7 +685,7 @@
 <div class="banner" id="firstRun"></div>
 <div class="banner" id="addressNote"></div>
 <div id="tiles"></div>
-<div id="solo"></div>                      <!-- a pane filling the window (the Mapping pane's, #964) -->
+<div id="solo"></div>                      <!-- a pane filling the window (the Outputs window's, #964) -->
 <footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
@@ -750,6 +718,7 @@
 <script src="page/group_library.js"></script>
 <script src="page/shader_manager.js"></script>
 <script src="page/viewers.js"></script>
+<script src="page/boxes.js"></script>
 <script src="page/canvas.js"></script>
 <script src="page/mapwizard.js"></script>
 <script src="page/projectors.js"></script>

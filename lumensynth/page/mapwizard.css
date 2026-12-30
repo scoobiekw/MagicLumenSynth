@@ -1,4 +1,4 @@
-/* the Mapping pane's projector wizard (#963): mapwizard.js */
+/* the Outputs window's projector wizard (#963): mapwizard.js */
 #mapping .map-wizard { flex: none; display: flex; flex-direction: column; gap: 4px; }
 /* a short pane scrolls as one, so the steps never squeeze the picture to nothing */
 #mapping:has(.wiz-box) .map-body { min-height: 160px; }

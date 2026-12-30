@@ -315,7 +315,7 @@ const tiles = (() => {
     else root.append(Object.assign(el("div", "empty"), {textContent: mine ? "Every pane is hidden or in another window: Window shows them, or drag one back here"
                                                                      : "This window's panes have gone back to the main window"}));
   }
-  // A pane's element moved into `into`, to fill the window (the Mapping pane's, #964), and back. The
+  // A pane's element moved into `into`, to fill the window (the Outputs window's, #964), and back. The
   // tiles stay as they are behind it, so the other panes keep their places and scroll positions.
   function lend(pane, into) {
     const e = element(pane);

@@ -1,12 +1,29 @@
-/* the projector list (#967): projectors.js. At the top of the Mapping pane, one line a projector;
-   past three it scrolls, so it never squeezes the picture or the surface list. A module's own card
-   in Parameters has its line too */
-#mapping .proj-list { flex: none; max-height: 82px; overflow: hidden auto; list-style: none; margin: 0; padding: 0;
-                      border: 1px solid var(--line); border-radius: 4px; }
+/* the Output list (#967, #974): projectors.js. In the Outputs window's left column, a row an output; it
+   keeps to part of the column, so an open one's surfaces stay in sight. A module's own card in
+   Parameters has its line too */
+#mapping .proj-list { flex: none; list-style: none; margin: 0; padding: 0; }
+#mapping:not(.map-all) .proj-list { max-height: max(45%, 9em); overflow: hidden auto; }
 #mapping .proj-list:empty { display: none; }
-#mapping .proj-line { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 330px) max-content 84px minmax(0, 1fr);
-                      gap: 2px 10px; align-items: center; min-height: 26px; padding: 0 6px; }
+#mapping .proj-list .proj-line { display: flex; flex-direction: column; gap: 3px; padding: 5px 6px; border-radius: 4px; }
 #mapping .proj-line + .proj-line { border-top: 1px solid var(--line); }
+#mapping .proj-line:has(.swatch) { cursor: pointer; }
+#mapping .proj-line:has(.swatch):hover { background: #ffffff0d; }
+#mapping .proj-line.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
+#mapping.map-all .proj-line.off .proj-name { color: var(--dim); text-decoration: line-through; }     /* not drawn: hidden, or another solo */
+#mapping .proj-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+#mapping .proj-row .proj-name { flex: 1; min-width: 0; }
+#mapping .proj-row > :not(.proj-name) { flex: none; }
+#mapping .proj-size { white-space: nowrap; }
+#mapping .proj-tools { gap: 3px; }
+#mapping .proj-tools .gap { flex: 1; }
+#mapping .proj-tools button { min-width: 22px; padding: 0 4px; }
+#mapping .proj-tools button.on { border-color: var(--accent); color: var(--accent); }
+#mapping .proj-line .swatch { width: 12px; height: 12px; border-radius: 3px; border: 0; padding: 0; cursor: pointer; }
+#mapping .proj-line .palette { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0; }
+#mapping .proj-line .palette .swatch { width: 16px; height: 16px; }
+#mapping .proj-line .palette .swatch.current { outline: 2px solid var(--text, #fff); outline-offset: 1px; }
+#mapping .proj-takes { font-style: italic; }
+#mapping :is(.proj-takes, .proj-note):empty { display: none; }
 .proj-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-line select { min-width: 0; width: 100%; }
 .proj-line.on .proj-on { color: var(--warn); }
@@ -15,8 +32,3 @@
 .proj-card { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 8px; align-items: center; margin: 4px 0; }
 .proj-card .proj-note { grid-column: 1 / -1; white-space: normal; }
 .proj-card .proj-note:empty { display: none; }
-@container (max-width: 759px) {      /* a narrow pane: what there is to say goes under the line */
-  #mapping .proj-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) max-content 84px; gap: 2px 6px; }
-  #mapping .proj-note { grid-column: 1 / -1; }
-  #mapping .proj-note:empty { display: none; }
-}

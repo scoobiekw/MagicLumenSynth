@@ -20,7 +20,7 @@ from gl_context import check_context  # noqa: E402
 from lumensynth import layout  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 
-PATCH = os.path.join(ROOT, "patches", "mapping_two_projector_blend.json")    # has the Mapping and Canvas panes too
+PATCH = os.path.join(ROOT, "patches", "mapping_two_projector_blend.json")    # has the Outputs window too
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 # As in test_lumensynth_page_redraw.py: on the Linux CI job's software GL (Mesa llvmpipe) the patch's

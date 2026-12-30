@@ -22,8 +22,9 @@ with something after it, though a wall processor has no overlap, blend or warp t
   files, saved pane ids and key action ids. Boxes already in a patch keep their names. A new box's id is
   still `mapping1`; only its name is "Viewport Out 1".
 - **One box per output, one window over them.** Each Viewport Out keeps its own size, picture, on/off,
-  blackout, address and calibration, as 0011 decided. The Mapping pane and the Canvas pane are to become
-  one window, Outputs, over all of them (#974).
+  blackout, address and calibration, as 0011 decided. The Mapping pane and the Canvas pane are
+  one window, Outputs, over all of them (#974): a saved layout with either, or both, opens with it, and
+  shortcuts changed for the Canvas pane (`canvas_*`) count for the window's own (`map_*`).
 - **Only Viewport Out has a viewport** (changes 0004). Video Out, NDI Out, OMT Out and Full Screen send
   the whole picture. A Viewport Out whose surface fills its output straight is what 0004 wanted for a
   wall processor, so the others need no region of their own. The choice is then easy: part of the canvas,

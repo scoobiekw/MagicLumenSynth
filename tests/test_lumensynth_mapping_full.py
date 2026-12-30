@@ -1,4 +1,4 @@
-"""The Mapping pane filling the window (MagicLumenSynth#964): View > Mapping with and without a
+"""The Outputs window filling the window (MagicLumenSynth#964): View > Mapping with and without a
 Mapping, the pane's own button and Esc, what stays in sight, Space and Blackout, and the columns
 folding away in a narrow tile. The real page in a headless Edge or Chrome; skips without one."""
 import os
@@ -106,6 +106,7 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         # with one: the stage between its columns, nothing else
         assert app.edit(MAPPING)["ok"] and app.edit(FIT)["ok"]
         page.until("mappingReport().mapping === 'map1'")
+        page_probe.open_output(browser)
         page.until("!!document.querySelector('#mapping').closest('.tile-body')")
         tile = page.size("#mapping .map-frame")
         page.view_mapping()
@@ -117,7 +118,7 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         page.until(f"document.querySelector('#mapping .map-frame').getBoundingClientRect().width > {tile[0] * 2}")
 
         # Space takes, also after a tick box of the pane; blackout works and its badge shows
-        page.click("#mapping .map-side input[type=checkbox]")
+        page.click("#mapping .map-side input.keeps")
         page.until("__sent.length === 0 && mappingReport().full && document.activeElement.classList.contains('map-stage')")
         page.key(" ", "Space", 32, text=" ")
         page.until("__sent.includes('/lumensynth/router1/take')")
@@ -140,6 +141,9 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         page.js("document.activeElement.blur()")
         page.key("Escape", "Escape", 27)
         assert page.full() and not page.shown("#mapping .drawing-pt")
+        page.key("Escape", "Escape", 27)                        # then out of the output, and only then out of the window
+        page.until("mappingReport().view === 'all'")
+        assert page.full()
         page.key("Escape", "Escape", 27)
         page.until("!mappingReport().full")
         assert page.shown("#tiles") and page.js("!!$('mapping').closest('.tile-body')")
@@ -150,6 +154,7 @@ def test_the_panes_button_and_what_the_right_column_holds(app):
     with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:
         page = Page(browser)
         page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
+        page_probe.open_output(browser)
         page.click("#mapping .map-fill")
         page.until("mappingReport().full")
         # the surface picked: its name and sections; none after a press on the empty stage: the projector's
@@ -170,8 +175,8 @@ def test_the_tiles_place_it_again_from_behind_a_tab_and_after_a_rebuild(app):
     with page_probe.Browser(app.url, size=(1280, 800), gpu=False) as browser:
         page = Page(browser)
         page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
-        # behind the Canvas pane's tab: full, and back behind it
-        page.js("api('/api/layout', {op: 'activate', pane: 'canvas'})")
+        # behind another pane's tab: full, and back behind it
+        page.js("api('/api/layout', {op: 'tab', pane: 'groups', to: 'mapping'})")
         page.until("$('mapping').parentNode.id === 'parked'")
         page.view_mapping()
         page.until("mappingReport().full")
@@ -214,6 +219,7 @@ def test_both_shows_the_input_above_the_output_and_each_is_dragged_on_its_own(ap
     with page_probe.Browser(app.url, size=(1920, 1080), gpu=False) as browser:
         page = Page(browser)
         page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
+        page_probe.open_output(browser)
         page.click("#mapping .map-fill")
         page.until("mappingReport().full")
         top = "[...document.querySelectorAll('#mapping .map-top button')].find(b => b.textContent === '{}')"
@@ -292,9 +298,15 @@ def test_in_a_narrow_tile_the_side_columns_fold_away(app):
         page = Page(browser)
         page.until("mappingReport().mapping === 'map1' && !!$('mapping').closest('.tile-body')")
         assert page.size("#mapping")[0] < 760, "the default layout's tile, narrow enough to fold"
+        # All outputs has room for them above and below its picture
+        side, stage, left = (page.js(f"document.querySelector('#mapping .map-{c}').getBoundingClientRect().top")
+                             for c in ("side", "middle", "left"))
+        assert side < stage < left and page.size("#mapping .map-stage")[1] >= 120
+        assert not page.shown("#mapping .map-fold")
+        page_probe.open_output(browser)
         assert not page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
         fold = "[...document.querySelectorAll('#mapping .map-fold')].find(b => b.textContent === '{}')"
-        page.js(f"({fold.format('Surfaces')}).click()")
+        page.js(f"({fold.format('Lists')}).click()")
         assert page.shown("#mapping .map-left") and not page.shown("#mapping .map-side")
         page.js(f"({fold.format('Settings')}).click()")
         assert page.shown("#mapping .map-side") and not page.shown("#mapping .map-left")

@@ -1,4 +1,4 @@
-"""The Mapping pane's surface list and its keys (#959): a double-click on a surface's name renames it
+"""The Outputs window's surface list and its keys (#959): a double-click on a surface's name renames it
 in place, Ctrl/Cmd+D duplicates the current surface while the pane has the focus, and Reset corners
 puts it back over the whole output. The real page in a headless Edge or Chrome, with real pointer
 and key events."""
@@ -111,6 +111,7 @@ def pane(folder):  # noqa: F811
         with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
             s = Pane(app, browser)
             page_probe.settle(browser, 2)
+            page_probe.open_output(browser)
             s.until("!!document.querySelector('#mapping .map-surfaces li[data-sid=\"surface2\"]')"
                     " && !!document.querySelector('#mapping .map-stage').offsetParent")
             browser.evaluate(FILL)

@@ -282,6 +282,21 @@ def settle(page, instances, timeout=120, still=1.0):
         time.sleep(0.25)
 
 
+def open_output(page, iid="map1", seconds=20):
+    """The Outputs window on Viewport Out `iid`'s own view, as a double-click on it in All outputs, which a
+    page opens with (scoobiekw/MagicLumenSynth#974)."""
+    end = time.monotonic() + seconds
+    while not page.evaluate("typeof mappingReport === 'function' && mappingReport().mapping !== null"):
+        if time.monotonic() > end:
+            raise ProbeError(f"the Outputs window showed no output in {seconds:g} s")
+        time.sleep(0.05)
+    page.evaluate(f"mappingPane.open({json.dumps(iid)})")
+    while not page.evaluate(f"(STATE.selection || {{}}).instance === {json.dumps(iid)}"):     # the host has the pick too
+        if time.monotonic() > end:
+            raise ProbeError(f"{iid} was never picked")
+        time.sleep(0.05)
+
+
 def redraw(page):
     """What render(STATE) writes to the page when nothing changed: it draws once, then counts the
     DOM mutations (a MutationObserver's records) of a second draw of the same state. Also the
@@ -351,7 +366,7 @@ def layout_reads(page):
 # calls) and its panels' update methods. A name the page doesn't have is left out.
 PARTS = ["buildInstances", "updateGroupPanels", "updateMidiLearn", "renderClock", "renderLink", "renderFps",
          "dimIdle", "showTally", "interfaceSize", "mouseNavigation", "blackoutBadge"]
-PANELS = ["groupLibraryPanel", "dmxPanel", "oscMonitorPanel", "audioPanel", "mappingPane", "canvasPane",
+PANELS = ["groupLibraryPanel", "dmxPanel", "oscMonitorPanel", "audioPanel", "mappingPane", "projectorList",
           "matrixPane", "performPane", "viewerPanes", "graphPane", "tiles"]
 
 

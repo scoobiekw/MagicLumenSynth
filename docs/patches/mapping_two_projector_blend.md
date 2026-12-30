@@ -16,10 +16,10 @@ and adds them, as the wall does with two projectors' light: it is the **Canvas**
 seam and no bright band in the middle. Young's fringes sweep back and forth across the overlap,
 so you can watch them cross from one projector to the other.
 
-The **Canvas view** (the Canvas tab behind the Outputs pane) shows both projectors' viewports over the
+The **Outputs** window opens on **All outputs**, which shows both projectors' viewports over the
 Fringes picture at once, each outlined in its Viewport Out's color: the band where they overlap is
 the blend, striped (an **Overlap**); a part no projector shows would be dimmed (a gap).
-Click one to pick that Viewport Out; double-click it to edit it in the Outputs pane.
+Click one to pick that Viewport Out; double-click it to open it and fit it.
 
 ## How it's built
 
@@ -46,9 +46,9 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
 
 - **One Viewport Out per projector.** A Viewport Out drives one projector, at the projector's own size
   (Width, Height): the canvas can be any size, and each Viewport Out takes its part of it. Each sends
-  its own Spout or Syphon picture, or opens a **Projector window** on a screen of its own (View
-  > Projector window).
-- **The blend helper made the surfaces.** In the Outputs pane, **Blend helper** with both
+  its own Spout or Syphon picture, or opens on a screen of its own (**View > Output on a
+  screen**).
+- **The blend helper made the surfaces.** In the Outputs window, **Blend helper** with both
   Viewport Outs checked, Across 2, Down 1 and **Fit overlap** finds the 840 px overlap that keeps the
   picture's shape on this canvas; **Blend** sets each one's viewport and soft edges. Only
   the sides they share are soft; the outer edges stay hard. The helper's preview draws each
@@ -69,7 +69,7 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
   Geometries no longer line up, and it shows a seam the projectors wouldn't.
 - **Keystone and Bend are left flat.** The patch's projectors are imaginary, so nothing needs
   correcting: each surface fills its output, with no keystone and no mesh. On a real rig, reach
-  for them in this order. **Keystone** (Keystone in the Outputs pane's Output view) is for a whole
+  for them in this order. **Keystone** (Keystone in the Outputs window's Output view) is for a whole
   projector that sits off-axis or gets knocked: drag the four corners of its frame, and every
   surface and mask on that Viewport Out follows by one perspective correction, so the blend between
   them stays where it was. **Bend** (Bend % L R T B in the Mesh section, with the Cylinder and
@@ -89,15 +89,15 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
   at the ends. The Wall stays even (the two still add up), but on real projectors that don't
   line up perfectly, a steeper curve can make the misalignment easier or harder to see. On one Viewport Out alone
   the two fades no longer match, and the Wall shows a band.
-- Set **Blend check** to white on both Viewport Outs (Check in the Outputs pane head): each shows
+- Set **Blend check** to white on both Viewport Outs (Check in the Outputs window head): each shows
   flat white through its soft edges, and the Wall shows one even field. Now turn Blend luminance
   up again: the band shows plainly, with nothing else in the way.
-- Turn on **Test card** on both Viewport Outs (T in the Outputs pane): each projector shows a grid,
+- Turn on **Test card** on both Viewport Outs (T in the Outputs window): each projector shows a grid,
   circles and its name and size, for lining the two up on a wall.
 - Turn on **Edit** (E): each surface's outline and corner handles are drawn into its output.
-  Drag a corner of the right projector's surface in the Outputs pane: on a real rig, this is
+  Drag a corner of the right projector's surface in the Outputs window: on a real rig, this is
   how you pin the picture to where the projector actually lands.
-- Select **Left projector** and, in the Outputs pane's **Output** view, press **Keystone**: a
+- Select **Left projector** and, in the Outputs window's **Output** view, press **Keystone**: a
   dashed frame with four handles sits on the output's corners. Drag its top-left handle right and
   down, as if the projector had been knocked: the surface's corner pin follows, and the Left
   projector's picture leans with it (the Wall shows the seam it would make). Ctrl+Z undoes the
@@ -107,7 +107,7 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
   appears in the pane, ready to fine-tune. A positive bend bows the edges outward, past the
   output's edge, where they are cut off: on a curved screen, pin the corners a little inside the
   output first. **Straight** flattens it again.
-- With two projectors connected, open **View > Projector window** for each Viewport Out on its own
+- With two projectors connected, open **View > Output on a screen** for each Viewport Out on its own
   screen. Point them so their pictures overlap by about 840 / 1920 of their width, and fine-tune
   with the corner pins. If the overlap looks darker than the rest, raise **Blend gamma**; if
   it looks gray where the picture is black, raise **Black level**.
@@ -116,11 +116,11 @@ the surface's viewport: 840 ÷ 1920 = 43.75 %.
   picture shows 115 % as wide as it is. **Fit canvas** offers the canvas that would keep its shape
   (3456 × 1080: two 1920 projectors overlapping by 384 px); Fit overlap goes back to 840 px. If
   you press Blend at 384 px anyway, the Wall no longer lines up either: its Geometries are set for
-  an 840 px overlap. **Undo** in the Outputs pane (Ctrl+Z), once with each Viewport Out shown, brings its surfaces back.
+  an 840 px overlap. **Undo** in the Outputs window (Ctrl+Z), once with each Viewport Out shown, brings its surfaces back.
 
 ## With what's new
 
-- **Mapping files.** Once the corner pins match a real wall, **Save** in the Outputs pane keeps
+- **Mapping files.** Once the corner pins match a real wall, **Save** in the Outputs window keeps
   the calibration (and its blend parameters) as a mapping file, so another patch can load the
   same projector setup.
 - **A Group for the Wall.** The two Geometries and the Mixer could be one Group, "Wall preview",

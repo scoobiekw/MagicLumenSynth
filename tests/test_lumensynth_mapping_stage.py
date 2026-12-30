@@ -1,4 +1,4 @@
-"""The Mapping pane's stage (scoobiekw/MagicLumenSynth#955): it pans, zooms, has scrollbars and Fit,
+"""The Outputs window's stage (scoobiekw/MagicLumenSynth#955): it pans, zooms, has scrollbars and Fit,
 and drags as the node graph does, so that a corner dragged out of view can be got back. The view's
 own functions (mapScale, mapFit, mapZoom, mapReach, mapSees) run under Node, where it is installed;
 the rest drives the real page in a headless Edge or Chrome with real pointer and key events."""
@@ -85,7 +85,7 @@ ALT, CTRL = 1, 2
 
 
 class Stage:
-    """The Mapping pane's stage in a page: what is where on screen, and a mouse and keys on it."""
+    """The Outputs window's stage in a page: what is where on screen, and a mouse and keys on it."""
 
     def __init__(self, app, page):
         self.app, self.page = app, page
@@ -178,6 +178,7 @@ def app(folder):  # noqa: F811
 def opened(app, browser):
     s = Stage(app, browser)
     page_probe.settle(browser, 2)
+    page_probe.open_output(browser)
     s.until("!!document.querySelector('#mapping circle[data-key=\"surface1/1\"]')"
             " && !!document.querySelector('#mapping .map-stage').offsetParent")
     time.sleep(0.5)                      # its tile and the side panel laid out

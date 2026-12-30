@@ -100,7 +100,7 @@ def full_preview_items(outputs, screens):
 
 
 def projector_items(outputs, screens):
-    """Projector window's submenu: per Output that has one (a Mapping or a Combine), each screen (checked: the one its window is on),
+    """Output on a screen's submenu: per Output that has one (a Mapping or a Combine), each screen (checked: the one its window is on),
     an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
     monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
     items = []
@@ -232,13 +232,13 @@ def _view(window, ctx):
     return [_item("Full preview", items=full_preview_items(ctx.get("outputs") or [], ctx.get("screens") or []),
                   enabled=bool(ctx.get("outputs")),
                   title=None if ctx.get("outputs") else "The patch has no Outputs"),
-            _item("Projector window", items=projector_items(mappings, ctx.get("projector_screens") or []),
+            _item("Output on a screen", items=projector_items(mappings, ctx.get("projector_screens") or []),
                   enabled=bool(mappings) and not ctx.get("projector_error"),
                   title=(ctx.get("projector_error") or None) if mappings
                   else "The patch has no Viewport Out: add one (under Outputs) to put it on a screen"),
             # checked: the page's own (each window fills itself), with or without a Mapping (#964)
             _item("Outputs", "mapping_full", checked=False,
-                  title="The Outputs pane alone on the whole window; again, or Esc: back to the panes"),
+                  title="The Outputs window fills the whole window; again, or Esc: back to the panes"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),

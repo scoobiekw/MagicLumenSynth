@@ -52,7 +52,7 @@ share of the surface's viewport: 288 ÷ 1920 = 15 %.
 
 ## Why it's built that way
 
-- **The blend helper made it.** In the Outputs pane, **Blend helper** with the three Viewport Outs
+- **The blend helper made it.** In the Outputs window, **Blend helper** with the three Viewport Outs
   checked, **Across** 3, **Down** 1, **Overlap px ↔** 288 and **Blend** gives these surfaces.
   On this canvas **Fit overlap** finds 288 px, and at 288 px **Fit canvas** finds 5184 × 1080:
   the preview shows no stretch. On a real rig, measure the overlap the projectors actually
@@ -60,7 +60,7 @@ share of the surface's viewport: 288 ÷ 1920 = 15 %.
 - **15 %, not the two-projector patch's 44 %.** 10 to 20 % is usual. A wider overlap hides
   differences between projectors better; a narrower one keeps more of each projector's pixels.
   Here the canvas was picked to fit the overlap, not the overlap to fit the canvas.
-- **A ramp, not only flat fields.** **Blend check** (Check in the Outputs pane head) gives the
+- **A ramp, not only flat fields.** **Blend check** (Check in the Outputs window head) gives the
   flat white, gray and black a blend is set on. The ramp shows every gray at once, for the
   case Blend check's one gray can miss: **Blend gamma** set for white but wrong for the grays.
 - **Color lines.** Cyan and magenta lines in an overlap come from two projectors at once. If
@@ -99,7 +99,7 @@ share of the surface's viewport: 288 ÷ 1920 = 15 %.
 
 ## Try this
 
-- Turn on **Test card** (T in the Outputs pane) on each Viewport Out: each shows a grid, circles and
+- Turn on **Test card** (T in the Outputs window) on each Viewport Out: each shows a grid, circles and
   its own name and size, to tell the three apart on the wall.
 - Set **Blend check** to gray on all three: the Wall is one even gray. Select **Middle
   projector** and raise **Blend luminance** to 0.6: two bright bands, one at each of its edges,
@@ -116,12 +116,12 @@ share of the surface's viewport: 288 ÷ 1920 = 15 %.
 - Select **Right projector**, press **Keystone** in the Output view, and drag a corner as if the
   projector were knocked: the Wall shows the seam it makes at the right overlap. **Reset frame**
   and Ctrl+Z put it back.
-- With projectors connected, open **View > Projector window** for each Viewport Out on its own screen
+- With projectors connected, open **View > Output on a screen** for each Viewport Out on its own screen
   (**Identify screens** numbers them), and follow [the run sheet](../projector-test-plan.md).
 
 ## With what's new
 
 - **A Group for the Wall.** The three Geometries and two Mixers could be one Group, "Wall preview
   (three)", in the Group library.
-- **The Canvas view** (**Window > Canvas**) draws every Viewport Out's part of the canvas and each overlap in
-  one pane, with no extra modules.
+- **All outputs**, which the **Outputs** window opens with, draws every Viewport Out's part of the canvas and
+  each overlap, with no extra modules.

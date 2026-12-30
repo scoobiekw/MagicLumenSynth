@@ -43,7 +43,7 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         rename is. Every batch ends with mapping.with_colours, so a Mapping added (or pasted, or
         a Group's) without a colour gets the first one free.
     {"op": "lock", "id": "mapping1", "locked": true}: a Mapping's Lock (#465, docs/adr/0011), kept
-        as "locked": true (false: the field left out). The Canvas view and the Mapping pane's edits
+        as "locked": true (false: the field left out). The Outputs window's edits
         ({"hand": true}, mapping.py) respect it. With "part": "keystone" it is the keystone's own
         lock instead ("keystone_locked"), which the pane's edits respect. Compiles
         nothing; a step of the node graph's Undo, as colour is, and of the Mapping's own

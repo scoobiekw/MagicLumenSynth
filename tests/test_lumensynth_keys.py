@@ -393,7 +393,7 @@ def test_the_guard_catches_a_key_check():
     assert key_checks(page() + "\nfoo.onkeydown = e => { if (e.key === 'b') go(); };\n") != []
     assert key_checks(page() + "\nfoo.onkeydown = e => { switch (e.key) { case 'b': go(); } };\n") != []
     assert key_checks(page() + "\nfoo.onkeydown = e => { const {key} = e; if (key === 'b') go(); };\n") != []
-# --- The Mapping scope (#453): the Mapping pane's keys, while the focus is inside its stage
+# --- The Mapping scope (#453): the Outputs window's keys, while the focus is inside its stage
 
 MAPPING = {"map_undo": ("Mod+Z",), "map_redo": ("Mod+Y", "Mod+Shift+Z"),
            "map_nudge_left": ("ArrowLeft",), "map_nudge_right": ("ArrowRight",),

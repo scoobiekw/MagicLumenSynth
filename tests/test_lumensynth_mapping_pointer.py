@@ -302,7 +302,7 @@ def comes_to(app, want, seconds=10, mid="map1"):
 
 
 class Pane:
-    """The Mapping pane in a page, and a mouse over it."""
+    """The Outputs window in a page, and a mouse over it."""
 
     def __init__(self, app, browser):
         self.app, self.page = app, browser
@@ -330,7 +330,7 @@ class Pane:
         self.move(self.at(u, v))
 
     def press(self, name):
-        """The button of that name in the Mapping pane's header."""
+        """The button of that name in the Outputs window's header."""
         self.page.evaluate("[...document.querySelectorAll('#mapping .map-head button')]"
                            f".find(b => b.textContent === '{name}').click()")
 
@@ -351,6 +351,7 @@ class Pane:
 def opened(app, browser):
     pane = Pane(app, browser)
     page_probe.settle(browser, len(PAGE_PATCH["instances"]))
+    page_probe.open_output(browser)
     pane.until("!!document.querySelector('#mapping .map-stage')?.offsetParent"
                " && !!window.mappingReport && mappingReport().mapping === 'map1'")
     time.sleep(0.5)                     # its tile and side panels laid out

@@ -1,4 +1,4 @@
-"""The projector list at the top of the Mapping pane (#967): one line for each Mapping and Combine
+"""The Output list in the Outputs window (#967, #974): one row for each Viewport Out and Combine
 (projector_list.py): the screen its projector window is on, on/off and blackout, worked while editing
 is locked; and the screen menu and on/off again on the module's own card in Parameters. The app through its HTTP API, and the real page in a headless Edge or Chrome, with
 stand-ins for GLFW: no window opens on any screen; the browser tests skip without one."""
@@ -198,7 +198,7 @@ def test_turning_projectors_off_and_on_moving_them_and_blackout_work_while_editi
 
 # ---------------------------------------------------------------- the page's list, and the cards'
 class Page:
-    """The page's projector list, and waiting until it reads something."""
+    """The page's Output list, and waiting until it reads something."""
 
     def __init__(self, browser, instances):
         self.browser = browser
@@ -282,7 +282,7 @@ def test_the_list_turns_projectors_off_and_on_and_moves_them(app):
         assert got["map1"]["screen"] == "2: 1920 × 1200, EPSON" and got["map1"]["on"] and not got["map1"]["blackout"]
         assert got["map1"]["options"] == ["1: 1920 × 1080, MagicLumenSynth is on it, Built-in Display",
                                           "2: 1920 × 1200, EPSON", "3: 1920 × 1200, EPSON 2", "In a window"]
-        assert got["map2"]["screen"] == "No projector: choose a screen" and got["map2"]["note"] == ""
+        assert got["map2"]["screen"] == "No screen: choose one" and got["map2"]["note"] == ""
         assert not got["map2"]["canSwitch"]
         assert got["map3"]["note"] == "On a screen through Wall"
 
@@ -321,7 +321,7 @@ def test_a_mappings_and_a_combines_own_card_turn_it_off_and_on_and_move_it(app):
         got = cards.until(lambda r: r.get("map3", {}).get("note"), "the cards")
         assert list(got) == ["map1", "map2", "map3", "combine1"]        # no other box's card has one
         assert got["map1"]["screen"] == "2: 1920 × 1200, EPSON" and got["map1"]["on"]
-        assert got["map2"]["screen"] == "No projector: choose a screen" and not got["map2"]["canSwitch"]
+        assert got["map2"]["screen"] == "No screen: choose one" and not got["map2"]["canSwitch"]
         assert got["map3"]["note"] == "On a screen through Wall"
         until(app, lambda _: app.host.edit_lock()["locked"], "editing locked")
 
@@ -341,29 +341,34 @@ def test_a_mappings_and_a_combines_own_card_turn_it_off_and_on_and_move_it(app):
 
 
 @needs_browser
-def test_the_list_takes_one_line_for_one_projector_and_scrolls_with_many(app):
+def test_a_long_list_leaves_the_stage_its_height_and_an_open_outputs_surfaces_in_sight(app):
     many = [mapping(f"map{n}", f"Projector {n}") for n in range(1, 9)]
     load(app, patch(*many[:1]))
 
     def boxes(page):
         return page.js("""(() => {
-          const h = s => Math.round(document.querySelector('#mapping ' + s).getBoundingClientRect().height);
-          const list = document.querySelector('#mapping .proj-list');
-          return {list: h('.proj-list'), line: h('.proj-line'), scrolls: list.scrollHeight > list.clientHeight + 1,
-                  stage: h('.map-stage'), surfaces: h('.map-surfaces')};
+          const box = s => document.querySelector('#mapping ' + s).getBoundingClientRect();
+          const list = document.querySelector('#mapping .proj-list'), left = box('.map-left'), surfaces = box('.map-surfaces');
+          return {list: box('.proj-list').height, line: box('.proj-line').height, scrolls: list.scrollHeight > list.clientHeight + 1,
+                  stage: box('.map-stage').height, surfaces: surfaces.height > 0 && surfaces.bottom <= left.bottom};
         })()""")
 
-    with page_probe.Browser(app.url, gpu=False) as b:
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as b:
         page = Page(b, 2)
-        b.evaluate("document.querySelector('#mapping .map-fill').click()")      # the whole window, a known size
-        page.until(lambda r: list(r) == ["map1"], "one line")
+        b.evaluate("mappingPane.setFull(true)")             # the whole window, a known size
+        page.until(lambda r: list(r) == ["map1"], "one row")
+        page_probe.open_output(b)
         one = boxes(page)
-        assert one["list"] <= one["line"] + 6 and not one["scrolls"]            # one projector, one line
+        assert one["list"] <= one["line"] + 6 and not one["scrolls"] and one["surfaces"]
         load(app, patch(*many))
-        page.until(lambda r: len(r) == 8, "eight lines")
-        all_of_them = boxes(page)
-        assert all_of_them["scrolls"] and all_of_them["list"] <= 4 * one["line"]
-        assert all_of_them["stage"] >= 120 and all_of_them["surfaces"] > 0
+        page.until(lambda r: len(r) == 8, "eight rows")
+        page_probe.open_output(b)
+        got = boxes(page)
+        assert got["scrolls"] and got["surfaces"] and got["stage"] == pytest.approx(one["stage"], abs=2)
+        page.js("mappingPane.out()")                        # All outputs: the column is the list's
+        page.until(lambda _: page.js("mappingReport().view === 'all'"), "all of them")
+        got = boxes(page)
+        assert not got["scrolls"] and got["list"] > 7 * got["line"] and got["stage"] >= one["stage"] - 40
 
 
 @needs_browser

@@ -1,6 +1,6 @@
 """A viewport's numbers, 1:1 switch and snapping on the page (#972): X, Y, W and H in canvas px and
-the 1:1 switch, in the Canvas view (the picked Mapping's surface) and the Mapping pane (the current
-one); dragging on the Canvas view, with edges snapping to the canvas's and the other viewports'.
+the 1:1 switch, in All outputs (the picked output's surface) and with one output open (the current
+one); dragging in All outputs, with edges snapping to the canvas's and the other viewports'.
 
 The page's sums and canvasEdit run under Node (skipped where there is none); the rest drives the
 real page in a headless Edge or Chrome with real pointer and key events, while editing is locked on
@@ -32,16 +32,23 @@ from test_lumensynth_viewport import rect  # noqa: E402
 # --- the page's sums, under Node
 
 CANVAS = [1000, 500]
+DOWN = """
+const down = (scene, p, reach) => {          // a press at p, as the window takes it (allDown)
+  const on = canvasPart(scene, p, reach);
+  if (on) canvasEdit.take(on.region, on.part, p, scene);
+  return on;
+};
+"""
 
 
-def state(*regions, canvas=CANVAS):
+def state(*regions, canvas=CANVAS, output=(300, 200)):
     """A state as the page is sent it: a Mapping for each of `regions` (its surface's fields),
-    every one taking the same picture."""
+    every one taking the same picture and drawing an output of `output` px."""
     instances = [{"id": "pattern1", "name": "Pattern", "params": []}]
     wires = []
     for i, fields in enumerate(regions, 1):
         instances.append({"id": f"map{i}", "name": f"Map {i}", "params": [],
-                          "mapping": {"colour": "#ff0000", "mapping": {"surfaces": [{"id": "surface1", "input": 1, **fields}]}}})
+                          "mapping": {"colour": "#ff0000", "size": list(output), "mapping": {"surfaces": [{"id": "surface1", "input": 1, **fields}]}}})
         wires.append({"from": ["pattern1", "picture"], "to": [f"map{i}", "picture1"]})
     return {"canvas": canvas, "instances": instances, "graph": {"wires": wires}}
 
@@ -50,16 +57,16 @@ def one_to_one(x, y, w=300, h=200):
     return {"from": rect(x, y, w, h, CANVAS), "pixels": [x, y]}
 
 
-def dragged(scene_state, start, end, snap=None, selected="map1"):
-    """What canvasEdit sends for a drag from `start` to `end`, canvas px: {n: [x, y] px}."""
+def dragged(scene_state, start, end, selected="map1", reach=0, **how):
+    """What canvasEdit sends for a drag from `start` to `end`, canvas px: {n: [x, y] px}. `reach`: how
+    near its sides snap; keep: a corner keeps the output's shape; straight: a move along one axis."""
     def frac(p):
         return [p[0] / CANVAS[0], p[1] / CANVAS[1]]
 
-    reach = [snap / CANVAS[0], snap / CANVAS[1]] if snap else None
-    got = run_js(f"""
+    got = run_js(DOWN + f"""
       const scene = canvasScene(STATE, {json.dumps(selected)});
-      canvasEdit.down(scene, {json.dumps(frac(start))}, [0.008, 0.016]);
-      return canvasEdit.move({json.dumps(frac(end))}, {json.dumps(reach)});""", scene_state)
+      down(scene, {json.dumps(frac(start))}, 8);
+      return canvasEdit.move({json.dumps(frac(end))}, {json.dumps({"reach": reach, **how})});""", scene_state)
     return {n: [round(x * CANVAS[0], 6), round(y * CANVAS[1], 6)] for n, x, y in got["points"]}
 
 
@@ -77,18 +84,56 @@ def test_a_viewport_without_1_to_1_moves_as_far_as_dragged():
     assert got == corners(123.4, 105.55, 300, 200)
 
 
-def test_a_corner_of_a_1_to_1_viewport_resizes_it_as_a_rectangle():
-    got = dragged(state(one_to_one(100, 100)), (400, 300), (450.3, 349.8))
-    assert got == corners(100, 100, 350, 250)
-    got = dragged(state(one_to_one(100, 100)), (100, 100), (150, 120))       # the top-left: the far one held
-    assert got == corners(150, 120, 250, 180)
-    got = dragged(state(one_to_one(100, 100)), (400, 100), (50, 450))        # past the far corner: 1 px is left
-    assert got == corners(100, 299, 1, 1)
+def test_with_shift_a_viewport_moves_along_one_axis():
+    got = dragged(state({"from": rect(100, 100, 300, 200, CANVAS)}), (250, 200), (290, 215), straight=True)
+    assert got == corners(140, 100, 300, 200)
+    down = dragged(state({"from": rect(100, 100, 300, 200, CANVAS)}), (250, 200), (253, 190), straight=True, reach=5)
+    assert down == corners(100, 90, 300, 200)                                # nor does it snap the other way
 
 
-def test_a_corner_of_a_viewport_without_1_to_1_moves_alone():
-    got = dragged(state({"from": rect(100, 100, 300, 200, CANVAS)}), (400, 300), (450, 350))
-    assert got == {3: [450, 350]}
+@pytest.mark.parametrize("start, end, lands", [
+    ((400, 200), (450.3, 260), (100, 100, 350, 200)), ((100, 200), (80, 100), (80, 100, 320, 200)),
+    ((250, 100), (300, 130), (100, 130, 300, 170)), ((250, 300), (100, 350), (100, 100, 300, 250))],
+    ids=["right", "left", "top", "bottom"])
+@pytest.mark.parametrize("one", [False, True])
+def test_an_edge_moves_alone(start, end, lands, one):
+    first = one_to_one(100, 100) if one else {"from": rect(100, 100, 300, 200, CANVAS)}
+    got = dragged(state(first), start, end, keep=True)
+    assert got == corners(*lands)
+
+
+def test_a_corner_keeps_the_viewport_in_its_outputs_shape_unless_it_is_let_free():
+    wide = state({"from": rect(100, 100, 300, 200, CANVAS)}, output=[960, 640])
+    assert dragged(wide, (400, 300), (550, 400), keep=True) == corners(100, 100, 450, 300)
+    assert dragged(wide, (400, 300), (550, 350), keep=False) == corners(100, 100, 450, 250)
+    free = dragged(wide, (100, 100), (150, 120), keep=False)                 # the top left: the far one held
+    assert free == corners(150, 120, 250, 180)
+    assert dragged(wide, (400, 100), (50, 450), keep=False) == corners(100, 299, 1, 1)     # past the far corner: 1 px is left
+
+
+def test_a_surfaces_shape_is_its_part_of_the_output_and_turns_with_it():
+    def shape(output=(1600, 1000), fit=True, **fields):
+        made = state({"from": rect(0, 0, 10, 10, CANVAS), **fields}, output=list(output))
+        made["instances"][1]["mapping"]["mapping"]["fit"] = fit
+        return run_js("return canvasScene(STATE, null).regions[0].shape;", made)
+
+    half = rect(800, 0, 800, 1000, (1600, 1000))                             # a splitter's tile
+    assert shape() == pytest.approx(1.6)
+    assert shape(to=half) == pytest.approx(0.8)
+    assert shape(to=half, turn=1) == pytest.approx(1.25)
+    assert shape(to=half, turn=2) == pytest.approx(0.8)
+    assert shape(to=[[0.1, 0], [1, 0.1], [1, 1], [0, 1]]) == pytest.approx(1.6)     # warped: the output's
+    assert shape(to=half, turn=1, fit=False) == pytest.approx(1.6)           # drawn straight, whatever is kept
+
+
+def test_the_picked_viewports_edges_are_taken_first_and_a_locked_ones_never():
+    two = state({"from": rect(100, 100, 300, 200, CANVAS)}, {"from": rect(395, 100, 300, 200, CANVAS)})
+    assert dragged(two, (403, 200), (453, 200)) == corners(100, 100, 350, 200)
+    two["instances"][1]["mapping"]["mapping"]["surfaces"][0]["locked"] = True            # its padlock
+    got = run_js(DOWN + """const scene = canvasScene(STATE, "map1"), at = [0.25, 0.4];
+      return {hit: down(scene, at, 8), nudged: canvasEdit.nudge(scene.regions.find(r => r.current), [1, 0], 1), calls,
+              locked: scene.regions.map(r => [r.mapping, r.locked])};""", two)
+    assert got == {"hit": None, "nudged": False, "calls": [], "locked": [["map2", False], ["map1", True]]}
 
 
 @pytest.mark.parametrize("to, lands", [
@@ -99,18 +144,21 @@ def test_a_corner_of_a_viewport_without_1_to_1_moves_alone():
     ((250 + 40, 200), (140, 100))],        # near nothing: where it was dragged
     ids=["another viewport", "left edge", "top edge", "bottom edge", "nothing near"])
 def test_a_dragged_viewports_edges_snap(to, lands):
-    got = dragged(state(one_to_one(100, 100), one_to_one(400, 100)), (250, 200), to, snap=10)
+    got = dragged(state(one_to_one(100, 100), one_to_one(400, 100)), (250, 200), to, reach=10)
     assert got == corners(*lands, 300, 200)
 
 
-def test_a_dragged_corner_snaps_and_snap_off_moves_it_as_dragged():
-    two = state({"from": rect(100, 100, 300, 200, CANVAS)}, one_to_one(600, 320, 200, 100))
-    assert dragged(two, (400, 300), (593, 327), snap=10) == {3: [600, 320]}
-    assert dragged(two, (400, 300), (593, 327)) == {3: [593, 327]}
+def test_dragged_sides_snap_and_snap_off_leaves_them_where_dragged():
+    two = state({"from": rect(100, 100, 300, 200, CANVAS)}, one_to_one(600, 320, 200, 100), output=[300, 200])
+    assert dragged(two, (400, 200), (593, 200), reach=10) == corners(100, 100, 500, 200)
+    assert dragged(two, (400, 200), (593, 200)) == corners(100, 100, 493, 200)
+    assert dragged(two, (400, 300), (593, 327), reach=10, keep=False) == corners(100, 100, 500, 220)
+    # in its shape one side lands and the other follows
+    assert dragged(two, (400, 300), (592, 428), reach=10, keep=True) == corners(100, 100, 500, 333)
 
 
 def viewport(call):
-    code = page_code("viewportBox", "viewportSet")
+    code = page_code("boxOf", "boxFit", "viewportBox", "viewportSet")
     return node(f"{code}\nconsole.log(JSON.stringify({call}));")
 
 
@@ -134,7 +182,7 @@ def test_a_typed_size_opens_a_region_that_has_none():
     assert [v for p in tall for v in p] == pytest.approx([0.1, 0.2, 0.5, 0.2, 0.5, 0.4, 0.1, 0.4])
 
 
-def test_the_mapping_panes_snap_takes_lines_for_each_way():
+def test_the_stages_snap_takes_lines_for_each_way():
     code = page_code("mapSnap")
     got = node(f"""{code}
       const s = mapSnap([[0.39, 0.51]], [], [0.02, 0.02], [[0.4, 1], [0.9]]);
@@ -171,19 +219,19 @@ def app(folder):  # noqa: F811
 
 
 class Fields:
-    """A pane's viewport fields in a page, and the host's surface."""
+    """The Outputs window's viewport fields in a page, and the host's surface."""
 
-    def __init__(self, app, stage, pane):
-        self.app, self.stage, self.pane = app, stage, pane
+    def __init__(self, app, stage):
+        self.app, self.stage = app, stage
 
     def field(self, name):
-        return f'#{self.pane} .viewport input[data-field="{name}"]'
+        return f'#mapping .viewport input[data-field="{name}"]'
 
     def box(self):
-        return f'#{self.pane} .viewport input[type="checkbox"]'
+        return "#mapping .viewport input.one"
 
     def shows(self, *values):
-        js = (f"[...document.querySelectorAll('#{self.pane} .viewport input[type=\"number\"]')]"
+        js = ("[...document.querySelectorAll('#mapping .viewport input[type=\"number\"]')]"
               ".map(e => e.value)")
         want, end = [str(v) for v in values], time.monotonic() + 20
         while self.stage.page.evaluate(js) != want:
@@ -225,26 +273,28 @@ class Fields:
             time.sleep(0.05)
 
 
-def opened(app, browser, pane):
-    ok, got = app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": pane}))
+def opened(app, browser, view="all"):
+    ok, got = app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": "mapping"}))
     assert ok, got
     stage = CanvasStage(app, browser)
     page_probe.settle(browser, 2)
-    stage.until(f"!!document.querySelector('#{pane} .viewport')")
-    # a narrow Mapping pane folds its right column away behind Settings
+    stage.until("!!document.querySelector('#mapping .viewport')")
+    if view != "all":
+        page_probe.open_output(browser)
+    # with one output open, a narrow tile folds the right column away behind Settings
     stage.page.evaluate("(() => { const e = document.querySelector('#mapping .viewport');"
                         " if (e && !e.offsetParent) [...document.querySelectorAll('#mapping .map-fold')]"
                         ".find(b => b.textContent === 'Settings').click(); })()")
-    stage.until(f"!!document.querySelector('#{pane} .viewport').offsetParent")
+    stage.until("!!document.querySelector('#mapping .viewport').offsetParent")
     time.sleep(0.5)                      # its tile and the list laid out
-    return stage, Fields(app, stage, pane)
+    return stage, Fields(app, stage)
 
 
 @in_a_browser
-@pytest.mark.parametrize("pane", ["canvas", "mapping"])
-def test_the_numbers_and_the_switch_place_the_viewport_while_editing_is_locked(app, pane):
+@pytest.mark.parametrize("view", ["all", "to"])
+def test_the_numbers_and_the_switch_place_the_viewport_while_editing_is_locked(app, view):
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        _, fields = opened(app, browser, pane)
+        _, fields = opened(app, browser, view)
         fields.shows(64, 36, 192, 108)
         fields.checked(False)
         fields.type("x", "100")
@@ -256,17 +306,17 @@ def test_the_numbers_and_the_switch_place_the_viewport_while_editing_is_locked(a
         fields.type("y", "50.4")                            # a move keeps 1:1, on a whole px
         fields.comes_to(100, 50, 192, 108, [100, 50])
         fields.shows(100, 50, 192, 108)
-        fields.type("w", "250")                             # a resize turns it off
-        fields.comes_to(100, 50, 250, 108, None)
+        fields.type("w", "250")                             # a resize turns it off, and keeps its output's shape
+        fields.comes_to(100, 50, 250, 141, None)
         fields.checked(False)
-        fields.shows(100, 50, 250, 108)
+        fields.shows(100, 50, 250, 141)
 
 
 @in_a_browser
-def test_a_drag_on_the_canvas_view_keeps_1_to_1_and_snaps_to_the_other_viewport(app):
+def test_a_drag_in_all_outputs_keeps_1_to_1_and_snaps_to_the_other_viewport(app):
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage, fields = opened(app, browser, "canvas")
-        stage.until("!!document.querySelector('#canvas circle.handle')")
+        stage, fields = opened(app, browser)
+        stage.until("!!document.querySelector('#mapping rect.vhandle')")
         fields.switch()
         fields.comes_to(64, 36, 192, 108, [64, 36])
         time.sleep(0.5)                                     # the page has it too
@@ -295,23 +345,23 @@ def test_a_drag_on_the_canvas_view_keeps_1_to_1_and_snaps_to_the_other_viewport(
 def test_the_switch_is_off_and_says_why_for_a_surface_that_isnt_straight(app):
     app.on_frame_thread(lambda: app.host.load_patch(patch(surface(64, 36, turn=1), surface(320, 180))))
     with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
-        stage, fields = opened(app, browser, "canvas")
+        stage, fields = opened(app, browser)
         fields.shows(64, 36, 192, 108)
         stage.until(f"document.querySelector({json.dumps(fields.box())}).disabled")
-        assert stage.page.evaluate("document.querySelector('#canvas .viewport .why').textContent") == "No 1:1: it is turned"
-        assert stage.rect("#canvas .viewport .why")[2] > 100        # to be read, in a narrow pane too
-        height = stage.rect("#canvas .viewport")[3]
-        stage.page.evaluate("document.querySelector('#canvas .viewport .why').textContent = ''")
-        assert stage.rect("#canvas .viewport")[3] == height         # the stage below doesn't jump
+        assert stage.page.evaluate("document.querySelector('#mapping .viewport .why').textContent") == "No 1:1: it is turned"
+        assert stage.rect("#mapping .viewport .why")[2] > 100        # to be read, in a narrow pane too
+        height = stage.rect("#mapping .viewport")[3]
+        stage.page.evaluate("document.querySelector('#mapping .viewport .why').textContent = ''")
+        assert stage.rect("#mapping .viewport")[3] == height         # the stage below doesn't jump
 
 
 def input_view(app, browser):
-    """The Mapping pane on map1's Input view: (stage, window point of a canvas px)."""
+    """The Outputs window on map1's Input view: (stage, window point of a canvas px)."""
     ok, got = app.on_frame_thread(lambda: app.host.edit_layout({"op": "activate", "pane": "mapping"}))
     assert ok, got
     stage = Stage(app, CanvasStage(app, browser).page)
     page_probe.settle(browser, 2)
-    stage.until("!!document.querySelector('#mapping .map-frame')")
+    page_probe.open_output(browser)
     stage.page.evaluate("[...document.querySelectorAll('#mapping button')].find(b => b.textContent === 'Input').click()")
     stage.until("!!document.querySelector('#mapping circle[data-key]')")
     time.sleep(0.5)

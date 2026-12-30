@@ -309,7 +309,7 @@ def test_the_view_menu_offers_a_projector_window_for_a_combine():
     ctx = {"projector_outputs": [{"id": "comb", "name": "Wall", "screen": None}],
            "projector_screens": [{"n": 1, **UHD._asdict()}]}
     view = menu.build("main", ctx)["menus"][2]["items"]
-    pw = next(i for i in view if i.get("label") == "Projector window")
+    pw = next(i for i in view if i.get("label") == "Output on a screen")
     wall = next(i for i in pw["items"] if i.get("label") == "Wall")
     assert wall["items"][0]["args"]["id"] == "comb"
 

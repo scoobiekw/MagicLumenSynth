@@ -1,4 +1,4 @@
-"""The Canvas view's Mappings list controls (#465, #290's stage 1, docs/adr/0011): each row's
+"""The Output list's controls for All outputs (#465, #974, #290's stage 1, docs/adr/0011): each row's
 colour swatch (the palette, sending the `colour` edit), Solo and Hide (the page's view state: not
 saved, not undoable, gone after a reload; a hidden Mapping is neither drawn nor counted in the
 shading, its output untouched), Lock (the `lock` edit: saved, so it survives a reload; a locked

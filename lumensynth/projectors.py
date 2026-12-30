@@ -13,7 +13,7 @@ A Mapping keeps the screen it shows on in its `mapping.screen` (mapping.py):
 never taking by a fallback a screen another Mapping's window is on (#350); with none of those
 connected it opens as an ordinary window instead, so a changed rig never blocks a show. Found by
 size alone, its status says its screen isn't connected. With
-"window": false (or no screen) nothing opens. The View menu sets it ("Projector window"), and
+"window": false (or no screen) nothing opens. The View menu sets it ("Output on a screen"), and
 Esc on the window closes it, and only it, as the menu's Close does; Ctrl+Shift+D on it calls
 on_toggle, as on a Full Screen window (the host switches every projector off, and back on), and
 Ctrl+Shift+B on_blackout (the host's master Blackout, blackout.py).
@@ -185,9 +185,9 @@ class Projectors:
     def why_not(self):
         """Why there are no projector windows here, or None."""
         if self.backend is None and self.platform != "win32":
-            return "Projector windows are Windows only for now"
+            return "Outputs open on a screen only on Windows for now"
         if not self.enabled:
-            return "No projector windows: MagicLumenSynth is running headless"
+            return "No output opens on a screen: MagicLumenSynth is running headless"
         return self._error
 
     def show(self, owner, screen, texture):
@@ -250,7 +250,7 @@ class Projectors:
                 self.monitors = [Monitor(*m) for m in monitors]
                 self._gone = {h: n for h, n in self._gone.items() if n >= listed_at}
         except Exception as e:                  # no GLFW, or it won't start
-            self._error = f"Projector windows can't start: {e}"
+            self._error = f"Outputs' windows can't start: {e}"
             for owner in asking:
                 self._set(owner, None, error=self._error)
             return
@@ -280,7 +280,7 @@ class Projectors:
                 except Exception as e:
                     self._failed[owner] = (monitor, now + LIST_EVERY)
                     self._set(owner, monitor.name if monitor else None,
-                              error=f"couldn't open the projector window: {e}")
+                              error=f"couldn't open its window: {e}")
                     continue
                 self._failed.pop(owner, None)
             try:

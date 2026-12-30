@@ -70,14 +70,14 @@ Test picture ─┬► Left match (Color)   ─► picture1 ┐
 ## Try this
 
 - Turn on **Edit** (E): the three surfaces' outlines show in the **Splitter output**, one per
-  tile. In the Outputs pane's Output view, click **Right projector (tile 3)**'s top-left corner
+  tile. In the Outputs window's Output view, click **Right projector (tile 3)**'s top-left corner
   handle and nudge it up with the arrows (Shift for 10 px): the outline crosses into tile 1, so
   that light would land on the left projector. Ctrl+Z.
-- Set **Check: gray** in the Outputs pane head: each tile shows flat gray through its soft
+- Set **Check: gray** in the Outputs window head: each tile shows flat gray through its soft
   edges. On the wall, the three should add up to one even gray.
 - Lower **Middle match**'s **Value** to 0.9: tile 2 dims. On a rig whose middle projector is
   brighter than the others, this matches it (use the projector's own menu first).
-- With the controller connected, open **View > Projector window > Quad splitter** on its
+- With the controller connected, open **View > Output on a screen > Quad splitter** on its
   3840 × 2160 screen, and follow [the run sheet](../projector-test-plan.md).
 
 ## With what's new
