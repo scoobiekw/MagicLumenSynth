@@ -210,13 +210,15 @@ class Maker:
             raise Unbound(next((str(b[field]) for b in binds if b and b.get(field)), "nothing"))
         return out
 
-    def make(self, name, widget, binds, frame, colour, key="", inside=None):
+    def make(self, name, widget, binds, frame, colour, key="", inside=None, size=None):
         """The nodes (touchosc_wire.tree's) of a control named `name` that plays `binds`, one entry
         for each tab its page's group follows ({"address"}, or {"x", "y"}; None: hidden there), for
         `widget` of the document: its kind (a float's is made a fader: layout_tree makes it the
         rest), its settings and its label, standing at `frame` in its group. The control is first, its
         name's label (<name>_name, or a button's <name>_label) after it. `key` tells its nodes' ids
-        from any other control's; `inside`: a button's name in it, or under it (None: where it fits).
+        from any other control's; `inside`: a button's name in it, or under it (None: where it fits);
+        `size`: its group's, which the panel a colour's button opens covers (a dropdown's opens over
+        the top PAGE_H of its page, where pages edited so far have it).
         Raises Unbound when nothing it plays is in the patch, ValueError when its kind can't play it."""
         e, settings = touchosc_export, widget.get("settings") or {}
         tempo = next((a for b in binds if b and (a := b.get("address")) in TEMPO), None)
@@ -231,7 +233,7 @@ class Maker:
         slots = [self._slot(name, self._params("choice" if off else kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]
         slot = slots[0]
         x, y, w, h = (int(round(v)) for v in frame)
-        frame = (x, y, w, h)
+        frame, size = (x, y, w, h), tuple(int(round(v)) for v in size) if size else (e.SIZE[0], e.PAGE_H)
         follow = e._follow(slots, [s.text for s in slots])
         text = slot.text if len(slots) == 1 or widget.get("label") else " / ".join(s.text for s in slots)
         if kind == "fader":
@@ -255,7 +257,9 @@ class Maker:
             nodes = e._row_nodes(self.pp, name, slot, frame, colour, named=False)
             nodes.append(e.label(name + "_name", text, (x, y - e.HEAD_H, w, e.HEAD_H), 12, follow=follow))
         elif kind == "colour_pad":
-            nodes = e.colour_nodes(name, slot, frame, colour, text, follow, picker=bool(settings.get("picker")))
+            nodes = ([*e._swatch_nodes(name, slot, frame, text, follow), e._swatch_panel(self.pp, name, slot, frame, colour, size)]
+                     if settings.get("popout")
+                     else e.colour_nodes(name, slot, frame, colour, text, follow, picker=bool(settings.get("picker"))))
         elif kind == "text":                        # shown, not typed: what the parameter says now
             shown = e.partial("VALUE", "STRING", "text")
             nodes = [e.node("LABEL", name, frame, [e.prop("outline", "b", True), e.prop("textSize", "i", 14 if h < 40 else 18),

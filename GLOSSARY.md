@@ -698,7 +698,7 @@ A page in the controller's Inputs ▾ menu with a Color picker for each color ma
 _Avoid_: palette page
 
 **Color picker**:
-A controller's control for one color: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colors under it. A color pad added in the layout editor before there was one is the pad alone.
+A controller's control for one color: a button in the color it is now, which opens the picker over the page: a pad (hue across, black to white upwards), a Saturation fader beside it and the patch's Saved colors under it. A tap anywhere else closes it. One on a page edited before there was a button stands open on the page, and a color pad added before there was a picker is the pad alone.
 _Avoid_: color wheel
 
 **Saved colors**:
