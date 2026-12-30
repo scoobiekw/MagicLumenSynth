@@ -544,7 +544,7 @@ def test_where_there_are_no_projector_windows_nothing_opens_and_it_says_why():
     assert not s["showing"] and "headless" in s["error"]
     assert p.screen_list() == []
     off = projectors.Projectors(platform="linux", enabled=True)
-    assert "Windows only" in off.why_not()
+    assert "only on Windows" in off.why_not()
 
 
 def test_identify_shows_each_screens_number_on_it_for_a_few_seconds():

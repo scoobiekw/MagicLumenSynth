@@ -1649,7 +1649,7 @@ const mappingPane = (() => {
         + `the wheel ${mouseNav.wheel === "pan" ? "pans" : "zooms"}, F fits. Ctrl+Z / Ctrl+Y undo and redo the last output changed here, `
         + "E edit on the output, T test card.";
     } else if (flat()) {
-      short = "Drawn straight: place the viewport by its numbers, or drag it on the Input view. Fit to a surface gives it corners.";
+      short = "Drawn straight: place the viewport by its numbers, or drag it in Input or All outputs. Fit to a surface gives it corners.";
       long = "For an LED wall or a screen. The wheel zooms, F fits, T shows the test card.";
     } else if (drawing) {
       short = long = "Drawing a mask: click its points; clicking the first closes it, Esc cancels, Backspace drops the last.";

@@ -254,7 +254,8 @@ def test_another_projector_obeys_the_edit_lock_and_adds_a_mapping_of_its_own(app
         wizard.step(3)
         wizard.press("next")
         wizard.press("next")
-        fifth = wizard.step(5)
+        # offered once the page has heard that the Fit step turned Fit to a surface on (#973)
+        fifth = wizard.until(lambda w: w["step"] == 5 and "blend" in w["buttons"], "step 5, with the blend helper")
         assert fifth["buttons"]["blend"][:2] == ["Show the blend helper", "wall unchanged"]
         wizard.press("blend")
         assert wizard.js("document.querySelectorAll('#mapping .blend-list.wiz-flash').length") == 1
