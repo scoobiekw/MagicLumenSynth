@@ -188,6 +188,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/transport/locate <s>       jump there (also .../position <s>, as feedback sends it)
     /lumensynth/transport/rate <x>         show seconds a second, -4..4
     /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
+    /lumensynth/cues/go, /back, /reset     the cue list (cues.py): start the next cue or the one before
+                                           (Triggers), or have the next Go start the first
+    /lumensynth/cues/goto <n>              start cue n, 1 the first; feedback sends the running one at
+                                           /lumensynth/cues/current and the next at /next, 0: none
     /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
                                            ones it switched off back on (Ctrl+Shift+D, as
                                            Resolume's "disable outputs")
@@ -327,6 +331,8 @@ from . import combine as combine_module
 from . import compositor as compositor_module
 from . import controller_flag
 from . import controller_layout
+from . import cue_deck
+from . import cues as cues_module
 from . import edit_lock
 from . import edit_room
 from . import edits as edits_module
@@ -388,6 +394,7 @@ from .manifest import ManifestError
 from .manifest import NewerModule
 from .manifest import Registry
 from .measurements import Measurements
+from .media_host import MAX_STEP
 from .messages import PREFIX
 from .messages import ControlMonitor
 from .messages import IgnoredLog
@@ -438,7 +445,7 @@ INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide",
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
-HOST_IDS = ("transport", saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+HOST_IDS = ("transport", cues_module.FIELD, saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
 
 
@@ -810,6 +817,8 @@ class Host:
         self.clock.add_source(self.link)
         self.clock.update(self.time)
         self.transport = transport_module.Transport()   # the show position (transport.py, ADR 0002)
+        self.cue_list = cues_module.CueList()   # which cue is running (cues.py); the cues are the patch's
+        self._cues_time = None              # the time of the last frame it stepped to
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
         self.dmx = None                     # DMX in (dmx.DmxIn, the app's; tests give fakes) for DMX In
         self.audio_settings = None          # callable: the Audio settings (the app's), an Audio In's default device
@@ -1192,6 +1201,8 @@ class Host:
             self.clock.restart = restart
             self.clock.quantize = quantize
             self.transport.load(settings["transport"])
+            self.cue_list.reset()               # a patch opens with no cue running
+            self._cues_time = None
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
@@ -1216,6 +1227,11 @@ class Host:
                                          perform_module.FIELD: fields.pop(perform_module.FIELD)})
             if perform_module.FIELD in kept:
                 fields[perform_module.FIELD] = kept[perform_module.FIELD]
+        if cues_module.FIELD in fields:             # the cue list plays only Media the patch has
+            kept = cues_module.prune({"instances": [{"id": i} for i in instances],
+                                      cues_module.FIELD: fields.pop(cues_module.FIELD)})
+            if cues_module.FIELD in kept:
+                fields[cues_module.FIELD] = kept[cues_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
                 "saved_colours": saved_colours_module.read(patch.get(saved_colours_module.FIELD)),
                 "clock": self.clock.read(patch.get("clock")),
@@ -1714,6 +1730,7 @@ class Host:
                     self._trimming = True
                 self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
             self._edit_lock.step(self.shown_outputs, time.monotonic())
+            self._step_cues()
             self._land_triggers()
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
@@ -2517,6 +2534,10 @@ class Host:
             done = self.transport.handle(name[len(transport_module.ADDRESS):], args)
             if done is not None:
                 return done
+        if name.startswith(cues_module.ADDRESS):
+            done = self.cue_list.handle(name[len(cues_module.ADDRESS):], args, cues_module.of(self.fields))
+            if done is not None:
+                return done
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -2713,7 +2734,9 @@ class Host:
             out = [*({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
                      for a, t in TEMPO_NAMES.items()),
                    *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
-                     for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO)))]
+                     for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO))),
+                   *({"address": cues_module.ADDRESS + t, "instance": None, "trigger": f"cue_{t}", "quantize": "immediate"}
+                     for t in (cues_module.TRIGGERS if cues_module.of(self.fields) else ()))]
             for inst in (self.graph.instances.values() if self.graph else ()):
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
@@ -4158,6 +4181,8 @@ class Host:
                 self.fields[groups_module.FIELD] = groups_module.rename(self.fields[groups_module.FIELD], inst.id, new)
             if perform_module.FIELD in self.fields:         # its Perform view entries follow it
                 self.fields[perform_module.FIELD] = perform_module.rename(self.fields[perform_module.FIELD], inst.id, new)
+            if cues_module.FIELD in self.fields:            # and its cues
+                self.fields[cues_module.FIELD] = cues_module.rename(self.fields[cues_module.FIELD], inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             if new != inst.id:                              # Viewers following it follow it (#401)
@@ -4344,6 +4369,32 @@ class Host:
         with self.lock:
             return copy.deepcopy(perform_module.of(self.fields))
 
+    def _deck(self):
+        """What the cue list works the running patch through (cue_deck.Deck, host locked)."""
+        return cue_deck.Deck(self.graph, lambda inst, p, value: self._fire(inst, p, "immediate", value))
+
+    def _step_cues(self):
+        """Start the cue whose time has come (host locked), before the frame's Triggers land: what it
+        fires lands with them."""
+        cues, last = cues_module.of(self.fields), self._cues_time
+        self._cues_time = self.time
+        if not cues:
+            return
+        dt = 0.0 if last is None else min(max(self.time - last, 0.0), MAX_STEP)    # as the Media step
+        if self.cue_list.step(cues, dt, self._deck()):
+            self._changed()
+
+    def cues(self):
+        """The cue list for the page (cues.py): {"cues": [{"id", "media", "end", "name"?, "problem" (why it
+        wouldn't play, or None)}], "current" and "next" (places, 1 the first; 0: none), "remaining"
+        (seconds left of the running one's clip, or None)}."""
+        with self.lock:
+            cues, deck = cues_module.of(self.fields), self._deck()
+            at, following = self.cue_list.place(cues), self.cue_list.next(cues)
+            return {"cues": [{**c, "problem": deck.problem(c["media"])} for c in cues],
+                    "current": 0 if at is None else at + 1, "next": 0 if following is None else following + 1,
+                    "remaining": None if at is None else deck.remaining(cues[at]["media"])}
+
     def history(self):
         """What the node graph's Undo and Redo would take: {"undo": its step's label, or None,
         "redo": likewise} (Edit > Undo Remove Pattern 3)."""
@@ -4436,6 +4487,9 @@ class Host:
         self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
         if perform_module.of(edited):
             self.fields[perform_module.FIELD] = plain_copy(perform_module.of(edited))
+        self.fields.pop(cues_module.FIELD, None)        # the cue list as edited
+        if cues_module.of(edited):
+            self.fields[cues_module.FIELD] = plain_copy(cues_module.of(edited))
         self.fields.pop(controller_layout.FIELD, None)  # the Layout document as edited (the builder's, #688)
         if controller_layout.of(edited):
             self.fields[controller_layout.FIELD] = plain_copy(controller_layout.of(edited))
@@ -5176,6 +5230,7 @@ class Host:
                     (BEATS_PER_BAR, [int(self.clock.beats_per_bar)]), (CLOCK_SOURCE, [self._clock_source()])]
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
+            out += self.cue_list.controls(cues_module.of(self.fields))
             out += saved_colours_module.feedback(self.saved_colours)
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),
                     (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]

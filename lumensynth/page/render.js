@@ -329,6 +329,7 @@ function render(s) {
   dmxPanel.update(s);
   oscMonitorPanel.update();
   nowPlayingPanel.update();
+  cuesPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
   canvasPane.update(s);
