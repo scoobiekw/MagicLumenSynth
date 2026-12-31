@@ -146,6 +146,12 @@ They can only read it. The link has a code of its own, which can't open or play 
 links given out so far. The page is on port 9111 unless you change it there. If it loses the connection it says so, and after
 15 seconds shows no times rather than wrong ones. A phone's screen may sleep: set its auto-lock to stay on.
 
+### A countdown for someone on stage
+
+With a **Countdown** in the patch, that page also has a **Stage timer** link: the time left, filling the screen, over the
+time of day. It turns amber for the last 30 seconds and red for the last 10, then shows the Countdown's message. Turn the
+device on its side for the largest digits. If the network drops it says so and counts on by itself.
+
 ## Movement: Modulators
 
 Press **~** beside a parameter to make it move by itself.

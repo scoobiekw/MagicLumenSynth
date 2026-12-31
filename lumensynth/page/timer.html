@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Stage timer</title>
+<!-- One Countdown of the running patch, filling the screen, for someone on stage (now_playing_page.py).
+     It asks for the time left and counts on by itself in between, so a dropped network doesn't stop it:
+     a Countdown goes to a time of day, which this device's clock keeps well enough for a whole show.
+     Along the bottom, the time of day on the computer the app runs on, so the two always agree.
+     It shows what the module shows (countdown.shown): rounded up, no unit it doesn't need, then its message. -->
+<style>
+  :root { --clock: 20vh; }              /* the time of day's share of the screen, along the bottom */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font-family: system-ui, sans-serif; }
+  body.soon { color: #ffb454; }
+  body.last { background: #b00000; color: #fff; }
+  #time { position: fixed; inset: 0 0 var(--clock) 0; display: flex; align-items: center; justify-content: center; text-align: center;
+          font-weight: 700; line-height: 1.1; white-space: pre; font-variant-numeric: tabular-nums; }
+  #clock { position: fixed; left: 0; right: 0; bottom: 0; height: var(--clock); display: flex; align-items: center; justify-content: center;
+           color: #b8bec8; font-weight: 600; font-size: min(13vh, 9vw); font-variant-numeric: tabular-nums; white-space: pre; }
+  body.last #clock { color: #fff; }
+  #said { position: fixed; left: 0; right: 0; top: 0; padding: 6px max(10px, env(safe-area-inset-left)); text-align: center;
+          background: #ffb454; color: #000; font: 600 18px/1.3 system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="time"></div>
+<div id="clock" aria-label="Time of day"></div>
+<div id="said" role="status" hidden></div>
+<script>
+"use strict";
+const asked = new URLSearchParams(location.search), of = asked.get("of"), url = "/now?k=" + encodeURIComponent(asked.get("k") || "");
+const EVERY = 500, LOST = 3000;         // ms: between askings; without an answer until it says so
+const SOON = 30, LAST = 10;             // s left from which it turns amber, and red
+const time = document.getElementById("time"), said = document.getElementById("said"), clock = document.getElementById("clock");
+let midnight = null, zero = null, message = "", known = false, heard = Date.now(), asking = false, refused = false, fitted = "";
+
+function shown(left) {                  // countdown.shown
+  if (left <= 0) return null;
+  const n = Math.ceil(left), two = v => String(v).padStart(2, "0");
+  const d = Math.floor(n / 86400), h = Math.floor(n / 3600) % 24, m = Math.floor(n / 60) % 60, s = n % 60;
+  return d ? `${d}d ${two(h)}:${two(m)}:${two(s)}` : h ? `${h}:${two(m)}:${two(s)}` : m ? `${m}:${two(s)}` : String(s);
+}
+function timeOfDay(ms) {                // as this device writes times: 10:22:41 PM, or 22:22:41
+  const s = Math.floor((ms / 1000 % 86400 + 86400) % 86400);
+  return new Date(2000, 0, 1, Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60).toLocaleTimeString([], {hour: "numeric", minute: "2-digit", second: "2-digit"});
+}
+function fit(text) {                    // as large as the screen takes. By the digits' places, so 1:11 is no larger than 1:58
+  const like = `${text.replace(/\d/g, "8")}|${innerWidth}x${innerHeight}`;
+  if (like === fitted) return;
+  fitted = like;
+  const probe = Object.assign(document.createElement("span"), {textContent: text.replace(/\d/g, "8") || " "});
+  probe.style.cssText = "position:absolute;visibility:hidden;font-size:100px;white-space:pre";
+  time.append(probe);
+  time.style.fontSize = `${100 * Math.min(0.94 * innerWidth / probe.offsetWidth, 0.96 * time.clientHeight / probe.offsetHeight)}px`;
+  probe.remove();
+}
+function draw() {
+  const left = zero === null ? null : (zero - Date.now()) / 1000;           // this device's clock runs on while it sleeps
+  const count = left === null ? null : shown(left), text = left === null ? "" : count === null ? message : count;
+  if (time.textContent !== text) time.textContent = text;
+  fit(text);
+  const day = midnight === null ? "" : timeOfDay(Date.now() - midnight);
+  if (clock.textContent !== day) clock.textContent = day;
+  document.body.className = count === null ? "" : left <= LAST ? "last" : left <= SOON ? "soon" : "";
+  const silent = Date.now() - heard > LOST;
+  const say = refused ? "This link no longer works: ask for the new QR code"
+    : silent ? (zero === null ? "Not connected" : "Not connected: counting on by itself")
+    : known && zero === null ? "No countdown is running" : "";
+  if (said.textContent !== say) said.textContent = say;
+  said.hidden = !say;
+}
+async function ask() {
+  if (asking || refused) return;
+  asking = true;
+  const sent = Date.now(), stop = new AbortController(), late = setTimeout(() => stop.abort(), 4000);
+  try {
+    const r = await fetch(url, {signal: stop.signal, cache: "no-store"});
+    if (r.status === 403) refused = true;
+    else if (r.ok) {
+      const answer = await r.json(), now = Date.now(), timers = answer.timers || [];
+      const timer = of ? timers.find(t => t.id === of) : timers[0];
+      heard = now;
+      known = true;
+      if (typeof answer.clock === "number") {
+        const start = (sent + now) / 2 - answer.clock * 1000;
+        if (midnight === null || Math.abs(start - midnight) > 150 + (now - sent) / 2) midnight = start;
+      }
+      if (!timer) zero = null;
+      else {
+        const at = (sent + now) / 2 + (timer.remaining - answer.age) * 1000;       // it was read halfway through the asking, near enough
+        // a slow answer places it less surely than the last one did: only a real difference moves it
+        if (zero === null || Math.abs(at - zero) > 150 + (now - sent) / 2) zero = timer.remaining > 0 ? at : Math.min(at, now);
+        message = timer.message;
+      }
+    }
+  } catch (e) { /* the app or the network has gone: `said` says so */ }
+  clearTimeout(late);
+  asking = false;
+  draw();
+}
+setInterval(ask, EVERY);
+setInterval(draw, 50);
+addEventListener("resize", draw);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) ask(); });     // a tablet woken up
+ask();
+</script>
+</body>
+</html>

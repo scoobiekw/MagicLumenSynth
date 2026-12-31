@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Now playing</title>
 <!-- The read-only page of the running Media, for others in the production (now_playing_page.py,
-     scoobiekw/MagicLumenSynth#905). It asks for the list and draws it: there is nothing here to press. -->
+     scoobiekw/MagicLumenSynth#905). It asks for the list and draws it: there is nothing here to press
+     but a link to each Countdown's stage timer (timer.html), which can only be read too. -->
 <style>
   :root { --line: #262a31; --dim: #a0a7b2; --warn: #ffb454; --good: #6bd68f; }
   body { margin: 0; padding: 10px max(10px, env(safe-area-inset-left)) 20px max(10px, env(safe-area-inset-right));
          background: #0b0c0e; color: #eceff4; font: 16px/1.35 system-ui, sans-serif; }
   h1 { font-size: 15px; font-weight: 600; color: var(--dim); margin: 0 0 8px; }
   #lost { background: var(--warn); color: #000; font-weight: 700; padding: 8px 10px; border-radius: 6px; margin-bottom: 8px; position: sticky; top: 4px; z-index: 1; }
+  #timers a { display: block; margin: 0 0 10px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; color: inherit; font-weight: 600; text-decoration: none; }
   [hidden] { display: none !important; }
 </style>
 <link rel="stylesheet" href="page/now_playing.css">
@@ -19,14 +21,23 @@
 <body>
 <h1>Now playing</h1>
 <div id="lost" role="status" hidden></div>
+<div id="timers"></div>
 <div id="list"></div>
 <script src="page/now_playing.js"></script>
 <script>
 "use strict";
 const list = document.getElementById("list"), lost = document.getElementById("lost"), view = nowPlayingView(list);
-const url = "/now?k=" + encodeURIComponent(new URLSearchParams(location.search).get("k") || "");
+const code = encodeURIComponent(new URLSearchParams(location.search).get("k") || ""), url = "/now?k=" + code;
 const EVERY = 500, LOST = 3000, UNKNOWN = 15000;        // ms: between askings; without an answer until it says so, and until it shows no time
 let heard = performance.now(), asking = false, refused = false;
+let linked = "";
+function links(timers) {                               // to each Countdown's stage timer
+  const now = JSON.stringify(timers.map(t => [t.id, t.name]));
+  if (now === linked) return;
+  linked = now;
+  document.getElementById("timers").replaceChildren(...timers.map(t => Object.assign(document.createElement("a"),
+    {href: `/timer?k=${code}&of=${encodeURIComponent(t.id)}`, textContent: `Stage timer: ${t.name}`})));
+}
 async function ask() {
   if (asking || refused) return;
   asking = true;
@@ -37,6 +48,7 @@ async function ask() {
     else if (r.ok) {
       const answer = await r.json(), now = performance.now();
       heard = now;
+      links(answer.timers || []);
       view.take(answer, (sent + now) / 2);              // it was read halfway through the asking, near enough
     }
   } catch (e) { /* the app or the network has gone: `lost` says so */ }
