@@ -13,8 +13,27 @@ const cuesPanel = (() => {
   async function set(change) {
     const cues = doc.cues.map(({problem, ...c}) => c);
     change(cues);
+    doc = {...doc, cues};                   // an edit right behind this one starts from it, not the last poll's list
     const r = await api("/api/edit", {edits: [{op: CFG.cues.op, cues}]});
     msg.textContent = r.ok === false ? r.error : "";
+  }
+  // A cue's own MIDI button: it learns the cue's id, not its place, so the list can be put in another order.
+  function cueLearn(c) {
+    const addr = CFG.cues.address + CFG.cues.start, args = [c.id];
+    const wrap = el("span", {className: "midi"}), learn = el("button", {className: "small"});
+    const clear = el("button", {className: "small", textContent: "×", title: "Clear this cue's mappings"});
+    const mine = a => JSON.stringify(a || []) === JSON.stringify(args);
+    learn.onclick = () => api("/api/midi/learn", learn.classList.contains("learning") ? {address: null} : {address: addr, args});
+    clear.onclick = () => api("/api/midi/clear", {address: addr, args});
+    wrap.append(learn, clear);
+    wrap.update = midi => {
+      const learning = midi.learning === addr && mine(midi.learning_args), all = (midi.mappings || []).filter(m => m.target === addr && mine(m.args));
+      learn.classList.toggle("learning", learning);
+      setText(learn, learning ? "…" : all.length ? all.map(controlName).join(" · ") : "MIDI");
+      learn.title = learning ? "Press a note or button on your MIDI controller (click or Esc to stop)" : "MIDI learn: a note or button that starts this cue";
+      clear.hidden = !all.length;
+    };
+    return wrap;
   }
   function build() {
     box = el("div", {className: "box", id: "cues"});
@@ -62,9 +81,10 @@ const cuesPanel = (() => {
       const gone = el("button", {className: "small", textContent: "×", title: "Remove this cue (Undo brings it back)"});
       gone.onclick = () => set(cues => { cues.splice(i, 1); });
       const problem = el("div", {className: "problem"});
-      row.append(start, mark, name, which, end, move("↑", i - 1, "Move up"), move("↓", i + 1, "Move down"), gone, problem);
+      const learn = cueLearn(c);
+      row.append(start, mark, name, which, end, learn, move("↑", i - 1, "Move up"), move("↓", i + 1, "Move down"), gone, problem);
       list.append(row);
-      rows.push({row, mark, problem});
+      rows.push({row, mark, problem, learn});
     });
     if (!rows.length) list.append(el("div", {className: "module", textContent: media(s).length
       ? "Add a cue for each clip. Wire each Media to an input of one Bus router, and its Program to your Output"
@@ -80,6 +100,7 @@ const cuesPanel = (() => {
       r.row.classList.toggle("current", i === at);
       r.row.classList.toggle("next", i === next);
       setText(r.mark, i === at ? "RUNNING" : i === next ? "NEXT" : "");
+      r.learn.update(s.midi || {});
       setText(r.problem, (doc.cues[i] || {}).problem || "");
     });
     go.disabled = !following;

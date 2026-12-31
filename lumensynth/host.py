@@ -190,6 +190,8 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
     /lumensynth/cues/go, /back, /reset     the cue list (cues.py): start the next cue or the one before
                                            (Triggers), or have the next Go start the first
+    /lumensynth/cues/start <id>            start the cue with that id, wherever it is in the list (what
+                                           a cue's MIDI button learns)
     /lumensynth/cues/goto <n>              start cue n, 1 the first; feedback sends the running one at
                                            /lumensynth/cues/current and the next at /next, 0: none
     /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
@@ -326,6 +328,7 @@ import moderngl
 import numpy as np
 
 from . import blackout as blackout_module
+from . import bus_router
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import compositor as compositor_module
@@ -1730,8 +1733,7 @@ class Host:
                     self._trimming = True
                 self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
             self._edit_lock.step(self.shown_outputs, time.monotonic())
-            self._step_cues()
-            self._land_triggers()
+            self._step_cues(self._land_triggers())
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
             self.graph.blackout = self.blackout.step(self.clock.beat)     # the Outputs' level
@@ -2736,7 +2738,9 @@ class Host:
                    *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
                      for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO))),
                    *({"address": cues_module.ADDRESS + t, "instance": None, "trigger": f"cue_{t}", "quantize": "immediate"}
-                     for t in (cues_module.TRIGGERS if cues_module.of(self.fields) else ()))]
+                     for t in (cues_module.TRIGGERS if cues_module.of(self.fields) else ())),
+                   *({"address": cues_module.ADDRESS + cues_module.START, "instance": None, "trigger": "cue_start",
+                      "quantize": "immediate", "args": ["cue"]} for _ in cues_module.of(self.fields)[:1])]
             for inst in (self.graph.instances.values() if self.graph else ()):
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
@@ -2882,20 +2886,24 @@ class Host:
     def _land_triggers(self):
         """Land the Triggers whose point the master clock has reached, in the order they were
         fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
-        (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them."""
+        (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them. Returns
+        the cuts the Bus routers' Programs were given: [(router id, the input it had, its new one)]."""
         beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
         self._release_held(live)
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
         self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
-        changed = False
+        changed, program, cuts = False, bus_router.BUSES[0], []
         for _, inst, tid, value in due:
             if id(inst) not in live:        # gone with a patch that loaded since: dropped
                 continue
             p = inst.manifest.parameter(tid)
             if p is None:                   # a per-port parameter whose port has gone since
                 continue
+            was = inst.values.targets[program] if is_bus_router(inst) else None
             if p.type != "trigger":
                 changed = self._land_value(inst, tid, value) or changed
+                if was is not None and tid == program:
+                    cuts.append((inst.id, was, inst.values.targets[program]))
                 continue
             inst.values.set(tid, [])
             if p.fade is not None:
@@ -2905,6 +2913,8 @@ class Host:
                 inst.values.set(p.swaps[0], [b])
                 inst.values.set(p.swaps[1], [a])
                 changed = True
+                if was is not None:
+                    cuts.append((inst.id, was, inst.values.targets[program]))
             if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
                 for pid, value in self._held.pop(id(inst), (inst, {}))[1].items():
                     if inst.manifest.parameter(pid) is not None:
@@ -2913,6 +2923,7 @@ class Host:
                 fn(inst.id, tid)
         if changed:
             self._changed()
+        return cuts
 
     def _preset_message(self, name, args):
         """/lumensynth/<instance>/preset/save|recall <name>, else None."""
@@ -4371,17 +4382,25 @@ class Host:
 
     def _deck(self):
         """What the cue list works the running patch through (cue_deck.Deck, host locked)."""
-        return cue_deck.Deck(self.graph, lambda inst, p, value: self._fire(inst, p, "immediate", value))
+        def fire(inst, tid):
+            inst.values.set(tid, [])
+            for fn in list(self.trigger_listeners):
+                fn(inst.id, tid)
 
-    def _step_cues(self):
-        """Start the cue whose time has come (host locked), before the frame's Triggers land: what it
-        fires lands with them."""
+        def cut(router, n):             # now, in place of any cut still waiting for its beat or bar
+            self._queued = [q for q in self._queued if not (q[1] is router and q[2] == bus_router.BUSES[0])]
+            router.values.set(bus_router.BUSES[0], [n])
+        return cue_deck.Deck(self.graph, fire, cut)
+
+    def _step_cues(self, cuts):
+        """Start the cue whose time has come (host locked), once the frame's Triggers and the operator's
+        `cuts` (_land_triggers) have landed."""
         cues, last = cues_module.of(self.fields), self._cues_time
         self._cues_time = self.time
-        if not cues:
+        if not cues and self.cue_list.current is None:
             return
         dt = 0.0 if last is None else min(max(self.time - last, 0.0), MAX_STEP)    # as the Media step
-        if self.cue_list.step(cues, dt, self._deck()):
+        if self.cue_list.step(cues, dt, self._deck(), cuts):
             self._changed()
 
     def cues(self):

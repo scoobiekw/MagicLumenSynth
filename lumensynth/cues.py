@@ -15,14 +15,18 @@ Media's `loop`, `off_air` and Restart, and the `program` of the Bus router its p
   waiting for the Bus router's quantize;
 - the next cue's Media waits off air at its first frame, already decoded (off_air "stop"), and so
   does one the list has left;
+- a Bus router cut by hand to a cue's input (its button, on the page or a controller) starts that
+  cue, unless it is on already: so an intro's button launches the intro and what follows it;
 - "next" starts the next cue on the frame its clip's time is up, so no frame is missed or held. It
   waits, on the last frame, while the next Media can't show anything (its file is missing, or still
   opening), and while the cue isn't on Program: the list never takes Program back from the operator.
 
-The operator's side, each also over OSC and (Go, Back and Reset) by MIDI learn:
+The operator's side, each also over OSC and (all but goto) by MIDI learn:
     /lumensynth/cues/go            start the next cue (at the end of the list: nothing)
     /lumensynth/cues/back          start the one before
     /lumensynth/cues/goto <n>      start cue n, 1 the first
+    /lumensynth/cues/start <id>    start the cue with that id, wherever it now is in the list: what a
+                                   cue's own MIDI button learns, so moving it changes nothing
     /lumensynth/cues/reset         the next Go starts the first cue; what is on screen stays
 Feedback sends /lumensynth/cues/current and /next, the cues' places in the list (0: none).
 
@@ -32,6 +36,7 @@ The edit op (edits.py; compiles nothing, one step of Undo):
     {"op": "set_cues", "cues": [...]}      the whole list, as it is to be; a cue without an id is new
 """
 from .manifest import ManifestError
+from .messages import first_number
 from .messages import number
 
 FIELD = "cues"                      # the patch's field, and the id the host's addresses take
@@ -41,6 +46,7 @@ OPS = (SET,)
 ENDS = ("next", "loop", "hold")
 END_NAMES = {"next": "Next cue", "loop": "Loop", "hold": "Hold last frame"}     # as the pane lists them
 TRIGGERS = {"go": "Go", "back": "Back", "reset": "Reset"}                       # and what fires them
+START = "start"                     # the Trigger of one cue, fired with its id
 MAX_CUES = 200
 
 
@@ -143,11 +149,13 @@ class CueList:
     def handle(self, word, args, cues):
         """Apply /lumensynth/cues/<word>: (ok, why), or None for a word it doesn't know. The cue
         starts on the next frame (step)."""
+        if word not in (*TRIGGERS, START, "goto"):
+            return None
+        if word in TRIGGERS and args and (args[0] is False or first_number(args) == 0):
+            return True, ""                     # a button's release
         if word == "reset":
             self.reset()
             return True, ""
-        if word not in ("go", "back", "goto"):
-            return None
         if not cues:
             return False, "the patch has no cues"
         waiting = self.place(cues, self.wanted) if self.wanted is not None else None    # Go twice within a frame: two on
@@ -158,6 +166,9 @@ class CueList:
             at = self.place(cues) if waiting is None else waiting
             to = (self.at if at is None else at) - 1
             why = "no cue before this one"
+        elif word == START:
+            to = self.place(cues, number(args[0])) if len(args) == 1 and number(args[0]) is not None else None
+            why = "not a cue's id"
         else:
             n = number(args[0]) if len(args) == 1 else None
             to = int(n) - 1 if n is not None and n == int(n) else None
@@ -167,12 +178,29 @@ class CueList:
         self.wanted = cues[to]["id"]
         return True, ""
 
-    def step(self, cues, dt, deck):
-        """Before a frame `dt` seconds after the last one is drawn: start the cue asked for, or the
-        next one if the running one's clip is over by this frame. True if one started."""
+    def launched(self, cues, cuts, deck):
+        """The place of the cue the operator's `cuts` start ([(Bus router id, the input it had, the
+        input it was cut to)], this frame's), or None: the first cue on that input, unless the cut
+        changed nothing and one of that input's is running."""
+        to, at = None, self.place(cues)
+        for router, was, now in cuts:
+            on = [n for n, c in enumerate(cues) if deck.on(c["media"], router, now)]
+            if on and (was != now or at not in on):
+                to = on[0]
+        return to
+
+    def step(self, cues, dt, deck, cuts=()):
+        """Before a frame `dt` seconds after the last one is drawn: start the cue asked for, the one
+        whose input the operator cut a Bus router to (`cuts`: launched), or the next one if the
+        running one's clip is over by this frame. True if which cue runs has changed."""
         to = self.place(cues, self.wanted) if self.wanted is not None else None
         self.wanted = None
         at = self.place(cues)
+        gone = at is None and self.current is not None
+        if gone:                                # removed from the list: its id may come round again
+            self.current = None
+        if to is None and cuts:
+            to = self.launched(cues, cuts, deck)
         if to is None and at is not None and cues[at]["end"] == "next" and at + 1 < len(cues):
             if deck.over(cues[at]["media"], dt) and deck.can_show(cues[at + 1]["media"]):
                 to = at + 1
@@ -188,7 +216,7 @@ class CueList:
         following = self.next(cues)
         if following is not None and (at is None or cues[following]["media"] != cues[at]["media"]):
             deck.line_up(cues[following]["media"])
-        return to is not None
+        return gone or to is not None
 
     def controls(self, cues):
         """[(address, [args])] for feedback."""

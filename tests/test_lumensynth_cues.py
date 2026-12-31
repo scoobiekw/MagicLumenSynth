@@ -19,6 +19,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import controller_browser  # noqa: E402
 import page_probe  # noqa: E402
 from gl_context import check_context  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
@@ -30,9 +31,13 @@ from lumensynth import edits  # noqa: E402
 from lumensynth import graph_history  # noqa: E402
 from lumensynth import layout as layout_module  # noqa: E402
 from lumensynth import menu as menu_module  # noqa: E402
+from lumensynth import web_controller  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.media_host import MediaService  # noqa: E402
+from lumensynth.osc import OscServer  # noqa: E402
+from test_lumensynth_media import FakeStream  # noqa: E402
+from test_lumensynth_media import make_wav  # noqa: E402
 from test_lumensynth_media import srgb_encode  # noqa: E402
 from test_lumensynth_media_transport import free_port  # noqa: E402
 
@@ -55,6 +60,9 @@ class FakeDeck:
 
     def go_round(self, media, on):
         self.did.append(("loop" if on else "once", media))
+
+    def on(self, media, router, n):
+        return (router, n) == ("r", "abc".index(media) + 1)
 
     def over(self, media, dt):
         return media in self.finished
@@ -355,6 +363,90 @@ def test_a_saved_list_a_rename_undo_and_the_feedback(host, clips):
     assert host.patch()["cues"][1]["media"] == "walkin"
 
 
+def pressed(host, n):
+    """The router's button for input n, as the page and a controller press it."""
+    tell(host, "/lumensynth/r1/program", n)
+    step(host, 1)
+    return host.cues()["current"]
+
+
+def test_a_router_button_starts_the_cue_on_that_input_and_the_list_runs_on_from_it(host, clips):
+    patch = rig(cues=[{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}])
+    patch["instances"][3]["params"]["quantize"] = "immediate"
+    show(host, clips, patch)
+    decoded(host, "m1")
+    assert pressed(host, 1) == 1 and picture(host) == ("intro", 0)
+    step(host, 10)
+    assert pressed(host, 1) == 1 and host.cues()["remaining"] < 0.85     # on already: it plays on
+    step(host, 5 * INTRO)
+    assert host.cues()["current"] == 2                                    # by itself, which is no press
+    step(host, 20)
+    assert pressed(host, 3) == 2                                          # an input with no cue starts nothing
+    assert pressed(host, 1) == 1 and host.cues()["remaining"] == pytest.approx(INTRO / 10, abs=FRAME)
+    assert pressed(host, 2) == 2
+    tell(host, "/lumensynth/r1/preview", 1)
+    tell(host, "/lumensynth/r1/take")
+    step(host, 1)
+    assert host.cues()["current"] == 1 and value(host, "r1", "program") == 1       # and so does a Take
+
+
+def test_a_go_replaces_a_cut_still_waiting_for_its_bar(host, clips):
+    show(host, clips)
+    tell(host, "/lumensynth/r1/program", 3)             # the rig's quantize: the next bar
+    tell(host, GO)
+    step(host, 30)
+    assert host.clock.beat >= 1 and value(host, "r1", "program") == 1
+    host.set_time(host.time + 5)
+    host.run_frame()
+    assert value(host, "r1", "program") != 3
+
+
+def test_a_buttons_release_starts_nothing(host, clips):
+    show(host, clips)
+    for args in ([1.0], [0.0], [False]):
+        assert tell(host, GO, *args)
+    step(host, 1)
+    assert host.cues()["current"] == 1
+
+
+def test_a_cue_added_after_the_running_one_is_removed_isnt_running(host, clips):
+    show(host, clips)
+    listed = host.patch()["cues"]
+    for left in (listed[:1], []):
+        tell(host, cues.ADDRESS + "start", 2) if left else tell(host, GOTO, 1)
+        step(host, 1)
+        assert host.cues()["current"]
+        host.apply_edits([{"op": "set_cues", "cues": left}])
+        step(host, 1)
+        host.apply_edits([{"op": "set_cues", "cues": [*left, {"media": "m2", "end": "loop"}]}])
+        step(host, 1)
+        assert host.cues()["current"] == 0 and host.cues()["next"] == len(left) + 1
+
+
+def test_a_cue_is_started_by_its_id_wherever_it_is_in_the_list(host, clips):
+    show(host, clips)
+    listed = host.patch()["cues"]
+    host.midi_map.learn(cues.ADDRESS + "start", [2])
+    host.midi_map.cancel()
+    host.apply_edits([{"op": "set_cues", "cues": listed[::-1]}])
+    assert tell(host, cues.ADDRESS + "start", 2) and not tell(host, cues.ADDRESS + "start", 9)
+    step(host, 1)
+    assert host.cues()["current"] == 1 and value(host, "r1", "program") == 2
+
+
+def test_a_sound_file_stops_when_its_cue_is_left(host, clips, tmp_path, monkeypatch):
+    monkeypatch.setattr(MediaService, "audio_factory", FakeStream)
+    show(host, (make_wav(str(tmp_path / "bed.wav"), 1.0), clips[1]), ends=("loop", "loop"))
+    step(host, 2)
+    assert value(host, "m1", "playing") is False        # lined up, not heard yet
+    tell(host, GO)
+    step(host, 3)
+    assert value(host, "m1", "playing") is True
+    tell(host, GO)
+    step(host, 2)
+    assert value(host, "m1", "playing") is False and value(host, "m2", "playing") is True
+
+
 # ---------------------------------------------------------------- the pane
 
 def until(page, expression, wanted, seconds=15):
@@ -392,15 +484,49 @@ def test_the_pane_builds_the_list_and_go_runs_the_intro_into_the_loop(tmp_path, 
             until(page, marks, "NEXT,")
             chosen = "[...document.querySelectorAll('#cues select')].map(s => s.selectedOptions[0].textContent).join()"
             assert page.evaluate(chosen) == "Intro (intro.avi),Next cue,Loop (loop.avi),Loop"
+            page.evaluate("(() => { const n = document.querySelector('#cues input[type=text]'); n.value = 'Opener'; n.onchange();"
+                          " [...document.querySelectorAll('#cues select.end')][1].onchange(); })()")     # two edits at once
+            until(page, "[...document.querySelectorAll('#cues input[type=text]')].map(n => n.value).join()", "Opener,")
             page.evaluate(f"{button('Go')}.click()")
             until(page, marks, "RUNNING,NEXT")
             until(page, marks, ",RUNNING")                  # a second later, by itself
             until(page, f"{button('Go')}.disabled", True)   # the end of the list
             page.evaluate(f"{button('Back')}.click()")
             until(page, marks, "RUNNING,NEXT")
-            page.evaluate("[...document.querySelectorAll('#cues .cue-row button')].find(b => b.textContent === '×').click()")
+            page.evaluate("document.querySelector('#cues button[title^=\\'Remove this cue\\']').click()")
             until(page, marks, "NEXT")
         assert [c["media"] for c in app.host.patch()["cues"]] == ["m2"]
     finally:
         app.stop()
         app.join()
+
+
+# ---------------------------------------------------------------- the web controller
+
+@controller_browser.in_a_browser
+def test_a_tap_on_the_controllers_lit_program_button_launches_the_cue_on_that_input(host, clips):
+    """Input 1 is what a patch opens on, so its button is lit before the intro was ever played."""
+    patch = rig(cues=[{"id": 1, "media": "m1", "end": "loop"}, {"id": 2, "media": "m2", "end": "loop"}])
+    patch["instances"][3]["params"].update(quantize="immediate", program=1)
+    show(host, clips, patch)
+    controller = web_controller.WebController(host, OscServer(host), "QNDRVR", title=lambda: "Show")
+    assert controller.start(0, bind="127.0.0.1"), controller.error
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k=QNDRVR", size=(1024, 768), gpu=False) as page:
+            def until(done):
+                end = time.monotonic() + controller_browser.WAIT
+                while not done():
+                    assert time.monotonic() < end, host.cues()
+                    step(host, 1)
+                    time.sleep(0.02)
+            until(lambda: page.evaluate("!!(window.__lumen && window.__lumen.root) && document.body.className === 'on'"))
+            page.evaluate("(() => { const each = n => { if (n.type === 'RADIO' && / .*[/]r1[/]program /.test(n.props.tag)) window.row = n;"
+                          " n.children.forEach(each); }; each(__lumen.root); return 0; })()")
+            until(lambda: page.evaluate("row.vals.x") == 0)
+            tap = "(() => {{ row.set('touch', true, 'touch'); row.set('x', {}, 'touch'); row.set('touch', false, 'touch'); return 0; }})()".format
+            assert host.cues()["current"] == 0
+            for n in (0, 1, 0):
+                page.evaluate(tap(n))
+                until(lambda n=n: host.cues()["current"] == n + 1 and page.evaluate("row.vals.x") == n)
+    finally:
+        controller.stop()

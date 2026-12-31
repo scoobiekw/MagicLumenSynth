@@ -1255,7 +1255,7 @@ class App:
                                "shape_names": dict(SHAPE_NAMES), "restarts": list(RESTARTS),
                                "scale": list(SCALE), "start": START},
                 "midi_learn": learnable(),
-                "cues": {"ends": dict(cues.END_NAMES), "triggers": dict(cues.TRIGGERS), "address": cues.ADDRESS, "op": cues.SET},
+                "cues": {"ends": dict(cues.END_NAMES), "triggers": dict(cues.TRIGGERS), "address": cues.ADDRESS, "start": cues.START, "op": cues.SET},
                 "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
