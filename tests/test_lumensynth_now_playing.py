@@ -617,6 +617,44 @@ def test_the_stage_timer_fills_the_screen_and_counts_on_with_the_network_gone():
         page.stop()
 
 
+IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"      # its Safari's own
+
+
+@browser
+@pytest.mark.parametrize("size", [(1180, 820), (820, 1180)])
+def test_the_stage_timer_opens_on_an_ipad_with_how_to_keep_its_screen_on(size):
+    """At the side, or along the bottom held upright, over nothing, until its OK; a computer isn't told."""
+    timer = {"id": "c1", "name": "Doors", "remaining": 3725.5, "message": ""}
+    page = now_playing_page.NowPlayingPage(lambda: {"age": 0.0, "lines": [], "timers": [timer], "clock": 0.0}, VIEW)
+    assert page.start(0, bind="127.0.0.1")
+    edge = lambda name, side: f"document.getElementById('{name}').getBoundingClientRect().{side}"      # noqa: E731
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{page.port}/timer?k={VIEW}&of=c1", size=size, gpu=False) as b:
+            until(b, "!!(document.getElementById('time') || {}).textContent", True)
+            assert b.evaluate("document.getElementById('awake').hidden") is True
+            whole = f"[{edge('time', 'width')}, {edge('time', 'height')}, {edge('clock', 'bottom')}]"
+            alone = b.evaluate(whole)
+            b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+            b.call("Emulation.setUserAgentOverride", userAgent=IPAD)
+            b.evaluate("window.old = 1")
+            b.call("Page.reload")
+            until(b, "!window.old && !!(document.getElementById('time') || {}).textContent", True)
+            said = b.evaluate("document.getElementById('awake').textContent")
+            assert "iPad's Settings > Display & Brightness > Auto-Lock, choose Never" in said and "Low Power Mode" in said
+            wide = size[0] > size[1]
+            for name in ("time", "clock"):
+                assert b.evaluate(f"{edge(name, 'right')} - {edge('awake', 'left')}" if wide else f"{edge(name, 'bottom')} - {edge('awake', 'top')}") <= 0.5, name
+            assert b.evaluate(f"{edge('awake', 'width')} / innerWidth" if wide else f"{edge('awake', 'height')} / innerHeight") < 0.3
+            assert b.evaluate("(a => a.scrollHeight <= a.clientHeight && a.scrollWidth <= a.clientWidth)(document.getElementById('awake'))") is True
+            wide, high = b.evaluate("(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('time'));"
+                                    " const q = r.getBoundingClientRect(); return [q.width - document.getElementById('time').clientWidth, q.height - document.getElementById('time').clientHeight]; })()")
+            assert wide <= 0 and high <= 0
+            b.evaluate("document.querySelector('#awake button').click()")
+            assert b.evaluate("document.getElementById('awake').hidden") is True and b.evaluate(whole) == alone
+    finally:
+        page.stop()
+
+
 @browser
 def test_a_timer_that_isnt_there_says_so():
     page = now_playing_page.NowPlayingPage(lambda: {"age": 0.0, "lines": [], "timers": []}, VIEW)
