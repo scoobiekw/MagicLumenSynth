@@ -463,6 +463,27 @@ def test_a_countdown_to_nothing_is_no_timer_and_a_target_changed_is_the_new_time
     assert now_playing.timers(host.graph)[0]["remaining"] == 10
 
 
+def test_the_settings_have_a_code_straight_to_each_countdowns_stage_timer(host, tmp_path, monkeypatch):
+    a_countdown(host, monkeypatch, target="20:01:30")
+    app = App(str(tmp_path / "settings"), (320, 180), port=0, osc_port=0, feedback_port=0, advertise=False)
+    app.host, app.now_playing_page = host, now_playing_page.NowPlayingPage(app.now_playing.read, VIEW)
+    monkeypatch.setattr(now_playing_page, "addresses", lambda: ["127.0.0.1", "10.0.0.2"])
+    assert app.now_playing_status()["timers"] == []                 # not serving: no link to give
+    assert app.now_playing_page.start(0, bind="127.0.0.1")
+    try:
+        port, (timer,) = app.now_playing_page.port, app.now_playing_status()["timers"]
+        assert timer["name"] == "Doors" and timer["urls"] == [f"http://{ip}:{port}/timer?k={VIEW}&of=c1" for ip in ("127.0.0.1", "10.0.0.2")]
+        assert [q[:4] for q in timer["qrs"]] == ["<svg", "<svg"] and timer["qrs"][0] != timer["qrs"][1]
+        status, page = ask(port, timer["urls"][0].split(str(port), 1)[1])
+        assert status == 200 and b"<title>Stage timer</title>" in page
+        host.load_patch({"format": 3, "instances": [{"id": "c" * 200, "module": "countdown", "params": {"target": "20:01:30"}}], "wires": []})
+        run(host, 0.0)
+        assert app.now_playing_status()["timers"] == [] and app.now_playing_status()["qrs"]     # too long for a code: the rest stays
+    finally:
+        app.now_playing_page.stop()
+        app.host = None
+
+
 # ---------------------------------------------------------------- the pane and its menu
 
 def test_the_pane_is_one_of_every_patchs_and_starts_hidden():

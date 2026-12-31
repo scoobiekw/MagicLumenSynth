@@ -311,6 +311,18 @@ await pending; out.push({...now(), locked, says: el("controllerNow").children[0]
     assert new["locked"] and not new["busy"] and new["error"] == "" and "WXYZ" in new["says"]        # one change at a time
 
 
+def test_the_now_playing_page_shows_each_stage_timers_own_qr_code_under_its_name(tmp_path):
+    (seen,) = serve_run(tmp_path, """
+ST.now_playing_serving = {running: true, port: 9111, error: "", viewers: 0, urls: ["http://10.0.0.2/?k=A"], qrs: ["<svg>page</svg>"],
+  timers: [{name: "Doors", urls: ["http://10.0.0.2/timer?k=A&of=c1"], qrs: ["<svg>doors</svg>"]},
+           {name: "Midnight", urls: ["http://10.0.0.2/timer?k=A&of=c2"], qrs: ["<svg>midnight</svg>"]}]};
+await settingsDialog("Now playing page");
+out.push({page: el("nowPlayingQr").innerHTML, timers: [0, 1].map(k => el(`stageTimer${k}Qr`).innerHTML),
+          url: el("stageTimer1Url").textContent, names: el("nowPlayingNow").children.filter(c => c.tagName === "H4").map(c => c.textContent)});""", None)
+    assert seen == {"page": "<svg>page</svg>", "timers": ["<svg>doors</svg>", "<svg>midnight</svg>"],
+                    "url": "http://10.0.0.2/timer?k=A&of=c2", "names": ["Stage timer: Doors", "Stage timer: Midnight"]}
+
+
 def test_a_link_or_its_button_clicked_shows_its_own_qr_code(tmp_path):
     first, clicked, back = serve_run(tmp_path, """
 ST.controller_serving = {running: true, port: 9110, error: "", clients: [], urls: ["http://172.16.0.5", "http://10.0.0.2"],

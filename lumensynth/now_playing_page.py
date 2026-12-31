@@ -45,6 +45,11 @@ def page_url(host, port, code):
     return f"http://{host}:{port}/?k={quote(code)}"
 
 
+def timer_url(link, instance_id):
+    """The stage timer of the Countdown `instance_id`, on the page whose link (page_url) is `link`."""
+    return f"{link.replace('/?k=', '/timer?k=', 1)}&of={quote(instance_id)}"
+
+
 class _Server(tcp_port.HttpServer):
     """At most MAX_CONNECTIONS at once, so a crowd (or a flood) costs a bounded number of threads."""
 

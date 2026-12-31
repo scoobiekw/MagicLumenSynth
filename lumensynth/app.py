@@ -339,7 +339,8 @@ HTTP API (JSON in and out):
                               "qrs": an SVG of each URL's QR code} (App.controller_status) or
                               null before frames run; "now_playing": {"on", "port", "code"} (settings.read_now_playing:
                               the read-only page, #905), "now_playing_default", "now_playing_serving": {"running",
-                              "port", "error", "urls", "viewers", "qrs"} (App.now_playing_status) or null; "touchosc_rig":
+                              "port", "error", "urls", "viewers", "qrs", "timers": [{"name", "urls", "qrs"}], each Countdown's
+                              stage timer} (App.now_playing_status) or null; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
@@ -448,6 +449,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import now_playing
 from . import page_source
 from . import page_state
 from . import patch as patch_file
@@ -566,6 +568,7 @@ from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
 from .now_playing import Reader
 from .now_playing_page import NowPlayingPage
+from .now_playing_page import timer_url
 from .old_names import Names
 from .osc import ADDRESS_HELP
 from .osc import OSC_PORT
@@ -2628,12 +2631,19 @@ class App:
 
     def now_playing_status(self):
         """File > Settings > Now playing page: NowPlayingPage.status with "qrs", an SVG of each
-        link's QR code, or None before frames run."""
+        link's QR code, and "timers", the same for each Countdown's stage timer: [{"name", "urls",
+        "qrs"}], none while it isn't serving. None before frames run."""
         page = self.now_playing_page
         if page is None:
             return None
         out = page.status()
-        out["qrs"] = [qr.svg(url) for url in out["urls"]]
+        out["qrs"], out["timers"] = [qr.svg(url) for url in out["urls"]], []
+        for t in now_playing.timers(self.host.graph if self.host is not None else None) if out["urls"] else ():
+            urls = [timer_url(url, t["id"]) for url in out["urls"]]
+            try:
+                out["timers"].append({"name": t["name"], "urls": urls, "qrs": [qr.svg(url) for url in urls]})
+            except ValueError:              # an id too long for a QR code: the page's own link still opens it
+                log.info("no QR code for the stage timer of %s: its link is too long", t["name"])
         return out
 
     def new_now_playing_code(self):
