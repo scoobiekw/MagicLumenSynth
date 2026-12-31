@@ -53,7 +53,11 @@ const projectorList = (() => {
     const on = has.length > 0 && has.every(Boolean);
     return {window, off, on, partly: !on && has.some(Boolean)};
   }
-  function choose(id, value) {
+  // the output takes the size of its screen, [w, h] px (outputTakesSize), from the state as last heard
+  const takeSize = (id, size) => said(id, outputTakesSize(state.instances.find(i => i.id === id), size, state.canvas), {});
+  async function choose(id, value) {
+    const to = value === "window" ? null : screenOf(value), inst = state.instances.find(i => i.id === id);
+    if (to && outputUnsized(inst)) await outputTakesSize(inst, [to.width, to.height], state.canvas);     // refused (locked): it keeps its size
     const l = line(id), screen = value === "window" ? {} : fields(screenOf(value));
     const open = l.window || (l.kind === "none" && !l.off);
     const now = {kind: "window", ...switches(l, true, open, l.off), stored: screen,
@@ -337,5 +341,5 @@ const projectorList = (() => {
     lockLine.append(lockWords, unlock);
     return {list: root, add: adder, state: lockLine};
   }
-  return {element, card, update};
+  return {element, card, update, takeSize};
 })();

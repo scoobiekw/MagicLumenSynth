@@ -2200,17 +2200,22 @@ const mappingPane = (() => {
       return li;
     }));
   }
-  function viewportEdit(what, value) {      // a number typed, or the 1:1 switch (#972)
+  function viewportEdit(what, value) {      // a number typed, Fill canvas, the 1:1 switch (#972), or its screen's size
     const cur = surface(current);
     if (!cur || !mid) return;
+    if (what === "screen") return void projectorList.takeSize(mid, value);
     edit([{id: mid, surface: cur.id, ...(what === "pixels" ? {op: "map_surface", pixels: value}
       : {op: "map_points", which: "from", points: value.map(([x, y], i) => [i + 1, x, y])})}]);
+  }
+  function offScreen() {                    // its screen's [w, h] px, while its window shows there at another size; or null
+    const {output} = state.instances.find(i => i.id === mid) || {}, own = output && output.projector;
+    return (own && own.showing && own.fit) || null;
   }
   function drawFields() {
     const cur = surface(current), idle = e => document.activeElement !== e;
     const shut = !cur || locked(cur);
     viewport.show(cur ? {key: `${mid}/${cur.id}`, points: cur.from, size: info.input_size, output: info.size,
-                         shape: viewportShape(cur, info.size, fitted()), pixels: cur.pixels, why: (info.no_one_to_one || {})[cur.id], disabled: shut} : null);
+                         shape: viewportShape(cur, info.size, fitted()), pixels: cur.pixels, why: (info.no_one_to_one || {})[cur.id], screen: offScreen(), disabled: shut} : null);
     for (const f of Object.values(fields).flat()) f.disabled = shut;
     fields.rotate.disabled = fields.scale.disabled = false;
     if (!cur) return;

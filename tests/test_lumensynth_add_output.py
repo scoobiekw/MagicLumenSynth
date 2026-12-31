@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import page_probe  # noqa: E402
 from lumensynth import mapping as mapping_module  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
+from lumensynth.new_output import filling  # noqa: E402
 from lumensynth.new_output import free_place  # noqa: E402
 from test_lumensynth_projector_list import LEFT  # noqa: E402
 from test_lumensynth_projector_list import Page  # noqa: E402
@@ -45,6 +46,17 @@ STRIPES = ["pattern1", "picture"]
     ((1920, 1080), (3840, 2160), [], None)])                                                # larger than the canvas
 def test_the_next_free_place_is_the_first_from_the_top_left_that_overlaps_none(canvas, size, taken, place):
     assert free_place(canvas, size, taken) == place
+
+
+@pytest.mark.parametrize("canvas, size, x, y, w, h", [
+    ((1280, 720), (1280, 800), 64, 0, 1152, 720),               # a 16:10 projector: the sides are cut, not barred
+    ((1280, 720), (3840, 600), 0, 260, 1280, 200),              # a strip: the top and bottom
+    ((1280, 720), (3840, 2160), 0, 0, 1280, 720),               # the canvas's own shape: all of it
+    ((1280, 720), (1366, 768), 0, 0, 1280, 720),                # and one within a pixel of it
+    ((1080, 1920), (1920, 1080), 0, 656, 1080, 608), ((4, 4), (16000, 10), 0, 1, 4, 1)])
+def test_an_output_larger_than_the_canvas_is_filled_from_the_middle_of_it_in_its_own_shape(canvas, size, x, y, w, h):
+    corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+    assert filling(canvas, size) == [pytest.approx([px / canvas[0], py / canvas[1]]) for px, py in corners]
 
 
 # ---------------------------------------------------------------- adding one
@@ -111,9 +123,9 @@ def test_the_place_is_free_of_the_viewports_on_the_same_picture_only(app):  # no
 
 def test_one_larger_than_the_canvas_or_with_no_room_left(app):  # noqa: F811
     load(app, wide(canvas=(1280, 720)))
-    whole = add(app, "screen", at(LEFT))                            # 1920 × 1200: 1:1 would show black round it
-    assert viewport(app, whole) == (None, [0, 0, 1280, 720])
-    unlocked(app, whole)
+    larger = add(app, "screen", at(LEFT))                           # 1920 × 1200: 1:1 would show black round it
+    assert viewport(app, larger) == (None, [64, 0, 1216, 720])      # its shape: nothing stretched, the sides cut
+    unlocked(app, larger)
     feed = add(app, "ndi")                                          # a feed has no size of its own: the canvas's
     assert (params(app, feed)["width"], params(app, feed)["height"]) == (1280, 720)
     assert viewport(app, feed) == ([0, 0], [0, 0, 1280, 720])       # no free place: over the other
@@ -222,6 +234,11 @@ class Window(Page):
         assert self.js(f"""(() => {{ const s = document.querySelector({selector!r}), o = [...s.options].find(o => o.textContent.startsWith({text!r}));
           if (!o || s.disabled) return false; s.value = o.value; s.onchange(); return true; }})()"""), (selector, text, self.list())
 
+    def to_screen(self, iid, n):
+        self.wait(f"""(() => {{ const s = document.querySelector('#mapping .proj-list > li[data-id="{iid}"] > select');
+          if (!s || s.disabled || ![...s.options].some(o => o.value === '{n}')) return false; s.value = '{n}'; s.onchange(); return true; }})()""",
+                  f"screen {n} chosen for {iid}")
+
     def click(self, iid, what):
         self.js(f"""document.querySelector('#mapping .proj-list > li[data-id="{iid}"] {what}').click()""")
 
@@ -262,6 +279,47 @@ def test_the_window_adds_outputs_changes_their_picture_and_removes_them(app):  #
         page.click(second, ".proj-remove")
         until(app, lambda got: list(got) == [first], "the second removed")
         page.wait("document.querySelectorAll('#mapping .proj-list > li').length === 1", "its row gone")
+
+
+SCREEN_SIZE = "[...document.querySelectorAll('#mapping .viewport button.screen')].filter(e => !e.hidden && !e.disabled).map(e => e.textContent)[0]"
+
+
+@needs_browser
+def test_a_screen_gives_an_output_its_size_and_the_viewport_its_shape(app):  # noqa: F811
+    """On a canvas of another shape than the screen: no black bars, and nothing stretched."""
+    def size(iid):
+        return params(app, iid)["width"], params(app, iid)["height"]
+
+    warped = {"surfaces": [{"id": "surface1", "to": [[0.1, 0], [1, 0], [1, 1], [0, 1]]}], "fit": True}
+    load(app, wide(mapping("map1", "New", send_over="nothing"), box("map2", "Set", "mapping", params={"send_over": "nothing", "width": 1280, "height": 720}),
+                   box("map3", "Fitted", "mapping", params={"send_over": "nothing"}, mapping=warped),
+                   wires=[wire("pattern1", "picture", i, "picture1") for i in ("map1", "map2", "map3")], canvas=(1280, 720)))
+    with page_probe.Browser(app.url, gpu=False) as b:
+        page = Window(app, b, 4)
+        page.wait("document.querySelectorAll('#mapping .proj-list > li').length === 3", "the rows")
+        page.to_screen("map1", 2)
+        until(app, lambda _: open_on(app).get("map1") == "EPSON" and size("map1") == (1920, 1200), "the screen's size, on it")
+        until(app, lambda _: viewport(app, "map1") == (None, [64, 0, 1216, 720]), "its shape")
+
+        page.to_screen("map2", 3)            # it has a size of its own: kept, with a button to change it
+        until(app, lambda _: open_on(app).get("map2") == "EPSON 2", "on screen 3")
+        page.js("mappingList.select('map2', null, false)")
+        assert page.wait(SCREEN_SIZE, "the button") == "Use the screen's size (1920 × 1200)"
+        assert size("map2") == (1280, 720) and viewport(app, "map2") == (None, [0, 0, 1280, 720])
+        assert app.edit([{"op": "lock", "id": "map2", "locked": True}])["ok"]          # its padlock holds the viewport, so the size too
+        page.js("projectorList.takeSize('map2', [1920, 1200])")
+        assert size("map2") == (1280, 720) and viewport(app, "map2") == (None, [0, 0, 1280, 720])
+        assert app.edit([{"op": "lock", "id": "map2", "locked": False}])["ok"]
+        page.wait(SCREEN_SIZE, "the button again")
+        page.js("document.querySelector('#mapping .viewport button.screen').click()")
+        until(app, lambda _: size("map2") == (1920, 1200) and viewport(app, "map2") == (None, [64, 0, 1216, 720]), "its size and shape")
+        page.wait(f"!({SCREEN_SIZE})", "nothing more to take")
+
+        page.js("mappingList.select('map3', null, false)")                          # corners set at the size it has: a screen changes neither
+        page.to_screen("map3", 2)
+        until(app, lambda _: open_on(app).get("map3") == "EPSON", "on screen 2 too")
+        assert "width" not in next(i for i in app.host.patch()["instances"] if i["id"] == "map3")["params"]
+        assert viewport(app, "map3") == (None, [0, 0, 1280, 720])
 
 
 @needs_browser

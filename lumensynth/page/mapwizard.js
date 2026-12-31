@@ -304,6 +304,7 @@ const mapWizard = (() => {
     open: async () => {
       const id = inst.id, [, pick] = screenPick();
       const {name, x, y, width, height} = pick;
+      if (outputUnsized(inst)) await outputTakesSize(inst, [width, height], state.canvas);
       const r = await edit([{op: "map_screen", id, screen: {name, x, y, width, height}}]);
       if (r.ok) { elsewhere.delete(id); went.set(id, 3); }
       return r;

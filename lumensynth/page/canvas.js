@@ -234,6 +234,44 @@ function viewportSet(points, size, i, value) {
   if (i > 1) to[a + 2] = box[a] + value;
   return points.map((p, n) => p.map((v, b) => (b === a ? boxFit(px, box, to)[n][a] / size[a] : v)));
 }
+// The largest part of `box` ([x, y, width, height], canvas px) in the shape `shape`, in its middle and on
+// whole px: what fills an output of that shape, nothing stretched and no black bars. The host's own,
+// for an output being added, is new_output.filling
+function viewportIn([x, y, w, h], shape) {
+  const wide = Math.max(1, Math.min(w, Math.round(h * shape))), high = Math.max(1, Math.min(h, Math.round(w / shape)));
+  return [x + Math.floor((w - wide) / 2), y + Math.floor((h - high) / 2), wide, high];
+}
+// The viewport that fills an output of the shape `shape` from the canvas ([w, h] px), its middle as near
+// as that allows to where `points` had it: its four corners, 0..1
+function viewportFill(points, [w, h], shape) {
+  const box = viewportBox(points, [w, h]), [, , wide, high] = viewportIn([0, 0, w, h], shape);
+  const at = (from, long, all, size) => Math.round(Math.min(Math.max(from + (long - size) / 2, 0), all - size));
+  return viewportCorners([at(box[0], box[2], w, wide), at(box[1], box[3], h, high), wide, high], [w, h]);
+}
+function viewportCorners([x, y, wide, high], [w, h]) {
+  return [[x, y], [x + wide, y], [x + wide, y + high], [x, y + high]].map(p => [p[0] / w, p[1] / h]);
+}
+// An output takes the size of the screen it is on, `size` px: its Width and Height, and, where it is drawn
+// straight (Fit to a surface off), its viewport the shape that gives it, so the picture fills the screen
+// and isn't stretched: the largest part in that shape of what it showed. A 1:1 one stays 1:1 while the
+// canvas ([w, h] px) is large enough. With Fit to a surface on, the viewport is part of a calibration and stays
+async function outputTakesSize(inst, size, canvas) {
+  const {fit, surfaces: [x]} = inst.mapping.mapping;
+  if (fit === false && !(x.pixels && size.every((v, a) => v <= canvas[a]))) {
+    const box = x.pixels ? [0, 0, ...canvas] : viewportBox(x.from, canvas), to = viewportIn(box, size[0] / size[1]);
+    const r = await outputsEdit([{op: "map_points", id: inst.id, surface: x.id, which: "from", hand: true,
+                                  points: viewportCorners(to, canvas).map(([px, py], i) => [i + 1, px, py])}]);
+    if (!r.ok) return r;                    // locked: its size stays too, or the picture would be stretched
+  }
+  for (const [i, id] of ["width", "height"].entries()) await send(paramAddress(inst.id, id), size[i]);
+  return {ok: true};
+}
+// Whether an output's size was never set, so it is still the canvas's: a screen chosen for it gives it
+// the screen's. Not with Fit to a surface on, as its corners were set at the size it has
+function outputUnsized(inst) {
+  return !!(inst && inst.mapping) && inst.mapping.mapping.fit === false
+    && ["width", "height"].every(id => inst.params.some(p => p.id === id && p.following));
+}
 // The shape the viewport of surface `x` keeps, as width over height: its output's ([w, h] px); or,
 // where its corners on the output are an upright rectangle over part of it, that part's. A quarter
 // turn swaps them. Fit to a surface off (`fitted` false), it is drawn straight over all of it
@@ -263,8 +301,9 @@ function viewportOut(x, p) {
 }
 // The controls: {el, show}. show({key: whose, points: its region, size: the canvas [w, h] px, output:
 // its output's [w, h] px, shape (viewportShape's), pixels (when 1:1), why: why it can't be 1:1 (the
-// host's), disabled}) or
-// show(null). send("from", points) for a number typed, send("pixels", [x, y] or null) for the switch
+// host's), screen: the [w, h] px of the screen it is on where that isn't its own size, disabled}) or
+// show(null). send("from", points) for a number typed or Fill canvas, send("pixels", [x, y] or null) for
+// the switch, send("screen", [w, h]) to take the screen's size
 function viewportControls(send) {
   const make = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const el = make("div", {className: "viewport"});
@@ -320,8 +359,16 @@ function viewportControls(send) {
   const onebox = make("label", {title: "One canvas px to one output px: the viewport is the output's size, its pixels "
                                        + "copied, not resampled, and it stays on them when the canvas grows"});
   onebox.append(one, "1:1");
+  const fill = make("button", {type: "button", className: "small fill", textContent: "Fill canvas",
+                               title: "Show the largest part of the canvas in this output's shape: no black bars, nothing stretched. "
+                                      + "The sides, or the top and bottom, are cut where the shapes differ: drag it to choose what"});
+  fill.onclick = () => at && !at.disabled && put("from", viewportFill(at.points, at.size, at.shape));
+  const screen = make("button", {type: "button", className: "small screen", hidden: true,
+                                 title: "Set the output's Width and Height to its screen's, so nothing is scaled to fit it or has black "
+                                        + "bars. With Fit to a surface off, the viewport takes the screen's shape too"});
+  screen.onclick = () => at && !at.disabled && at.screen && send("screen", at.screen);
   const why = make("span", {className: "why dim"});
-  el.append(keepsbox, onebox, why);
+  el.append(keepsbox, onebox, fill, screen, why);
   function show(v) {
     const whose = v ? v.key : "", other = whose !== key;
     if (sent && (other || !v || Date.now() > sent.until || caughtUp(v))) sent = null;
@@ -339,6 +386,10 @@ function viewportControls(send) {
       if (here) input.select();               // Tab from W to H, which W changed: all of it is still typed over
     });
     if (keeps.checked !== viewportKeeps()) keeps.checked = viewportKeeps();
+    fill.disabled = screen.disabled = !v || v.disabled;
+    const takes = v && v.screen ? `Use the screen's size (${v.screen.join(" × ")})` : "";
+    if (screen.hidden !== !takes) screen.hidden = !takes;
+    if (screen.textContent !== takes) screen.textContent = takes;
     one.checked = !!(v && v.pixels);
     one.disabled = !v || v.disabled || (!v.pixels && !!v.why);
     const refused = v && !v.pixels && v.why ? v.why : "";

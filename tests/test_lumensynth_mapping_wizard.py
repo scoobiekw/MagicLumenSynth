@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import page_probe  # noqa: E402
+from lumensynth.new_output import filling  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_projectors import LAPTOP  # noqa: E402
 from test_lumensynth_projectors import PJ  # noqa: E402
@@ -144,6 +145,9 @@ def test_five_steps_from_an_empty_patch(app):
 
         third = wizard.step(3)
         eventually(lambda: windows(app) == [("MagicLumenSynth projector (mapping1)", PJ.name)], "the window opened")
+        sized = app.host.graph.instances["mapping1"].values.targets          # it has the screen's size, and fills it
+        assert (sized["width"], sized["height"]) == (PJ.width, PJ.height)
+        assert app.host.mapping("mapping1")["mapping"]["surfaces"][0]["from"] == filling((64, 48), (PJ.width, PJ.height))
         assert not shown(app, "mapping1", "test_card") and third["buttons"]["card"][1] == "changes the wall now"
         wizard.press("card")
         third = wizard.until(lambda w: "card" not in w["buttons"], "the test card showing")

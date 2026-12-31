@@ -715,6 +715,8 @@ def parameter(p, value, values=None):
            **({"multiline": True} if p.multiline else {})}
     span = values.range(p) if values is not None and p.type == "float" else p.range
     if values is not None:
+        if p.follows:
+            out["following"] = p.id not in values.overrides     # never set here: it is the host's
         out["modulatable"] = values.modulatable(p)
         mod = values.mods.get(p.id)
         if mod is not None:
@@ -1738,7 +1740,7 @@ class App:
                     for p, value in zip(manifest.parameters, values)]
         if v.mods or manifest.plugin is not None or memory:
             return rows()           # a modulated value moves every frame; a plugin renames its own; memory in use
-        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges)), rows)
+        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges), set(v.overrides)), rows)
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "follows_label"

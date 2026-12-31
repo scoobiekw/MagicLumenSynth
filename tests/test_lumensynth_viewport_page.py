@@ -173,6 +173,21 @@ def test_a_typed_place_moves_every_point_and_a_typed_size_scales_from_the_left_o
     assert [v for p in tall for v in p] == pytest.approx([0.1, 0.2, 0.5, 0.2, 0.6, 1.0, 0.1, 1.0])
 
 
+def test_a_viewport_filled_is_the_canvass_largest_part_in_its_outputs_shape_where_it_was():
+    code = page_code("boxOf", "viewportBox", "viewportIn", "viewportFill", "viewportCorners")
+
+    def fill(box, shape, canvas=(1280, 720)):
+        got = node(f"{code}\nconsole.log(JSON.stringify(viewportFill({json.dumps(rect(*box, canvas))}, {json.dumps(canvas)}, {shape})));")
+        (x0, y0), (x1, _), (_, y1), _ = [(x * canvas[0], y * canvas[1]) for x, y in got]
+        return [round(v, 6) for v in (x0, y0, x1 - x0, y1 - y0)]
+
+    assert fill((0, 0, 1280, 720), 1.6) == [64, 0, 1152, 720]                # a 16:10 projector
+    assert fill((0, 100, 320, 200), 1.6) == [0, 0, 1152, 720]                # one at the left stays there
+    assert fill((1000, 0, 500, 720), 1.6) == [128, 0, 1152, 720]             # and one past the right comes back in
+    assert fill((0, 500, 1280, 100), 6.4) == [0, 450, 1280, 200]             # a strip: up and down
+    assert fill((0, 0, 1280, 720), 1366 / 768) == [0, 0, 1280, 720]          # within a pixel of the canvas's shape
+
+
 def test_a_typed_size_opens_a_region_that_has_none():
     line = [[0.1, 0.2], [0.1, 0.2], [0.1, 0.6], [0.1, 0.6]]                 # no width, 200 px high
     wide = viewport(f"viewportSet({line}, [1000, 500], 2, 250)")
@@ -310,6 +325,25 @@ def test_the_numbers_and_the_switch_place_the_viewport_while_editing_is_locked(a
         fields.comes_to(100, 50, 250, 141, None)
         fields.checked(False)
         fields.shows(100, 50, 250, 141)
+
+
+@in_a_browser
+@pytest.mark.parametrize("view", ["all", "to"])
+def test_fill_canvas_takes_the_outputs_shape_and_is_one_undo(app, view):
+    for name, px in (("width", 1280), ("height", 800)):         # on a 640 x 360 canvas
+        app.host.apply_control_message(f"/lumensynth/map1/{name}", [px])
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        stage, fields = opened(app, browser, view)
+        fields.shows(64, 36, 192, 108)
+        stage.page.evaluate("document.querySelector('#mapping .viewport button.fill').click()")
+        fields.comes_to(0, 0, 576, 360, None)               # its middle was at the left: so is this
+        fields.shows(0, 0, 576, 360)
+        fields.type("x", "40")                              # then it is placed by hand
+        fields.comes_to(40, 0, 576, 360, None)
+        for back in ((0, 0, 576, 360), (64, 36, 192, 108)):
+            ok, got = app.on_frame_thread(lambda: app.host.apply_edits([{"op": "outputs_undo"}], outputs=True))
+            assert ok, got
+            fields.comes_to(*back, None)
 
 
 @in_a_browser

@@ -152,7 +152,8 @@ window, or to send over NDI, OMT, or Spout or Syphon. The new output:
 - **Has its screen's resolution, 1:1**, and opens there at once. One that sends has 1920 × 1080, or the canvas's size
   where that is smaller.
 - **Stands on the next free place** of the canvas, from the top left. With no room left it starts at the top left, over
-  the others: drag it where you want it. On a screen larger than the canvas it shows the whole picture, scaled.
+  the others: drag it where you want it. On a screen larger than the canvas it starts as
+  [Fill canvas](#place-a-viewport) makes it.
 
 Each row's second menu picks **the picture** its output shows. With several surfaces, it is the first one's picture.
 **✕** removes the output. **Undo** brings it back with its corners, masks and screen.
@@ -327,6 +328,15 @@ less far with <kbd>Alt</kbd>.
 
 The **Input** view of an open output shows its viewports too. Edges drag alone there as well. With
 [Fit to a surface](#fit-to-a-surface) on, a corner there moves by itself, for a viewport that isn't a rectangle.
+
+**Fill canvas** makes the viewport the largest part of the canvas in the output's shape, so the output has no black bars
+and nothing is stretched. On a 1280 × 720 canvas, a 1280 × 800 projector gets a viewport 1152 × 720: all of the height,
+with some of the left and right cut. Drag it sideways to choose which.
+
+An output with no size of its own takes the screen's when you choose a screen for it, and with
+[Fit to a surface](#fit-to-a-surface) off, a viewport in the screen's shape. If you have set its **width** or
+**height**, they stay, and the picture is scaled to the screen, with black bars where the shapes differ. **Use the
+screen's size** then shows beside the viewport's numbers, and does the same.
 
 Tick **1:1** to send that part of the canvas pixel for pixel, for a projector or an LED wall processor. Set the
 Viewport Out's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied
