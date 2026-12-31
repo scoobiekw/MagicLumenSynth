@@ -9,6 +9,8 @@
   "parameters": [
     {"id": "file", "type": "text", "default": "none", "group": "Media",
      "tip": "A video, audio or image file, or a folder of numbered images (an image sequence). Motion JPEG, DXV, HAP and ProRes play backwards and scrub instantly; H.264 and H.265 do both slowly"},
+    {"id": "then_play", "type": "text", "default": "none", "group": "Media",
+     "tip": "A second file, such as a loop after an intro: the first plays once, then this one starts on the next frame and plays as loop says. restart, stop and off air's stop go back to the first. in_point, out_point and an image sequence's rate are the first file's; sync is the second's. Not for an audio file, nor with follow on; none: just the one file"},
     {"id": "playing", "type": "toggle", "default": true, "group": "Transport"},
     {"id": "play", "type": "trigger", "group": "Transport", "tip": "Play (at its end, with loop once, from the start again)"},
     {"id": "pause", "type": "trigger", "group": "Transport"},

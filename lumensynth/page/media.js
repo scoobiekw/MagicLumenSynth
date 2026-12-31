@@ -131,7 +131,7 @@ function mediaBar(inst) {
       setText(b.querySelector(".slow"), slow ? "slow" : "");
       setTitle(b, no || (slow ? "This file (H.264, H.265 or alike) plays backwards slowly: Motion JPEG, DXV, HAP and ProRes don't\n" : "") + tip);
     }
-    if (rowEls.off_air) setHidden(rowEls.off_air, follows || m.kind === "audio");    // it doesn't apply
+    for (const id of ["off_air", "then_play"]) if (rowEls[id]) setHidden(rowEls[id], follows || m.kind === "audio");    // they don't apply
     const t = Object.fromEntries(measures.map(x => [x.name.slice(x.name.lastIndexOf("/") + 1), x.value]));
     setText(played, mediaTime((t.total || 0) - (t.remaining || 0)));
     setText(remaining, mediaTime(t.remaining || 0));

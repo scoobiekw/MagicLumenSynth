@@ -253,8 +253,8 @@ function control(inst, p) {
         t.onchange();
       };
     }
-    // A Media's file: Browse and Folder open the app window's dialogs (a browser has none: type it)
-    const browse = p.id === inst.names_file ? [false, true].map(folder => {
+    // A Media's files: Browse and Folder open the app window's dialogs (a browser has none: type it)
+    const browse = p.id === inst.names_file || p.id === inst.names_then ? [false, true].map(folder => {
       const b = Object.assign(document.createElement("button"), {className: "small", textContent: folder ? "Folder…" : "Browse…",
         title: folder ? "A folder of numbered images: an image sequence" : "A video, audio or image file"});
       b.onclick = async () => {

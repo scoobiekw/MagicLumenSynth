@@ -1615,7 +1615,7 @@ class App:
                               **({"source": listens.report(), "receives_over": "Audio", "names_source": "device",
                                   "sources": audio_host.device_labels(), "any_source": audio_host.SETTINGS}
                                  if listens else {}),
-                              **({"media": player.report(), "names_file": "file"} if player else {}),
+                              **({"media": player.report(), "names_file": "file", "names_then": "then_play"} if player else {}),
                               **({"countdown": counts.report(), "names_font": "font", "names_time": "target"}
                                  if counts else {}),
                               **({"text_plus": writes.report(), "names_font": "font"} if writes else {}),

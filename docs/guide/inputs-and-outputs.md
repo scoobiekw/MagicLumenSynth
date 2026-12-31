@@ -38,6 +38,15 @@ the button says so.
 A clip you paused yourself stays paused. On a Bus router's Preview, **stop** and **pause** hold the clip, so a Take
 starts it where you cued it. **Off air** doesn't apply to an audio file, or with **follow** on.
 
+### An intro that runs into a loop
+
+1. Choose the intro as a **Media**'s **File**, and the looping clip as its **Then play**.
+2. Leave **Loop** on **loop**.
+
+The intro plays once, and the loop starts on the very next frame. **Loop** is how the second clip plays. **Restart** goes back to
+the intro. To play it from the intro each time you cut to it, set **Off air** to **stop**. The in and out points are the
+intro's. **Then play** doesn't work with an audio file, or with **follow** on.
+
 ### Move a PTZ camera
 
 The **PTZ** module drives a pan, tilt and zoom camera over the network with VISCA, a common camera-control protocol. If

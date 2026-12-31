@@ -32,6 +32,14 @@ only the upload waits until it runs) it:
   "position" (seconds into the file, SECONDS) and "progress" (0..1), all clocked, so a Trigger
   from them needs no settling (measure_triggers.py); an audio file adds "level" (0..1, peak, as
   the audio input's). Opening a file restarts them (Measurements.restart);
+- with `then_play` naming a second file, plays the first once and goes on to that one, which plays
+  as `loop` says: an intro, then its loop. The second is open, with the frame it starts with
+  decoded, before the first ends, and starts at the moment the first one's last frame ends, so no
+  frame is missing, held or shown twice; if it isn't ready by then, the first one's last frame
+  stays until it is. The start is the first file's: restart, stop, an off_air "stop" and playing on
+  from the end all go back there, where its first frame is waiting. `in` and `out` are the first
+  file's, `sync` the second's. Only pictures, and not with `follow` on; a second file that won't
+  open leaves the first to play as `loop` says, and report() says why;
 - asks its Player (media.Player) for the frame at the play head, in the direction it is heading,
   and uploads the nearest one decoded when it has changed. An audio file plays out through
   AudioOut at `volume`.
@@ -69,6 +77,9 @@ class MediaService:
         self.out = None             # AudioOut, once an audio file is open
         self.transport = media.Transport()
         self.opened = None          # (file, sequence_fps) opened
+        self.then = ""              # then_play's file as opened, "" for none
+        self.other = None           # (Media, Player) of the one of the two files that isn't playing
+        self.second = False         # the second file is the one playing (self.media)
         self.ready = False          # the Media's opening is done and the Transport knows it
         self.name = None            # the instance name its Measurements are under
         self.offered = ()           # the Measurement keys offered
@@ -98,6 +109,7 @@ class MediaService:
             self._open(path, fps)
         elif fps != self.opened[1] and self.media is not None and self.media.kind == "sequence":
             self._open(path, fps)           # a folder's frame rate: only an image sequence reopens
+        self._line_up(params, fps)
         self._offer(inst.name)
         m = self.media
         if not self.ready and m is not None and m.ready.is_set():
@@ -107,8 +119,7 @@ class MediaService:
         fired = [self._fired is not None and a != b for a, b in zip(counts, self._fired or counts)]
         self._fired = counts
         waiting = self._held == "stop" and t.position == t.start()
-        t.loop = params["loop"]
-        t.set_points(params["in_point"], params["out_point"])
+        self._shape(t, params)
         play, pause, stop, restart, forwards, backwards = fired
         if (forwards or backwards) and not params["follow"]:
             if self._turn(inst, -1 if backwards else 1):
@@ -126,12 +137,12 @@ class MediaService:
         if pause or stop:
             playing = False
         if stop or restart:
-            t.restart()
+            t = self._rewind(params)
         scrub = float(params["scrub"])
         if self._scrub is not None and scrub != self._scrub:
             t.seek(scrub)
         self._scrub = scrub
-        ok = self.ready and not m.error
+        m, ok = self.media, self.ready and not self.media.error
         show = self.graph.show
         if params["follow"]:                # the show's Transport says where it is (graph.show)
             self._held = None
@@ -146,14 +157,23 @@ class MediaService:
             return
         held = self._hold(inst, params)
         if held == "stop" and self._held != "stop":
-            t.restart()
+            t = self._rewind(params)
             playing, self._ended = playing or self._ended, False
         if held or self._held:              # back on air, its first frame shows the held place
             dt = 0.0
         self._held = held
         if playing and not t.playing and t.loop == "once" and t.measures()["remaining"] == 0:
-            t.restart()                     # played to its end: play starts it again
+            t = self._rewind(params)        # played to its end: play starts it again
         t.playing = playing and ok and not held
+        if t.playing and self._goes_on():
+            left = t.measures()["remaining"]
+            if t.rate and t.span > 0 and dt >= left - 1e-9:     # its last frame ends in this step
+                if self._ready_to_go_on(params):
+                    t, dt = self._change(params), max(0.0, dt - left)
+                    t.playing = True
+                else:                       # it stays on its last frame until the second can start
+                    t.position, dt = t.hi if t.heading() > 0 else t.lo, 0.0
+        m = self.media
         if t.step(dt):
             playing, self._ended = False, True      # once: at its end
         if playing != bool(params["playing"]):
@@ -185,11 +205,82 @@ class MediaService:
 
     def _rate(self, params):
         speed = float(params["speed"])
-        if not params["sync"]:
+        if not params["sync"] or self._goes_on():           # an intro isn't so many beats long: its loop is
             return speed
         bpm, span = float(self.graph.clock.bpm), self.transport.span
         beats = max(1.0, float(params["beats"]))
         return speed * span * bpm / (60.0 * beats) if bpm > 0 and span > 0 else speed
+
+    # ---------------------------------------------------------------- then_play: the second file
+    def _line_up(self, params, fps):
+        """Open the second file, if `then_play` names another now, and keep the frame that the one of
+        the two that isn't playing starts with decoded."""
+        path = "" if params["follow"] else str(params.get("then_play", "")).strip().strip('"')
+        path = "" if path.lower() == media.NO_FILE else path
+        if path != self.then:
+            if self.second:
+                self._change(params).restart()
+            self._drop_other()
+            self.then = path
+            if path:
+                m = media.open_media(path, fps)
+                self.other = m, media.Player(m)
+        if self.other is not None:
+            m, player = self.other
+            if m.ready.is_set() and not m.error and m.frames:
+                player.want(*self._first_frame(m, params, not self.second))
+
+    def _first_frame(self, m, params, second):
+        """(the frame `m` starts with, the way it heads): `second`, as the second file."""
+        t = media.Transport(m.duration)
+        t.rate = float(params["speed"])
+        if not second:
+            t.set_points(params["in_point"], params["out_point"])
+        return m.index_at(t.start()), t.heading()
+
+    def _shape(self, t, params):
+        """The loop mode and the points the file playing has: the first of two plays once."""
+        t.loop = "once" if self._goes_on() else params["loop"]
+        t.set_points(*((0.0, 1.0) if self.second else (params["in_point"], params["out_point"])))
+
+    def _cant_follow(self):
+        """Why the second file can't play after the first, or None (as far as is known yet)."""
+        m = self.other[0] if self.other is not None else None
+        if m is None or not m.ready.is_set() or self.second:
+            return None
+        if m.error:
+            return m.error
+        return "an audio file can't follow, or be followed" if "audio" in (m.kind, self.media.kind) else None
+
+    def _goes_on(self):
+        """Whether the file playing is the first of two."""
+        return self.other is not None and not self.second and self.ready and self._cant_follow() is None
+
+    def _ready_to_go_on(self, params):
+        m, player = self.other
+        return m.ready.is_set() and m.frames > 0 and player.ready(self._first_frame(m, params, True)[0])
+
+    def _change(self, params):
+        """The other of the two files plays from now on, from its start: its Transport."""
+        (self.media, self.player), self.other = self.other, (self.media, self.player)
+        self.second = not self.second
+        t = self.transport = media.Transport(self.media.duration)
+        self._shape(t, params)
+        t.rate = self._rate(params)
+        t.restart()
+        return t
+
+    def _rewind(self, params):
+        """To the start: the first file's. Its Transport."""
+        if self.second:
+            return self._change(params)
+        self.transport.restart()
+        return self.transport
+
+    def _drop_other(self):
+        if self.other is not None:
+            self.other[1].stop()
+        self.other = None
 
     def _open(self, path, fps):
         self._close()
@@ -205,8 +296,7 @@ class MediaService:
         if m.error:
             return
         t = self.transport = media.Transport(m.duration)
-        t.loop = params["loop"]
-        t.set_points(params["in_point"], params["out_point"])
+        self._shape(t, params)
         t.rate = self._rate(params)
         t.restart()
         if m.kind == "audio":
@@ -240,8 +330,8 @@ class MediaService:
         the off_air choice holding it; `bypassed`: its picture isn't shown."""
         measured = t.measures(show_rate)
         values = {f"{self.name}/{k}": v for k, v in measured.items()}
-        self.playing_now = now_playing.times(self.name, self.opened[0], m, t, measured, playing, show_rate, outside, held,
-                                             m.kind == "audio" and float(params["volume"]) > 0, bypassed)
+        self.playing_now = now_playing.times(self.name, self.then if self.second else self.opened[0], m, t, measured, playing,
+                                             show_rate, outside, held, m.kind == "audio" and float(params["volume"]) > 0, bypassed)
         if m.kind == "audio":
             level = 0.0
             if playing and float(params["volume"]) > 0:
@@ -296,12 +386,15 @@ class MediaService:
     def reset(self):
         """After the warm-up: play from where a fresh patch would."""
         self._time = self._held = None
+        if self.second:
+            self._change(self.graph.values(self._owner()))
         self.transport.restart()
 
     def take_over(self, old):
         """Carry on with the old service's file, play head and Measurements (a live edit)."""
         self.pixels.release()
-        for k in ("media", "player", "out", "transport", "opened", "ready", "pixels", "uploaded",
+        self._drop_other()                  # the warm-up's
+        for k in ("media", "player", "then", "other", "second", "out", "transport", "opened", "ready", "pixels", "uploaded",
                   "_fired", "_scrub", "_time", "_held", "_ended", "state", "playing_now"):
             setattr(self, k, getattr(old, k))
         old._handed = True
@@ -319,6 +412,9 @@ class MediaService:
         if m is None:
             return {"status": "", "error": None, "kind": None, "playing": False, **bar}
         error = m.error or (self.player.error if self.player else None) or (self.out.error if self.out else None)
+        cant = self._cant_follow()
+        if not error and cant:
+            error = f"Then play: {cant}"
         return {"status": m.describe(), "error": error, "kind": m.kind, "playing": self.transport.playing, **bar}
 
     def _close(self):
@@ -326,7 +422,9 @@ class MediaService:
             self.player.stop()
         if self.out is not None:
             self.out.close()
+        self._drop_other()
         self.media = self.player = self.out = None
+        self.then, self.second = "", False
 
     def release(self):
         if not self._handed:
