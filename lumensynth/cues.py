@@ -1,0 +1,197 @@
+"""The cue list (scoobiekw/MagicLumenSynth#980, #982): Media played one after another, from outside
+them. Its first use is an intro that plays once and runs straight into a loop.
+
+The patch's "cues" field holds the list, in order:
+    [{"id": 1, "media": "media1", "end": "next"}, {"id": 2, "media": "media2", "end": "loop", "name": "Loop"}]
+- media: the instance id of the Media it plays;
+- end: what happens at the end of the clip (ENDS): the "next" cue starts, it goes round ("loop"),
+  or it stays on its last frame ("hold", as "next" does on the last cue);
+- name: what the Cues pane calls it, if not its Media's name; id: which cue it is while the list is edited.
+A patch without the field has no cues, and the last one removed takes the field away.
+
+It has no part in the modules. It works them as a hand would, through what they already have: a
+Media's `loop`, `off_air` and Restart, and the `program` of the Bus router its picture reaches (cue_deck.py):
+- a cue starting plays its Media from its start and cuts it to Program on that same frame, not
+  waiting for the Bus router's quantize;
+- the next cue's Media waits off air at its first frame, already decoded (off_air "stop"), and so
+  does one the list has left;
+- "next" starts the next cue on the frame its clip's time is up, so no frame is missed or held. It
+  waits, on the last frame, while the next Media can't show anything (its file is missing, or still
+  opening), and while the cue isn't on Program: the list never takes Program back from the operator.
+
+The operator's side, each also over OSC and (Go, Back and Reset) by MIDI learn:
+    /lumensynth/cues/go            start the next cue (at the end of the list: nothing)
+    /lumensynth/cues/back          start the one before
+    /lumensynth/cues/goto <n>      start cue n, 1 the first
+    /lumensynth/cues/reset         the next Go starts the first cue; what is on screen stays
+Feedback sends /lumensynth/cues/current and /next, the cues' places in the list (0: none).
+
+Which cue is running isn't saved: a patch opens with none, and Go starts the first.
+
+The edit op (edits.py; compiles nothing, one step of Undo):
+    {"op": "set_cues", "cues": [...]}      the whole list, as it is to be; a cue without an id is new
+"""
+from .manifest import ManifestError
+from .messages import number
+
+FIELD = "cues"                      # the patch's field, and the id the host's addresses take
+ADDRESS = "/lumensynth/cues/"
+SET = "set_cues"
+OPS = (SET,)
+ENDS = ("next", "loop", "hold")
+END_NAMES = {"next": "Next cue", "loop": "Loop", "hold": "Hold last frame"}     # as the pane lists them
+TRIGGERS = {"go": "Go", "back": "Back", "reset": "Reset"}                       # and what fires them
+MAX_CUES = 200
+
+
+# ---------------------------------------------------------------- the patch
+def of(patch):
+    """The patch's cues (its own list, not a copy); [] when it has none."""
+    found = patch.get(FIELD)
+    return found if isinstance(found, list) else []
+
+
+def _read(cue):
+    """One cue as the patch keeps it, or None if it isn't one."""
+    if not isinstance(cue, dict) or not isinstance(cue.get("media"), str) or cue.get("end") not in ENDS:
+        return None
+    out = {"id": cue.get("id"), "media": cue["media"], "end": cue["end"]}
+    if isinstance(cue.get("name"), str) and cue["name"].strip():
+        out["name"] = cue["name"].strip()
+    return out
+
+
+def _numbered(cues):
+    """`cues`, each with an id (a whole number) of its own: one without, or with another's, gets a new one."""
+    taken = set()
+    for c in cues:
+        if isinstance(c["id"], bool) or not isinstance(c["id"], int) or c["id"] < 1 or c["id"] in taken:
+            c["id"] = None
+        taken.add(c["id"])
+    new = max((i for i in taken if i is not None), default=0)
+    for c in cues:
+        if c["id"] is None:
+            new += 1
+            c["id"] = new
+    return cues
+
+
+def apply(patch, edit, find_instance):
+    """Apply set_cues to `patch` (edits.apply's: its own dict, not its values). Raises ManifestError."""
+    given = edit.get(FIELD)
+    if not isinstance(given, list) or len(given) > MAX_CUES:
+        raise ManifestError(f"a cue list is a list of at most {MAX_CUES} cues")
+    cues = []
+    for cue in given:
+        read = _read(cue)
+        if read is None:
+            raise ManifestError(f"a cue is a Media and what happens at its end ({', '.join(ENDS)}), not {cue!r}")
+        read["media"] = find_instance(patch, read["media"])
+        cues.append(read)
+    patch[FIELD] = _numbered(cues)
+
+
+def prune(patch):
+    """Keep the cues in step with the patch's instances (after every edit batch, and when a patch
+    loads): one that isn't a cue, or whose Media went, goes; none left takes the field away."""
+    if FIELD not in patch:
+        return patch
+    here = {i["id"] for i in patch.get("instances", [])}
+    kept = [c for c in map(_read, of(patch)) if c is not None and c["media"] in here]
+    if kept:
+        patch[FIELD] = _numbered(kept)
+    else:
+        patch.pop(FIELD)
+    return patch
+
+
+def rename(cues, old, new):
+    """The cues (a copy) with instance id `old` renamed `new`."""
+    return [{**c, "media": new if c["media"] == old else c["media"]} for c in cues]
+
+
+def label(edits):
+    """The undo label of a batch that sets the cues (graph_history.label), or None for another."""
+    return "Change the cues" if edits and all(e.get("op") == SET for e in edits) else None
+
+
+# ---------------------------------------------------------------- running it
+class CueList:
+    """Which cue is running, and when the next starts. Its `cues` are the patch's (of), handed in
+    each time, and it works the patch through a cue_deck.Deck, so it is tested without either."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        """None running: the next Go starts the first cue."""
+        self.current = None         # the running cue's id
+        self.at = -1                # its place when it started: where Go carries on if it is removed
+        self.wanted = None          # the id of the cue to start on the next frame
+
+    def place(self, cues, cue_id=None):
+        """The place (0 the first) of the cue `cue_id`, else of the running one; None: none."""
+        want = self.current if cue_id is None else cue_id
+        return None if want is None else next((n for n, c in enumerate(cues) if c["id"] == want), None)
+
+    def next(self, cues):
+        """The place of the cue Go would start, or None at the end of the list."""
+        at = self.place(cues)
+        n = at + 1 if at is not None else max(self.at, 0)     # one removed left its place to the cue after it
+        return n if n < len(cues) else None
+
+    def handle(self, word, args, cues):
+        """Apply /lumensynth/cues/<word>: (ok, why), or None for a word it doesn't know. The cue
+        starts on the next frame (step)."""
+        if word == "reset":
+            self.reset()
+            return True, ""
+        if word not in ("go", "back", "goto"):
+            return None
+        if not cues:
+            return False, "the patch has no cues"
+        waiting = self.place(cues, self.wanted) if self.wanted is not None else None    # Go twice within a frame: two on
+        if word == "go":
+            to = self.next(cues) if waiting is None else waiting + 1
+            why = "at the end of the cue list"
+        elif word == "back":
+            at = self.place(cues) if waiting is None else waiting
+            to = (self.at if at is None else at) - 1
+            why = "no cue before this one"
+        else:
+            n = number(args[0]) if len(args) == 1 else None
+            to = int(n) - 1 if n is not None and n == int(n) else None
+            why = f"not a cue's place, 1 to {len(cues)}"
+        if to is None or not 0 <= to < len(cues):
+            return False, why
+        self.wanted = cues[to]["id"]
+        return True, ""
+
+    def step(self, cues, dt, deck):
+        """Before a frame `dt` seconds after the last one is drawn: start the cue asked for, or the
+        next one if the running one's clip is over by this frame. True if one started."""
+        to = self.place(cues, self.wanted) if self.wanted is not None else None
+        self.wanted = None
+        at = self.place(cues)
+        if to is None and at is not None and cues[at]["end"] == "next" and at + 1 < len(cues):
+            if deck.over(cues[at]["media"], dt) and deck.can_show(cues[at + 1]["media"]):
+                to = at + 1
+        if to is not None:
+            playing, leaving = cues[to]["media"], cues[at]["media"] if at is not None else None
+            if leaving is not None and leaving != playing:
+                deck.line_up(leaving)
+            deck.start(playing)
+            self.current, self.at = cues[to]["id"], to
+            at = to
+        if at is not None:
+            deck.go_round(cues[at]["media"], cues[at]["end"] == "loop")     # its end can be changed as it runs
+        following = self.next(cues)
+        if following is not None and (at is None or cues[following]["media"] != cues[at]["media"]):
+            deck.line_up(cues[following]["media"])
+        return to is not None
+
+    def controls(self, cues):
+        """[(address, [args])] for feedback."""
+        at, following = self.place(cues), self.next(cues)
+        return [(ADDRESS + "current", [0 if at is None else at + 1]),
+                (ADDRESS + "next", [0 if following is None else following + 1])] if cues else []

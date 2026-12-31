@@ -126,6 +126,18 @@ The app follows the best tempo source it can find, in the order you set with **O
 On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
 in a bar, and buttons that move the tempo by 1 BPM.
 
+## Play clips in order: the cue list
+
+The cue list plays Media one after another: an intro that runs straight into a loop, say, or a clip for each press of **Go**.
+
+1. Add a **Media** for each clip and wire each to an input of one **Bus router**, its **Program** to your Output.
+2. Open **View > Cues** and press **Add cue** for each clip. Pick what happens at its end: **Next cue** starts the next one by itself, **Loop** goes round until Go, **Hold last frame** waits for Go.
+3. Press **Go**. The cue starts from its beginning, on Program at once.
+
+The next cue waits at its first frame, so the change comes with no gap. **Back** starts the cue before, **▶** any cue, and **Reset** makes the next Go start the first (what is on screen stays). If you cut Program to something else by hand, the list waits rather than take it back. If the next clip can't open, the one before holds its last frame, and the pane says why.
+
+The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go and Back can be learned to a MIDI button, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset` and `/goto <n>`.
+
 ## Now playing: time remaining for the crew
 
 **View > Now playing** shows a pane of the clips that are running: the name of each, where it shows, its total run time, and,

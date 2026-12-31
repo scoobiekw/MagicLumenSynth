@@ -250,6 +250,8 @@ def _view(window, ctx):
             _item("Now playing", "show_pane", {"pane": "now_playing", "show": True},
                   title="The clips that are running, with their run time and the time remaining. "
                         "File > Settings > Now playing page shows it to others, on their own phones"),
+            _item("Cues", "show_pane", {"pane": "cues", "show": True},
+                  title="The cue list: clips played one after another, by themselves or with Go"),
             _item("OSC monitor", "show_pane", {"pane": "monitor", "show": True},
                   title="The latest OSC messages and mapped MIDI and controller controls, and whether each was applied"),
             _item("Reset layout", "layout_reset"),

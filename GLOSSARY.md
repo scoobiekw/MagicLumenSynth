@@ -286,8 +286,12 @@ _Avoid_: scene, sequence, project, cue list
 A span of a Show's track during which one chain feeds that track's Compositor input; off its span, the chain is idle.
 _Avoid_: look (a saved chain), media (the module that plays a file), cue
 
+**Cue list**:
+A patch's Media to play in order (**View > Cues**, `cues`), each with what happens at its end: the next cue, a loop, or its last frame held. Started with Go, or by the cue before ending. It works the Media and their Bus router from outside, by their own parameters and Triggers; no module knows of it.
+_Avoid_: playlist, queue, Show (a timeline)
+
 **Cue**:
-A point on a Show that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go.
+A point on a Show that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go. In a **Cue list**, one of its entries: a Media and what happens at its end.
 _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marker
 
 ## Inputs and outputs

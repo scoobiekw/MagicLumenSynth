@@ -60,6 +60,9 @@ the same path the rest of the host uses:
     /lumensynth/transport/playing <1|0>    play or pause
     /lumensynth/transport/rate <x>         show seconds a second, -4..4
     /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
+    /lumensynth/cues/go, /back, /reset     the cue list (cues.py): the next cue, the one before, or
+                                           have the next Go start the first (Triggers)
+    /lumensynth/cues/goto <n>              start cue n, 1 the first (feedback sends /current, /next)
     /lumensynth/link <1|0>                 Ableton Link on or off (shares tempo and bars)
     /lumensynth/resolume_address <host>    Resolume's OSC input (127.0.0.1), asked for its tempo
     /lumensynth/resolume_port <n>          ... and its port (7000)
