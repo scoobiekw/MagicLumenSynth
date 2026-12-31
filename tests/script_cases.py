@@ -958,8 +958,12 @@ for what, closing in (("a press in the bar", [notify("close")]), ("another tab",
 case("MENU", "go: closes the popout", node("ctl", tag="go:3"), [
     press(), expect({"master.x": 3, "bar.notified": [["close"]]})], elsewhere=[*MENUS, node("bar", "GROUP")])
 case("CHOICE+BUS", "a touch tells the bar which row, even on the choice it has", node("row", "RADIO", tag="inputs /a/program /a/inputs 1 2 3", steps=3), [
-    init(), hand("touch", True), expect({"bar.notified": [["bus", "row"]]}), hand("touch", False), expect({"bar.notified": []}, sent=[])],
-     elsewhere=[node("bar", "GROUP")])
+    init(), hand("touch", True), expect({"bar.notified": [["bus", "row"]]}), hand("touch", False),
+    expect({"bar.notified": []}, sent=[["/a/program", [1.0]]])], elsewhere=[node("bar", "GROUP")])      # sent again: a cue may wait on it (cues.py)
+case("CHOICE+BUS", "a Preview touched on the choice it has sends nothing", node("row", "RADIO", tag="inputs /a/preview /a/inputs 1 2 3", steps=3), [
+    init(), hand("touch", True), hand("touch", False), expect({}, sent=[])], elsewhere=[node("bar", "GROUP")])
+case("CHOICE", "a Program tapped on another input sends it once", node("row", "RADIO", tag="inputs /a/program /a/inputs 1 2 3", steps=3), [
+    init(), hand("touch", True), hand("x", 2), hand("touch", False), expect({}, sent=[["/a/program", [3.0]]])])
 control, around = bar(5, 0)
 case("BAR", "a step none of its pages is: nothing changes", control, [
     init(), update(), expect({"bar_perform_box.alpha": 1, "bar_tab_box.visible": False})], elsewhere=around)
