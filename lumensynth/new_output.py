@@ -31,9 +31,8 @@ def free_place(canvas, size, taken):
 def filling(canvas, size):
     """The viewport, frame-relative corners, that fills an output of `size` from `canvas`: the largest
     part of it in the output's shape, in the middle, on whole px. Where the shapes differ, the canvas's
-    sides, or its top and bottom, are left out. The page's own is viewportIn (page/canvas.js)."""
-    k = min(over / px for over, px in zip(canvas, size))
-    width, height = (min(over, max(1, int(px * k + 0.5))) for over, px in zip(canvas, size))
+    sides, or its top and bottom, are left out. The page's own is viewportFill (page/canvas.js)."""
+    width, height = mapping.part_of(canvas, size)
     x, y = (canvas[0] - width) // 2, (canvas[1] - height) // 2
     return [[px / canvas[0], py / canvas[1]] for px, py in ((x, y), (x + width, y), (x + width, y + height), (x, y + height))]
 

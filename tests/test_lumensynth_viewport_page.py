@@ -174,7 +174,7 @@ def test_a_typed_place_moves_every_point_and_a_typed_size_scales_from_the_left_o
 
 
 def test_a_viewport_filled_is_the_canvass_largest_part_in_its_outputs_shape_where_it_was():
-    code = page_code("boxOf", "viewportBox", "viewportIn", "viewportFill", "viewportCorners")
+    code = page_code("boxOf", "viewportBox", "viewportFill")
 
     def fill(box, shape, canvas=(1280, 720)):
         got = node(f"{code}\nconsole.log(JSON.stringify(viewportFill({json.dumps(rect(*box, canvas))}, {json.dumps(canvas)}, {shape})));")

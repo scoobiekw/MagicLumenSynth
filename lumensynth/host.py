@@ -4365,9 +4365,10 @@ class Host:
         saved, made = {iid: h.saved() for iid, h in self._map_history.items()}, self._outputs_order.made
         selected, marks = dict(self._map_selected), dict(self._map_marks)
         try:
-            edits, undoing = self._map_history_edits(before, edits)
-            if edits is None:               # only a gesture's start or end: nothing to apply
-                return False
+            edits, undoing, sizes = self._map_history_edits(before, edits)
+            if edits is None:               # only a gesture's start or end, or an output's size: nothing to apply
+                self._take_sizes(sizes, undoing)
+                return bool(sizes)
             edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
             if old_names.mentioned(edits):      # a Group file's or a copy's from 0.3 (else no look: every edit pays)
                 edited = old_names.bring_up_to_date(edited, self.registry)
@@ -4389,6 +4390,7 @@ class Host:
         was = {iid: inst.manifest for iid, inst in self.graph.instances.items()}
         if not self._apply_edited(before, edited, edits, label, self._in_place(edits)):
             return False
+        self._take_sizes(sizes, undoing)
         after = self._patch_after(before, edited, was)
         had = {i["id"] for i in before["instances"]}
         for iid in [i for i in self._map_history if i not in had and i in self.graph.instances]:
@@ -4628,10 +4630,10 @@ class Host:
     def _map_history_edits(self, before, edits):
         """`edits` with a Mapping's undo, redo and gesture marks and transforms (mapping.HOST_OPS)
         turned into the edits they stand for (host locked; a transform reads the mapping as it was
-        before the batch): (edits, the Mapping ids undone or redone), or
-        (None, ()) when nothing is left to apply. Raises ManifestError."""
+        before the batch): (edits, or None when nothing is left to apply; the Mapping ids undone or
+        redone; {id: the [width, height] its output takes, _take_sizes}). Raises ManifestError."""
         if not isinstance(edits, (list, tuple)):
-            return edits, ()
+            return edits, (), {}
         # an undone Mapping records no step, so a lock turned in the same batch would be none, and
         # Undo could then take back what was done before it while it is on
         dicts = [e for e in edits if isinstance(e, dict)]
@@ -4641,7 +4643,7 @@ class Host:
             turns = e.get("op") == mapping_module.LOCK_OP or mapping_module.LOCKED in e     # or a padlock
             if turns and str(e.get("id", "")).lower() in stepped:
                 raise ManifestError(f'{e.get("id")}: send its Undo or Redo apart from an edit that sets "locked"')
-        out, undoing, now = [], set(), {}
+        out, undoing, now, sizes = [], set(), {}, {}
         for e in edits:
             op = e.get("op") if isinstance(e, dict) else None
             if op not in mapping_module.HOST_OPS:
@@ -4677,6 +4679,26 @@ class Host:
                     raise ManifestError(f"{raw['id']}: {err}") from None
                 out += [{**m, "id": raw["id"], **self._sent_by(e)} for m in moves]     # the pane's move stays the pane's
                 continue
+            if op == mapping_module.MAP_SIZE:          # its width and height, and its viewport with them
+                size, m = e.get("size"), mapping_module.of(raw)
+                limits = [self.graph.instances[raw["id"]].manifest.parameter(p).range for p in ("width", "height")]
+                if not (isinstance(size, (list, tuple)) and len(size) == 2 and all(
+                        isinstance(v, int) and not isinstance(v, bool) and low <= v <= high
+                        for v, (low, high) in zip(size, limits))):
+                    raise ManifestError(f"{raw['id']}: a size is [width, height], whole px, not {size!r}")
+                try:
+                    if e.get(mapping_module.HAND) is True:
+                        mapping_module.refuse_resize(m, raw.get(mapping_module.LOCKED) is True)
+                except mapping_module.MappingError as err:
+                    raise ManifestError(f"{raw['id']}: {err}") from None
+                was = MappingService.output_size(self.graph.values(self.graph.instances[raw["id"]]))
+                corners = mapping_module.reshaped(m, self.size, was, size)
+                if corners is not None:
+                    out.append({"op": mapping_module.MAP_POINTS, "id": raw["id"], "surface": m["surfaces"][0]["id"], "which": "from",
+                                "points": [[n, *p] for n, p in enumerate(corners, 1)], **self._sent_by(e)})
+                self._history(raw["id"]).end()
+                sizes[raw["id"]] = list(size)
+                continue
             if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
                 if e.get(mapping_module.HAND) is True and raw.get(mapping_module.KEYSTONE_LOCKED) is True:
                     raise ManifestError(f"{raw['id']}: the keystone is locked: unlock it beside the Keystone button")
@@ -4697,9 +4719,12 @@ class Host:
                 continue
             if raw["id"] not in now:
                 now[raw["id"]] = mapping_module.of(raw)
-            to = history.step(now[raw["id"]], back=op == mapping_module.MAP_UNDO)
+            back = op == mapping_module.MAP_UNDO
+            to = history.step(now[raw["id"]], back)
             if to is None:                  # nothing to undo (or redo): nothing changes
                 continue
+            if (took := history.top(not back)).sizes is not None:      # the output's size goes with it
+                sizes[raw["id"]] = took.sizes[0 if back else 1]
             if isinstance(to, tuple):       # a lock turned: turn it back
                 field, on = to
                 part = {"part": mapping_module.KEYSTONE} if field == mapping_module.KEYSTONE_LOCKED else {}
@@ -4708,7 +4733,19 @@ class Host:
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
                 now[raw["id"]] = to         # where the batch's next step of it goes from
             undoing.add(raw["id"])
-        return (None if edits and not out else out), undoing
+        return (None if edits and not out else out), undoing, sizes
+
+    def _take_sizes(self, sizes, undoing):
+        """Give each Viewport Out in `sizes`, {id: [width, height]}, its output size (FOLLOWS: the
+        canvas's again), and keep what it had with its undo step, but for those `undoing` (host locked)."""
+        for iid, size in sizes.items():
+            inst = self.graph.instances[iid]
+            ps = [inst.manifest.parameter(p) for p in ("width", "height")]
+            was = [self._now_value(inst, p) for p in ps]
+            for p, v in zip(ps, size):
+                self._put_value(inst, p, v)
+            if iid not in undoing and was != list(size):
+                self._history(iid).record_size(mapping_module.of(inst.extra), was, list(size))
 
     @staticmethod
     def _sent_by(e):

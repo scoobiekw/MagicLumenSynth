@@ -336,7 +336,8 @@ with some of the left and right cut. Drag it sideways to choose which.
 An output with no size of its own takes the screen's when you choose a screen for it, and with
 [Fit to a surface](#fit-to-a-surface) off, a viewport in the screen's shape. If you have set its **width** or
 **height**, they stay, and the picture is scaled to the screen, with black bars where the shapes differ. **Use the
-screen's size** then shows beside the viewport's numbers, and does the same.
+screen's size** then shows beside the viewport's numbers, and does the same. **Undo** puts back the size and the
+viewport together.
 
 Tick **1:1** to send that part of the canvas pixel for pixel, for a projector or an LED wall processor. Set the
 Viewport Out's **width** and **height** to the display's first. The viewport then takes that size, each pixel is copied

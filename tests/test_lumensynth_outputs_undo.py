@@ -15,6 +15,7 @@ from test_lumensynth_projector_list import box  # noqa: E402
 from test_lumensynth_projector_list import load  # noqa: E402
 from test_lumensynth_projector_list import mapping  # noqa: E402
 from test_lumensynth_projector_list import needs_browser  # noqa: E402
+from test_lumensynth_projector_list import params  # noqa: E402
 from test_lumensynth_projector_list import until  # noqa: E402
 from test_lumensynth_projector_list import wire  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
@@ -66,6 +67,72 @@ def test_steps_on_two_outputs_are_undone_and_done_again_in_order(two):
         seen.append(at(two, "left", "right"))
     assert seen == [[0.3, 0.2], [0.1, 0.2], [0.1, 0.0], [0.0, 0.0], [0.1, 0.0], [0.1, 0.2], [0.3, 0.2]]
     assert r["stepped"] == {"ids": ["left"], "what": None, "passed": None}
+
+
+def sized(app, iid):  # noqa: F811
+    """(its width and height in the patch, None where it follows the canvas; its viewport's left, top, width and height, canvas px)."""
+    raw = next(i for i in app.host.patch()["instances"] if i["id"] == iid)
+    (x0, y0), _, (x1, y1), _ = app.host.mapping(iid)["mapping"]["surfaces"][0]["from"]
+    w, h = app.host.size
+    return [raw.get("params", {}).get(p) for p in ("width", "height")], [round(v) for v in (x0 * w, y0 * h, (x1 - x0) * w, (y1 - y0) * h)]
+
+
+def takes(w, h, iid="map1", **more):
+    return {"op": "map_size", "id": iid, "size": [w, h], "hand": True, **more}
+
+
+@pytest.fixture
+def one(app):  # noqa: F811
+    load(app, wide(mapping("map1", "Left", send_over="nothing"), wires=[wire("pattern1", "picture", "map1", "picture1")], canvas=(1280, 720)))
+    return app
+
+
+def test_a_screens_size_and_the_viewport_it_gives_are_undone_together(one):
+    unset, whole = [None, None], [0, 0, 1280, 720]
+    assert sized(one, "map1") == (unset, whole)
+    did(one, takes(1280, 800))
+    assert sized(one, "map1") == ([1280, 800], [64, 0, 1152, 720])
+    did(one, takes(1920, 1080))                             # another projector: what the last one cut is back
+    assert sized(one, "map1") == ([1920, 1080], whole)
+    did(one, takes(2560, 1440))                             # the same shape: the size alone is a step too
+    seen = []
+    for batch in (UNDO, UNDO, UNDO, REDO, REDO, REDO):
+        did(one, *batch)
+        seen.append(sized(one, "map1"))
+    assert seen == [([1920, 1080], whole), ([1280, 800], [64, 0, 1152, 720]), (unset, whole),       # its size the canvas's again
+                    ([1280, 800], [64, 0, 1152, 720]), ([1920, 1080], whole), ([2560, 1440], whole)]
+
+
+def test_a_viewport_placed_by_hand_keeps_the_part_it_showed(one):
+    did(one, {"op": "map_points", "id": "map1", "surface": "surface1", "which": "from", "hand": True,
+              "points": [[1, 0.5, 0], [2, 1, 0], [3, 1, 0.5], [4, 0.5, 0.5]]})                      # 640 x 360 at 640, 0
+    did(one, takes(1280, 800))
+    assert sized(one, "map1") == ([1280, 800], [672, 0, 576, 360])
+
+
+def test_a_one_to_one_viewport_stays_so_while_the_canvas_is_large_enough(one):
+    did(one, takes(640, 360))
+    did(one, {"op": "map_surface", "id": "map1", "surface": "surface1", "pixels": [100, 50], "hand": True})
+    did(one, takes(800, 600))
+    assert sized(one, "map1") == ([800, 600], [100, 50, 800, 600])
+    did(one, takes(1280, 800))
+    assert sized(one, "map1") == ([1280, 800], [64, 0, 1152, 720])
+    did(one, *UNDO)
+    assert sized(one, "map1") == ([800, 600], [100, 50, 800, 600])
+
+
+def test_a_size_is_taken_with_no_surface_and_leaves_a_calibration_and_is_refused_where_locked(two):
+    did(two, {"op": "map_remove", "id": "left", "surface": "surface1"})
+    did(two, takes(1280, 800, "left"))
+    assert params(two, "left")["height"] == 800 and two.host.mapping("left")["mapping"]["surfaces"] == []
+    did(two, {"op": "map_fit", "id": "right", "fit": True})
+    was = sized(two, "right")[1]
+    did(two, takes(1280, 800, "right"))
+    assert sized(two, "right") == ([1280, 800], was)
+    did(two, {"op": "lock", "id": "right", "locked": True})
+    for edit in (takes(640, 480, "right"), takes(640, 0, "left"), takes(640.5, 480, "left"), {**takes(1, 1, "left"), "size": [640]}):
+        assert not two.edit([edit], outputs=True)["ok"]
+    assert sized(two, "right")[0] == [1280, 800] and params(two, "left")["height"] == 800
 
 
 def test_a_new_step_ends_what_redo_can_bring_back_on_every_output(two):

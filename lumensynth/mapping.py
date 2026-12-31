@@ -159,6 +159,9 @@ The Host also takes, for its undo (Host.apply_edits, History):
         the input picture ("from"): transform() makes it map_points edits (the editor pane's
         nudge, rotate and scale, and OSC's nudge). On the output, a point may also be a mesh
         point, [surface id, row, col]
+    {"op": "map_size", "id", "size": [w, h]}
+        the output takes this size, px (its screen's): its width and height, and, with Fit to a
+        surface off, its viewport the shape that fills it (reshaped()); one undo step for both
     {"op": "map_select", "id", "surface": "<surface id>" | null, "points"?: [point, ...], "keystone"?: n | null}
         the surface the editor pane has selected, which edit mode highlights on the output (#68),
         and the points it has selected on the output (as map_transform names them; a mask point
@@ -213,6 +216,7 @@ MAP_MASK = "map_mask"           # a mask's other fields (#71)
 MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM = "map_gesture", "map_undo", "map_redo", "map_transform"
 MAP_MESH, MAP_WELD, MAP_UNWELD = "map_mesh", "map_weld", "map_unweld"
 MAP_SELECT = "map_select"
+MAP_SIZE = "map_size"           # an output takes a size, its screen's, and its viewport the shape
 MAP_BLEND = "map_blend"
 MAP_KEYSTONE = "map_keystone"
 MAP_FRAME = "map_frame"         # the keystone frame alone (#314)
@@ -224,7 +228,7 @@ KEYSTONE = "keystone"           # the mapping's field for its keystone frame
 OPS = (MAP, MAP_POINTS, MAP_ADD, MAP_REMOVE, MAP_ORDER, MAP_SURFACE, MAP_CYCLE, MAP_SCREEN,
        MAP_MASK, MAP_MESH, MAP_WELD, MAP_UNWELD, MAP_FRAME, MAP_FIT, MAP_ON)      # edits.py applies
 HOST_OPS = (MAP_GESTURE, MAP_UNDO, MAP_REDO, MAP_TRANSFORM, MAP_SELECT, MAP_BLEND,
-            MAP_KEYSTONE)                                                       # the Host's own
+            MAP_KEYSTONE, MAP_SIZE)                                                       # the Host's own
 NUDGE = {"step": 1, "shift": 10, "alt": 0.1}    # the editor's arrow-key nudge, output px (with Shift, Alt)
 WHICH = ("to", "from")          # a surface's corner pin, its input region
 MESH = "mesh"                   # map_points' third kind of point: its mesh's, on the output
@@ -468,6 +472,39 @@ def placed(mapping, output, picture):
                 s, changed = {**s, "from": region}, True
         surfaces.append(s)
     return {**mapping, "surfaces": surfaces} if changed else mapping
+
+
+def part_of(size, shape):
+    """The [width, height] of the largest part of `size` in the shape of `shape` (both [w, h] px), whole px."""
+    k = min(over / px for over, px in zip(size, shape))
+    return [min(over, max(1, int(px * k + 0.5))) for over, px in zip(size, shape)]
+
+
+def reshaped(mapping, canvas, was, size):
+    """The viewport, frame-relative corners, that fills an output of `mapping` (normalized) going from
+    the size `was` to `size` (px), or None where it stays: with Fit to a surface on it is part of a
+    calibration, and one still 1:1 follows by itself while the canvas (px) is large enough. One that filled the
+    canvas in the old shape fills it in the new one; any other keeps the largest part of what it showed."""
+    if mapping[FIT] or not mapping["surfaces"]:
+        return None
+    s = mapping["surfaces"][0]
+    if PIXELS in s and all(px <= over for px, over in zip(size, canvas)):
+        return None
+    if PIXELS in s:
+        at, box = [0, 0], list(canvas)
+    else:
+        at = [min(p[a] for p in s["from"]) * canvas[a] for a in (0, 1)]
+        box = [max(p[a] for p in s["from"]) * canvas[a] - at[a] for a in (0, 1)]
+        if min(box) <= 0:
+            at, box = [0, 0], list(canvas)
+    if all(abs(px - full) <= 1 for px, full in zip(box, part_of(canvas, was))):
+        new = part_of(canvas, size)             # in the canvas, its middle where it was
+        at = [int(min(max(x + (old - px) / 2, 0), over - px) + 0.5) for x, old, px, over in zip(at, box, new, canvas)]
+    else:
+        new = part_of(box, size)
+        at = [x + int((old - px) / 2) for x, old, px in zip(at, box, new)]
+    (x, y), (w, h) = at, new
+    return [[px / canvas[0], py / canvas[1]] for px, py in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
 
 
 def _whole(v, what, low, high):
@@ -1083,6 +1120,16 @@ def _one_to_one(before, after, edit, picture):
 def _bare(s):
     """A surface but for its padlock, which a hand edit may set."""
     return {k: v for k, v in s.items() if k != LOCKED}
+
+
+def refuse_resize(mapping, whole):
+    """Raise MappingError if a hand may not give the output of `mapping` (normalized) another size: it
+    is locked (`whole`, its own lock), or the surface drawn straight over it is."""
+    if whole:
+        raise MappingError("this Viewport Out is locked: unlock it above its surfaces")
+    for s in mapping["surfaces"][:1] if not mapping[FIT] else ():
+        if s.get(LOCKED):
+            raise MappingError(f"{s['name']} is locked: unlock it (its padlock) to change it")
 
 
 def _refuse_locked(before, after, whole):
@@ -1921,12 +1968,14 @@ def _merged(now, after, before):
 @dataclass
 class Step:
     """One step of a History: what it changed, from `before` to `after` (two mappings, or for a lock,
-    whether it was on and is), the `lock` it turned (one of LOCKS), else None, and `at`, the Outputs
-    window's stamp (outputs_undo.py): the batch that made it, undid it or did it again."""
+    whether it was on and is), the `lock` it turned (one of LOCKS), else None, `at`, the Outputs
+    window's stamp (outputs_undo.py): the batch that made it, undid it or did it again, and `sizes`, the
+    output's (width, height) before and after where it took another with it (map_size; the Host's), else None."""
     before: object
     after: object
     lock: str | None = None
     at: int | None = None
+    sizes: tuple | None = None
 
 
 class History:
@@ -1979,6 +2028,14 @@ class History:
         which ends a gesture."""
         self.end()
         self._made(Step(was, not was, lock=field))
+
+    def record_size(self, mapping, was, size):
+        """The batch under way changed the output's size from `was` to `size`: with the step it made
+        of `mapping`, or, where that didn't change, as one of its own."""
+        self.end()
+        if not (self.undo and self.order and self.undo[-1].at == self.order.now):
+            self._made(Step(mapping, mapping))
+        self.undo[-1].sizes = (was, size)
 
     def _made(self, step):
         step.at = self.order.make() if self.order else None

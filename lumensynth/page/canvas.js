@@ -234,38 +234,20 @@ function viewportSet(points, size, i, value) {
   if (i > 1) to[a + 2] = box[a] + value;
   return points.map((p, n) => p.map((v, b) => (b === a ? boxFit(px, box, to)[n][a] / size[a] : v)));
 }
-// The largest part of `box` ([x, y, width, height], canvas px) in the shape `shape`, in its middle and on
-// whole px: what fills an output of that shape, nothing stretched and no black bars. The host's own,
-// for an output being added, is new_output.filling
-function viewportIn([x, y, w, h], shape) {
-  const wide = Math.max(1, Math.min(w, Math.round(h * shape))), high = Math.max(1, Math.min(h, Math.round(w / shape)));
-  return [x + Math.floor((w - wide) / 2), y + Math.floor((h - high) / 2), wide, high];
-}
-// The viewport that fills an output of the shape `shape` from the canvas ([w, h] px), its middle as near
-// as that allows to where `points` had it: its four corners, 0..1
+// The viewport that fills an output of the shape `shape` from the canvas ([w, h] px): the largest part of
+// it in that shape, on whole px, so nothing is stretched and there are no black bars, its middle as near as
+// that allows to where `points` had it. Its four corners, 0..1. The host's own are new_output.filling and
+// mapping.reshaped
 function viewportFill(points, [w, h], shape) {
-  const box = viewportBox(points, [w, h]), [, , wide, high] = viewportIn([0, 0, w, h], shape);
+  const box = viewportBox(points, [w, h]);
+  const wide = Math.max(1, Math.min(w, Math.round(h * shape))), high = Math.max(1, Math.min(h, Math.round(w / shape)));
   const at = (from, long, all, size) => Math.round(Math.min(Math.max(from + (long - size) / 2, 0), all - size));
-  return viewportCorners([at(box[0], box[2], w, wide), at(box[1], box[3], h, high), wide, high], [w, h]);
-}
-function viewportCorners([x, y, wide, high], [w, h]) {
+  const x = at(box[0], box[2], w, wide), y = at(box[1], box[3], h, high);
   return [[x, y], [x + wide, y], [x + wide, y + high], [x, y + high]].map(p => [p[0] / w, p[1] / h]);
 }
-// An output takes the size of the screen it is on, `size` px: its Width and Height, and, where it is drawn
-// straight (Fit to a surface off), its viewport the shape that gives it, so the picture fills the screen
-// and isn't stretched: the largest part in that shape of what it showed. A 1:1 one stays 1:1 while the
-// canvas ([w, h] px) is large enough. With Fit to a surface on, the viewport is part of a calibration and stays
-async function outputTakesSize(inst, size, canvas) {
-  const {fit, surfaces: [x]} = inst.mapping.mapping;
-  if (fit === false && !(x.pixels && size.every((v, a) => v <= canvas[a]))) {
-    const box = x.pixels ? [0, 0, ...canvas] : viewportBox(x.from, canvas), to = viewportIn(box, size[0] / size[1]);
-    const r = await outputsEdit([{op: "map_points", id: inst.id, surface: x.id, which: "from", hand: true,
-                                  points: viewportCorners(to, canvas).map(([px, py], i) => [i + 1, px, py])}]);
-    if (!r.ok) return r;                    // locked: its size stays too, or the picture would be stretched
-  }
-  for (const [i, id] of ["width", "height"].entries()) await send(paramAddress(inst.id, id), size[i]);
-  return {ok: true};
-}
+// The Viewport Out `id` takes the size of its screen, `size` px: its Width and Height, and, drawn straight
+// (Fit to a surface off), its viewport the shape that fills it (mapping.reshaped). One step of Undo
+const outputTakesSize = (id, size) => outputsEdit([{op: "map_size", id, size, hand: true}]);
 // Whether an output's size was never set, so it is still the canvas's: a screen chosen for it gives it
 // the screen's. Not with Fit to a surface on, as its corners were set at the size it has
 function outputUnsized(inst) {
