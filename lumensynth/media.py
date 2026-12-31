@@ -461,13 +461,16 @@ def open_media(path, fps=30.0, wait=False):
 
 class Player:
     """A Media's frames, decoded on a thread of their own into a small cache around the play
-    head: want(n, heading) says which frame the frame thread wants now and which way it is
-    going; latest() is the cached frame nearest the one wanted (None before any)."""
+    head: want(n, heading, wraps_to) says which frame the frame thread wants now and which way it is
+    going; latest() is the cached frame nearest the one wanted (None before any). wraps_to: the frame
+    a loop goes round to; that one and the AHEAD after it stay cached once decoded, so going round
+    shows them at once, not a frame from late in the clip while the decoder goes back."""
 
     def __init__(self, media):
         self.media = media
         self.cache = {}             # frame index -> RGBA
         self.wanted = None          # (index, heading)
+        self.kept = frozenset()     # the frames a loop goes round to: never dropped
         self.shown = None           # (index, RGBA): what latest() last gave
         self.error = None
         self._lock = threading.Condition()
@@ -479,8 +482,9 @@ class Player:
         w, h = self.media.size or (1, 1)
         return max(CACHE_MIN, min(CACHE_MAX, CACHE_BYTES // max(1, w * h * 4)))
 
-    def want(self, n, heading=1):
+    def want(self, n, heading=1, wraps_to=None):
         with self._lock:
+            self.kept = frozenset() if wraps_to is None else frozenset(wraps_to + k * heading for k in range(AHEAD + 1))
             if self.wanted != (n, heading):
                 self.wanted = (n, heading)
                 self._lock.notify()
@@ -502,10 +506,10 @@ class Player:
 
     def _keep(self, n, frame, centre, capacity):
         with self._lock:
-            if abs(n - centre) <= capacity:
+            if abs(n - centre) <= capacity or n in self.kept:
                 self.cache[n] = frame
-            while len(self.cache) > capacity:
-                del self.cache[max(self.cache, key=lambda i: abs(i - centre))]
+            while len(drop := self.cache.keys() - self.kept) > capacity:
+                del self.cache[max(drop, key=lambda i: abs(i - centre))]
 
     def _run(self):
         media = self.media

@@ -352,7 +352,8 @@ class MediaService:
             heading = t.heading()
             if params["follow"] and self.graph.show.rate < 0:     # a show playing backwards
                 heading = -heading
-            self.player.want(m.index_at(t.position), heading)
+            wraps_to = m.index_at(t.lo if heading > 0 else t.hi) if t.loop == "loop" else None
+            self.player.want(m.index_at(t.position), heading, wraps_to)
             frame = self.player.latest()
         if frame is not None and self.uploaded != (m, frame[0]):
             self.pixels.write(self.graph.ctx, frame[1])
