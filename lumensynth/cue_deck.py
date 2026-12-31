@@ -11,11 +11,12 @@ EARLY = 1e-3                        # s: a clip this near its end is over (the f
 
 
 class Deck:
-    """Over a graph.Graph. `fire(inst, parameter, value)` is the host's, landing on the frame about to
-    be drawn: a Trigger with None, else a parameter's new value."""
+    """Over a graph.Graph, for one frame or one look at it (it reads the wires once). `fire(inst,
+    trigger id)` and `cut(router, input)` are the host's, landing on the frame about to be drawn."""
 
-    def __init__(self, graph, fire):
-        self.graph, self.fire = graph, fire
+    def __init__(self, graph, fire=None, cut=None):
+        self.graph, self.fire, self.cut = graph, fire, cut
+        self._feeds = None          # {instance id: [(instance it feeds, that one's port)]}
 
     def _media(self, iid):
         """(its instance, its MediaService); (None, None) for an instance that isn't a Media."""
@@ -31,21 +32,26 @@ class Deck:
     def routes(self, iid):
         """[(Bus router, the input its picture arrives at)]: the first Bus router down each way its
         picture takes, through whatever effects are between."""
+        if self._feeds is None:
+            self._feeds = {}
+            for inst in self.graph.instances.values():
+                for port, (src, _) in inst.wires.items():
+                    self._feeds.setdefault(src, []).append((inst, port))
         found, seen, todo = {}, {iid}, [iid]
         while todo:
-            here = todo.pop()
-            for inst in self.graph.instances.values():
-                ports = [port for port, (src, _) in inst.wires.items() if src == here]
-                if not ports:
-                    continue
+            for inst, port in self._feeds.get(todo.pop(), ()):
                 if bus_router.is_bus_router(inst):
-                    inputs = [int(p[len(routers.INPUT):]) for p in ports if p[len(routers.INPUT):].isdigit()]
-                    if inputs:
-                        found.setdefault(inst.id, (inst, min(inputs)))
+                    n = port[len(routers.INPUT):]
+                    if n.isdigit():
+                        found[inst.id] = (inst, min(int(n), found.get(inst.id, (inst, int(n)))[1]))
                 elif inst.id not in seen:
                     seen.add(inst.id)
                     todo.append(inst.id)
         return list(found.values())
+
+    def on(self, iid, router_id, n):
+        """Whether its picture arrives at input n of the Bus router `router_id`."""
+        return any(router.id == router_id and at == n for router, at in self.routes(iid))
 
     def start(self, iid):
         """Play it from its start and cut it to Program, on this frame."""
@@ -53,15 +59,19 @@ class Deck:
         if inst is None:
             return
         self._set(inst, "off_air", "continue")      # it runs on whatever else the operator does
-        self.fire(inst, inst.manifest.parameter("restart"), None)
+        self.fire(inst, "restart")
         for router, n in self.routes(iid):
-            self.fire(router, router.manifest.parameter("program"), float(n))
+            self.cut(router, n)
 
     def line_up(self, iid):
-        """Off air it waits at its start, its first frame decoded."""
-        inst, _ = self._media(iid)
-        if inst is not None:
-            self._set(inst, "off_air", "stop")
+        """Off air it waits at its start, its first frame decoded; a sound file, which is never off
+        air, is stopped there."""
+        inst, service = self._media(iid)
+        if inst is None:
+            return
+        self._set(inst, "off_air", "stop")
+        if service is not None and service.ready and service.media.kind == "audio" and inst.values.targets["playing"]:
+            self.fire(inst, "stop")
 
     def go_round(self, iid, on):
         inst, _ = self._media(iid)

@@ -136,7 +136,9 @@ The cue list plays Media one after another: an intro that runs straight into a l
 
 The next cue waits at its first frame, so the change comes with no gap. **Back** starts the cue before, **▶** any cue, and **Reset** makes the next Go start the first (what is on screen stays). If you cut Program to something else by hand, the list waits rather than take it back. If the next clip can't open, the one before holds its last frame, and the pane says why.
 
-The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go and Back can be learned to a MIDI button, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset` and `/goto <n>`.
+The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go, Back and each cue can be learned to a MIDI button of its own, which stays with its cue when you move it, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset`, `/goto <n>` (the nth cue) and `/start <id>`.
+
+**From the Bus router's buttons.** Cutting the Bus router's **Program** to an input that a cue plays starts that cue, and the list runs on from there. So the button of a Group such as Logo, in the app or on the web controller, launches its intro, and the loop follows. Pressing the button that is already lit starts its cue if none on that input is running, and leaves a running one alone. If several cues play the same input, it starts the first. The controller has no Go or cue list page yet.
 
 ## Now playing: time remaining for the crew
 
