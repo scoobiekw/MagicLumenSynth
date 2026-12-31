@@ -8,10 +8,12 @@ the generator laid out: any parameter of any module, as a widget of a kind that 
   looks, sends, follows the host and follows its page's tabs as the generator's do.
 """
 import re
+import types
 import uuid
 
 from . import controller_flag
 from . import controller_layout
+from . import cues
 from . import groups
 from . import matrix
 from . import touchosc_export
@@ -27,6 +29,11 @@ HELD_MOST = 5.0                         # s: the longest a button may ask to be 
 
 # The tempo's buttons, {address: text}: in the Timing popout, but on the strip of a page edited before it (#903)
 TEMPO = {address: text for _, text, address in touchosc_export.TEMPO_BUTTONS}
+# The cue list's (cues.py), which the generator lays out nowhere: the builder's Library alone has them
+CUES = {cues.ADDRESS + word: cues.TRIGGERS[word] for word in ("go", "back")}
+PRESSED = {**TEMPO, **CUES}             # the buttons that are the host's own, no module's parameter
+CUE_LIST = {"id": cues.FIELD, "label": "Cue list", "short": "Cue list", "group": None, "head": "The show", "pads": [],
+            "params": [{"address": address, "name": text, "type": "trigger"} for address, text in CUES.items()]}    # as `catalogue` lists a module
 
 
 class Unbound(ValueError):
@@ -157,7 +164,7 @@ class Maker:
         if ids:
             return None if any(i in self.pp.instances for i in ids) else ids[0]
         played = controller_layout.addresses(widget)
-        if not played or any(a in TEMPO for a in played) or any(self.pp.resolve(*where) for where in map(_split, played) if where):
+        if not played or any(a in PRESSED for a in played) or any(self.pp.resolve(*where) for where in map(_split, played) if where):
             return None
         return played[0]
 
@@ -221,13 +228,8 @@ class Maker:
         the top PAGE_H of its page, where pages edited so far have it).
         Raises Unbound when nothing it plays is in the patch, ValueError when its kind can't play it."""
         e, settings = touchosc_export, widget.get("settings") or {}
-        tempo = next((a for b in binds if b and (a := b.get("address")) in TEMPO), None)
-        if tempo is not None and widget["kind"] == "button":        # the host's, not a parameter
-            text, at = str(widget.get("label") or "") or TEMPO[tempo], tuple(int(round(v)) for v in frame)
-            nodes = [touchosc_wire.node_of(n) for n in (e.button(name, text, tempo, at, colour)[0], e.label(name + "_label", text, at, 16))]
-            for n in nodes:
-                n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
-            return nodes
+        if widget["kind"] == "button" and any(b and b.get("address") in PRESSED for b in binds):
+            return self._pressed(name, widget, [b and b.get("address") for b in binds], frame, colour, key)
         kind = "fader" if widget["kind"] in controller_layout.FLOATS else widget["kind"]
         off = kind == "button" and bool(settings.get("off"))        # a grid's Bypass: a choice's OFF as a button
         slots = [self._slot(name, self._params("choice" if off else kind, binds, f), widget) for f in (("x", "y") if kind in PADS else ("address",))]
@@ -284,6 +286,22 @@ class Maker:
             _set(first, "buttonType", 0)            # a toggle that is on only while it is pressed
         for n in nodes:
             n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+        return nodes
+
+    @staticmethod
+    def _pressed(name, widget, addresses, frame, colour, key):
+        """The nodes of a button of the host's own (PRESSED) and its name in it: `addresses`, what it
+        sends on each tab its group follows (None: it is hidden there)."""
+        e, at, each = touchosc_export, tuple(int(round(v)) for v in frame), types.SimpleNamespace(params=addresses)
+        text = str(widget.get("label") or "") or next(PRESSED[a] for a in addresses if a in PRESSED)
+        nodes = [touchosc_wire.node_of(n) for n in (
+            e.node("BUTTON", name, at, e._shared_props(each, colour) + [e.prop("buttonType", "i", 0)] + e._script(each),
+                   values=e.value("x", 0) + e.value("touch", "false"), messages=e._blocks(addresses, lambda a, on: e.osc(a, "RISE", enabled=on))),
+            e.label(name + "_label", text, at, 16))]
+        for n in nodes:
+            n[0] = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{n[0]}|{key}"))
+            if addresses[0] is None:
+                _set(n, "visible", False)
         return nodes
 
     def _slot(self, name, params, widget):

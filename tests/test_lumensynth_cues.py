@@ -30,12 +30,16 @@ from lumensynth import cues  # noqa: E402
 from lumensynth import edits  # noqa: E402
 from lumensynth import graph_history  # noqa: E402
 from lumensynth import layout as layout_module  # noqa: E402
+from lumensynth import layout_builder  # noqa: E402
 from lumensynth import menu as menu_module  # noqa: E402
+from lumensynth import touchosc_export  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.manifest import ManifestError  # noqa: E402
 from lumensynth.media_host import MediaService  # noqa: E402
 from lumensynth.osc import OscServer  # noqa: E402
+from lumensynth.served_layout import ServedLayout  # noqa: E402
+from test_lumensynth_layout_builder import signature  # noqa: E402
 from test_lumensynth_media import FakeStream  # noqa: E402
 from test_lumensynth_media import make_wav  # noqa: E402
 from test_lumensynth_media import srgb_encode  # noqa: E402
@@ -528,5 +532,52 @@ def test_a_tap_on_the_controllers_lit_program_button_launches_the_cue_on_that_in
             for n in (0, 1, 0):
                 page.evaluate(tap(n))
                 until(lambda n=n: host.cues()["current"] == n + 1 and page.evaluate("row.vals.x") == n)
+    finally:
+        controller.stop()
+
+
+@controller_browser.in_a_browser
+def test_go_and_back_put_on_a_page_from_the_library_run_the_list(host, clips):
+    """No layout has them until they are added (the builder's Library, Cue list)."""
+    show(host, clips, ends=("loop", "loop"))
+    builder = layout_builder.Builder(host)
+    builder.layout = layout = ServedLayout(
+        lambda: touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), "Show")[0],
+        lambda: signature(host), arrange=builder.arrange, generated=lambda sig: sig[:-1])
+    layout.refresh()
+    controller = web_controller.WebController(host, OscServer(host), "QNDRVR", layout, builder=builder)
+    assert controller.start(0, bind="127.0.0.1"), controller.error
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{controller.port}/?k=QNDRVR", size=(1060, 700), gpu=False) as page:
+            def until(done, why):
+                end = time.monotonic() + controller_browser.WAIT
+                while not done():
+                    assert time.monotonic() < end, (why, host.cues(), page.evaluate(controller_browser.STATE))
+                    step(host, 1)
+                    time.sleep(0.02)
+
+            def click(selector):
+                until(lambda: page.evaluate(f"!!document.querySelector({json.dumps(selector)})"), selector)
+                page.evaluate(f"document.querySelector({json.dumps(selector)}).click()")
+            until(lambda: page.evaluate("!!(window.__lumen && window.__lumen.root) && document.documentElement.classList.contains('can-edit')"), "no layout")
+            find = """(() => { window.pressing = {}; const each = n => { for (const m of n.messages.OSC) if (m.send && m.path && /cues/.test(JSON.stringify(m.path)))
+                pressing[JSON.stringify(m.path).includes('back') ? 'back' : 'go'] = n; n.children.forEach(each); };
+                each(__lumen.root); return Object.keys(pressing).sort(); })()"""
+            assert page.evaluate(find) == []
+            click("#ebtn")
+            until(lambda: page.evaluate("__lumen.builder.on && __lumen.builder.items.length > 0"), "never edited")
+            click("#eaddb")
+            click("#elist .eplace[data-key=cues]")
+            assert page.evaluate("[...document.querySelectorAll('#elist .erow button:first-child')].map(b => b.textContent)") == ["Go", "Back"]
+            for n in (1, 2):
+                page.evaluate(f"document.querySelectorAll('#elist .erow button:first-child')[{n - 1}].click()")
+                until(lambda n=n: page.evaluate(f"__lumen.builder.pending === 0 && __lumen.builder.items.filter(i => i.id.startsWith('added/')).length === {n}"), "never added")
+            click("#edone")
+            until(lambda: page.evaluate("!__lumen.builder.on") and page.evaluate(find) == ["back", "go"], "never on the page")
+            for name, current in (("go", 1), ("go", 2), ("back", 1)):
+                page.evaluate(f"(() => {{ for (const [x, down] of [[1, true], [0, false]]) {{ pressing.{name}.set('touch', down, 'touch'); pressing.{name}.set('x', x, 'touch'); }} return 0; }})()")
+                until(lambda current=current: host.cues()["current"] == current, f"{name} never reached cue {current}")
+                step(host, 10)                      # its release does nothing more
+                assert host.cues()["current"] == current
     finally:
         controller.stop()

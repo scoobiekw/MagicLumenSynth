@@ -421,7 +421,7 @@ def settings_of(w, offered):
     and a speed always springs back; `offered`: layout_controls.by_address."""
     rows = SETTINGS.get(w["kind"], []) if w.get("bind") else []
     settings, type_ = w.get("settings") or {}, _type(w, offered)
-    if type_ is None or settings.get("role") == "bypass" or settings.get("off"):
+    if type_ is None or settings.get("role") == "bypass" or settings.get("off") or any(a in layout_controls.PRESSED for a in controller_layout.addresses(w)):
         return [row for row in rows if w["kind"] in ("wheel", "zoom_rocker")]
     return [row for row in rows if not (row[0] == "mode" and type_ != "toggle") and not (row[0] == "spring" and _speed(w))]
 
@@ -868,9 +868,10 @@ class Offered(dict):
 
 
 def offers(patch, instances):
-    """What `patch`, running as `instances`, offers the builder (Offered)."""
+    """What `patch`, running as `instances`, offers the builder (Offered): its modules, and the cue
+    list's Go and Back, there for a patch without cues yet too."""
     modules = layout_controls.catalogue(patch, instances)
-    return Offered(modules, layout_controls.wholes(patch, instances, modules))
+    return Offered([*modules, layout_controls.CUE_LIST], layout_controls.wholes(patch, instances, modules))
 
 
 def _tab_called(page, tab):
