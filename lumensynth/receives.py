@@ -10,8 +10,8 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
 
   spout    Texture In on Windows: SpoutGL, shared on the GPU (no copy through the CPU)
   syphon   Texture In on macOS: syphon-python, read back through the CPU
-  ndi      NDI In: cyndilib, over the NDI runtime installed on the computer (ndi_runtime.py;
-           the app doesn't ship one). Full NDI and NDI|HX alike: the
+  ndi      NDI In: the NDI runtime installed on the computer (ndi_runtime.py; the app doesn't
+           ship one), called through ctypes (ndi_receive.py). Full NDI and NDI|HX alike: the
            NDI SDK decodes HX (H.264 and H.265) when it receives. The SDK converts to RGBA
            (picking the YUV matrix), and its frame sync gives the newest frame on demand, so
            receiving never waits on the network
@@ -60,6 +60,7 @@ from collections import deque
 
 import numpy as np
 
+from . import ndi_receive
 from . import ndi_runtime
 from . import omt_runtime
 from .pixel_upload import PixelUpload
@@ -348,61 +349,64 @@ class NdiReceiver(CpuReceiver):
 
     The frame sync is asked on the frame thread, as its picture is due: it smooths a source's uneven
     frames by when it is asked, and a thread asking it sooner shows older pictures and skips some.
-    Asking takes microseconds: the SDK receives and decodes on threads of its own."""
+    Asking takes microseconds: the SDK receives and decodes on threads of its own.
+
+    A thread of its own finds the source, connects, which takes some ms, and when it is closed destroys
+    the SDK's receiver, which can take 0.1 s; so close() waits for none of it (settle())."""
     lent = True
+    LOOK_EVERY = 0.1        # s: how often the thread looks for its source while it hasn't found it
+    SETTLE = 1.0            # s: how long the app, closing, waits for its closed receivers in all
+    _going = set()          # the threads of receivers closed, until they end
 
     def __init__(self, name, finder, bandwidth="highest"):
         try:
             ndi_runtime.load()
-            from cyndilib.receiver import Receiver as NdiRecv
-            from cyndilib.video_frame import VideoFrameSync
-            from cyndilib.wrapper.ndi_recv import RecvBandwidth
-            from cyndilib.wrapper.ndi_recv import RecvColorFormat
         except (ImportError, OSError) as e:
             raise Unavailable(ndi_runtime.missing(e)) from e
         super().__init__()
         self.finder, self.wanted = finder, name
-        self.receiver = NdiRecv(color_format=RecvColorFormat.RGBX_RGBA,
-                                bandwidth=getattr(RecvBandwidth, bandwidth), recv_name="Magic LumenSynth")
-        self.frame = VideoFrameSync()
-        self.receiver.frame_sync.set_video_frame(self.frame)
+        self.receiver = ndi_receive.Receiver(bandwidth)
         self._stamp = None
-        self._looked = 0.0
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"NDI In {name}", daemon=True)
+        self._thread.start()
 
-    def poll(self):
-        if self.source is None:
-            now = time.monotonic()
-            if now - self._looked > 0.5:            # the finder's list is only as new as its last update
-                self.finder.update_sources()
-                self._looked = now
-            found = pick(self.finder.get_source_names(), self.wanted)
-            if found is not None:
-                self.receiver.set_source(self.finder.get_source(found))     # the SDK reconnects by itself
+    def _run(self):
+        while self.source is None and not self._stopped.is_set():
+            there = self.finder.sources()
+            found = pick(list(there), self.wanted)
+            if found is None:
+                self._stopped.wait(self.LOOK_EVERY)
+            else:
+                self.receiver.connect(found, there[found])      # the SDK reconnects by itself
                 self.source = found
+        self._stopped.wait()
+        self.receiver.destroy()
+        self._going.discard(threading.current_thread())
 
     def ptz_target(self):
-        """The receiver's PTZ (cyndilib's Receiver.ptz) while its source takes PTZ commands,
-        else None (NDI In's PTZ: ndi_ptz.py)."""
-        if self.source is None or not self.receiver.is_ptz_supported():
-            return None
-        return self.receiver.ptz
+        """The receiver's PTZ (ndi_receive.Ptz) while its source takes PTZ commands, else None (NDI
+        In's PTZ: ndi_ptz.py)."""
+        return self.receiver.ptz if self.source is not None and self.receiver.takes_ptz() else None
 
     def latest(self):
-        self.poll()
-        if self.source is None:
+        taken = self.receiver.capture() if self.source is not None else None
+        if taken is None or taken[1] == self._stamp:
             return None
-        self.receiver.frame_sync.capture_video()
-        w, h = self.frame.xres, self.frame.yres
-        stamp = self.frame.get_timestamp_posix()
-        if not w or stamp == self._stamp:
-            return None
-        self._stamp = stamp
-        rows = np.frombuffer(self.frame, np.uint8).reshape(h, -1)   # no copy: let go of before the next capture
-        return rows[:, :w * 4].reshape(h, w, 4)
+        image, self._stamp = taken
+        return image
 
     def close(self):
         self.release()
-        self.receiver.disconnect()
+        self._going.add(self._thread)
+        self._stopped.set()
+
+    @classmethod
+    def settle(cls):
+        """Wait until every receiver closed is destroyed, SETTLE at most in all: the app is closing."""
+        deadline = time.monotonic() + cls.SETTLE
+        for thread in list(cls._going):
+            thread.join(max(0.0, deadline - time.monotonic()))
 
 
 class OmtReceiver(ThreadReceiver):
@@ -1117,9 +1121,7 @@ def list_sources(system, receives):
             raise Unavailable(f"Syphon needs macOS and syphon-python ({e})") from e
         return [syphon_name(s) for s in SyphonServerDirectory().servers]
     if system == "ndi":
-        finder = receives.ndi_finder()
-        finder.update_sources()
-        return list(finder.get_source_names())
+        return list(receives.ndi_finder().sources())
     if system == "omt":
         try:
             lib = omt_runtime.ensure("OMT In")
@@ -1245,12 +1247,9 @@ class Receives:
             if self._finder is None:
                 try:
                     ndi_runtime.load()
-                    from cyndilib.finder import Finder
                 except (ImportError, OSError) as e:
                     raise Unavailable(ndi_runtime.missing(e)) from e
-                finder = Finder()
-                finder.open()
-                self._finder = finder
+                self._finder = ndi_runtime.Finder()
             return self._finder
 
     def spout_lister(self):
@@ -1529,6 +1528,7 @@ class Receives:
         self._abandoned = {}
         self._used, self.status, self.last_frames = set(), {}, {}
         self._spout = None
+        NdiReceiver.settle()
         self.ndi_addresses.close()
         with self._finder_lock:
             self._released = True

@@ -62,13 +62,54 @@ def address_in(name):
     return _ip(found.group(1)) if found else None
 
 
-class _Source(ctypes.Structure):            # NDIlib_source_t
+class Source(ctypes.Structure):             # NDIlib_source_t
     _fields_ = [("name", ctypes.c_char_p), ("url", ctypes.c_char_p)]
 
 
+def library():
+    """The NDI library cyndilib loaded, through ctypes, whose calls let go of the interpreter; after
+    load(). On macOS and Linux it is reached through a module of cyndilib's that links it."""
+    if sys.platform == "win32":
+        return ctypes.CDLL(DLL)
+    return ctypes.CDLL(importlib.import_module("cyndilib.receiver").__file__)
+
+
+class Finder:
+    """Looks for the NDI sources on the network, from when it is made until close(). Any thread."""
+
+    def __init__(self):
+        self._lib = lib = library()
+        lib.NDIlib_find_create_v2.restype = ctypes.c_void_p
+        lib.NDIlib_find_create_v2.argtypes = [ctypes.c_void_p]
+        lib.NDIlib_find_get_current_sources.restype = ctypes.POINTER(Source)
+        lib.NDIlib_find_get_current_sources.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        lib.NDIlib_find_destroy.restype = None
+        lib.NDIlib_find_destroy.argtypes = [ctypes.c_void_p]
+        self._lock = threading.Lock()       # a list is the finder's until its next is asked for
+        self._finder = lib.NDIlib_find_create_v2(None)
+        if not self._finder:
+            raise OSError("NDI couldn't look for sources")
+
+    def sources(self):
+        """{name: address} of the sources there are now; none once it is closed."""
+        n = ctypes.c_uint32()
+        with self._lock:
+            if self._finder is None:
+                return {}
+            found = self._lib.NDIlib_find_get_current_sources(self._finder, ctypes.byref(n))
+            return {(found[i].name or b"").decode("utf-8", "replace"): (found[i].url or b"").decode("utf-8", "replace")
+                    for i in range(n.value)}
+
+    def close(self):
+        with self._lock:
+            finder, self._finder = self._finder, None
+        if finder is not None:
+            self._lib.NDIlib_find_destroy(finder)
+
+
 class Addresses:
-    """The IP addresses NDI sources are at, by name. cyndilib's finder keeps them to itself, so this
-    asks the runtime with a finder of its own, opened on a thread the first time one is asked for."""
+    """The IP addresses NDI sources are at, by name, from a finder of its own, opened on a thread the
+    first time one is asked for."""
 
     def __init__(self, open_finder=None):
         self._open_finder = open_finder or self._library_finder
@@ -80,22 +121,8 @@ class Addresses:
     def _library_finder():
         """(list its sources, close it): [(name, url)] as the runtime has them now."""
         load()
-        lib = ctypes.CDLL(DLL if sys.platform == "win32" else MAC_LIBRARY)   # the one cyndilib loaded
-        lib.NDIlib_find_create_v2.restype = ctypes.c_void_p
-        lib.NDIlib_find_create_v2.argtypes = [ctypes.c_void_p]
-        lib.NDIlib_find_get_current_sources.restype = ctypes.POINTER(_Source)
-        lib.NDIlib_find_get_current_sources.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
-        lib.NDIlib_find_destroy.argtypes = [ctypes.c_void_p]
-        finder = lib.NDIlib_find_create_v2(None)
-        if not finder:
-            raise OSError("NDI couldn't look for sources")
-
-        def sources():
-            n = ctypes.c_uint32()
-            found = lib.NDIlib_find_get_current_sources(finder, ctypes.byref(n))
-            return [((found[i].name or b"").decode("utf-8", "replace"), (found[i].url or b"").decode("utf-8", "replace"))
-                    for i in range(n.value)]
-        return sources, lambda: lib.NDIlib_find_destroy(finder)
+        finder = Finder()
+        return lambda: list(finder.sources().items()), finder.close
 
     def _start(self):
         try:
@@ -185,8 +212,8 @@ def prepare():
 
 def load():
     """Prepare the runtime and import cyndilib's modules (MODULES), one thread at a time; call
-    before importing from cyndilib (NDI In's finder and receivers, and NDI Out's senders, each
-    open on a thread of their own). Raises ImportError or OSError where cyndilib or the runtime
+    before importing from cyndilib or library() (NDI In's finder and receivers, and NDI Out's senders,
+    each open on a thread of their own). Raises ImportError or OSError where cyndilib or the runtime
     is missing."""
     with _loading:
         prepare()
