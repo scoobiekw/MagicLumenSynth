@@ -10,6 +10,8 @@
 # 3  The graphics card's clocks while the app runs: hold still, then crossfade.
 # 4  Where a frame's time goes (tools/fader_sweep.py), from a copy of this branch in a folder of its
 #    own, with a Python environment of its own. It needs Python 3.12 and offers to install it.
+# 5  The same with the patch's Full Screen on its display, then with its Viewers read back too. It covers that
+#    display for about a minute, and uses what step 4 downloaded and the patch it measured.
 param(
     [string]$Patch = "",
     [int]$Still = 20,        # s held still in step 3
@@ -45,7 +47,7 @@ function Invoke-Program($exe, $arguments, $log) {
 function Invoke-Step($number, $name, $body) {
     # A step that fails says why and the next one still runs.
     if ($Only -and $Only -ne $number) { return }
-    $name = "Step $number of 4: $name"
+    $name = "Step $number of 5: $name"
     Write-Step $name
     try { & $body } catch {
         Write-Host "This step stopped: $($_.Exception.Message)" -ForegroundColor Yellow
@@ -192,6 +194,40 @@ Invoke-Step 4 "where a frame's time goes" {
             throw ("it drew on the built-in graphics, not the NVIDIA card. In Windows Settings, System, Display, Graphics, " +
                 "add $python, choose High performance and run step 4 again")
         }
+    }
+}
+
+Invoke-Step 5 "with Full Screen on" {
+    $measured = Join-Path $Out "patch measured.json"
+    $run = Join-Path $Work "python\Scripts\python.exe"
+    $root = (Get-ChildItem (Join-Path $Work "code") -Directory -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+    if (-not ($root -and (Test-Path $run) -and (Test-Path -LiteralPath $measured))) { throw "step 4 has to work first" }
+    if (-not $NoAsk) {
+        Wait-Enter "This covers the projector's display with the picture for about a minute. Close the app"
+        while (Get-AppProcess) { Wait-Enter "The app is still running. Close it" }
+    }
+    $wanted = (Get-Content -LiteralPath $measured -Raw -Encoding UTF8 | ConvertFrom-Json).instances |
+        Where-Object { $_.module -eq "fullscreen_out" } | Select-Object -First 1
+    if (-not $wanted) { throw "the patch has no Full Screen" }
+    $display = $wanted.params.display
+    Push-Location $root
+    try {
+        $list = "from lumensynth import screens; [print(d.name) for d in screens.named(screens._Glfw().displays())]"
+        $names = @(& $run -c $list | Where-Object { $_ })
+        Write-Host "Displays: $($names -join ', '). The patch's Full Screen is on: $display"
+        while ($names -notcontains $display) {
+            if ($NoAsk) { throw "the display $display isn't connected" }
+            $display = (Read-Host "That display isn't connected. Connect it, or type one of the names above").Trim()
+            $names = @(& $run -c $list | Where-Object { $_ })
+        }
+    } finally { Pop-Location }
+    $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
+    foreach ($kind in @("full screen", "full screen and viewers")) {
+        $extra = if ($kind -eq "full screen") { @() } else { @("--viewers", "640x360") }
+        Write-Host "Measuring ($kind), about half a minute. Leave the computer alone."
+        Invoke-Program $run (@((Join-Path $root "tools\fader_sweep.py"), "--patch", $measured, "--size", "1920x1080",
+            "--fps", "30", "--stages", "--full-screen", $display, "--json", (Join-Path $Out "sweep $kind.json")) + $extra) (Join-Path $Out "sweep $kind.txt")
+        if ($Ended) { throw "the $kind run ended with code $Ended" }
     }
 }
 
