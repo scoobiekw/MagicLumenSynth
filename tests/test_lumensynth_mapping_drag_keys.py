@@ -377,9 +377,10 @@ def test_shift_holds_a_keystone_corner_and_a_cameras_corner_to_one_axis(stage):
         return got["keystone"][0]
 
     end = time.monotonic() + 10
-    while not (frame_corner()[1] == 0 and frame_corner()[0] > 0) and time.monotonic() < end:
+    there = [pytest.approx(40 / fw, abs=2 / fw), 0]
+    while frame_corner() != there and time.monotonic() < end:
         time.sleep(0.05)
-    assert frame_corner() == [pytest.approx(40 / fw, abs=2 / fw), 0]
+    assert frame_corner() == there
     drag.let_go(SHIFT).release()
 
     s.page.evaluate(VIEW.format("Camera"))

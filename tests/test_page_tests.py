@@ -4,6 +4,7 @@ import glob
 import os
 import re
 
+import late as busy
 from test_release_workflows import _load
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,4 +53,4 @@ def test_ci_runs_the_page_late_when_the_page_or_its_tests_change():
         assert re.search(watched, path), path
     for path in ("lumensynth/host.py", "docs/guide/quickstart.md", "lumensynth/page_state.py"):
         assert not re.search(watched, path), path
-    assert "page_probe" in next(s["run"] for s in steps.values() if s.get("id") == "page").split("$watched = ", 1)[1].split("'", 2)[2]
+    assert f"-Pattern '{busy.OPENS}'" in next(s["run"] for s in steps.values() if s.get("id") == "page")

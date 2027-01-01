@@ -418,7 +418,7 @@ def test_an_undo_pressed_as_a_drag_is_let_go_waits_for_the_drag_to_land(app, by,
         else:
             s.page.evaluate("[...document.querySelectorAll('#mapping button')].find(b => b.textContent === 'Undo').click()")
         end = time.monotonic() + 20
-        while app.state()["history"]["redo"] is None and time.monotonic() < end:         # there to redo: it landed, then was undone
+        while app.host.outputs_stepped is None and time.monotonic() < end:               # it landed, then was undone
             time.sleep(0.05)
         assert s.mapping()["surfaces"][0]["to"] == was
         s.key("y", "KeyY", 89, CTRL)

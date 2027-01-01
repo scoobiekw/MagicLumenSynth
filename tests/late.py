@@ -6,6 +6,7 @@ time, rather than now and then in CI, and so does a page that believes a poll ol
 change. conftest.py then runs the page's tests alone; CI does so when the page or its tests change
 (Test the page late, .github/workflows/tests.yml)."""
 import functools
+import re
 import threading
 import time
 
@@ -14,12 +15,13 @@ import pytest
 from lumensynth.app import App
 
 POLL, EDIT = 0.35, 0.25
+OPENS = r"page_probe\.Browser\(\w+\.url"        # the app's own page: the web controller's asks nothing of these delays
 
 
 @functools.cache
 def is_page_test(path):
-    """Whether the test file `path` opens the page in a browser."""
-    return "page_probe" in path.read_text(encoding="utf-8")
+    """Whether the test file `path` opens the app's page in a browser."""
+    return bool(re.search(OPENS, path.read_text(encoding="utf-8")))
 
 
 @pytest.fixture(autouse=True)

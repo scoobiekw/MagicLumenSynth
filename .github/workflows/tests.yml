@@ -114,12 +114,12 @@ jobs:
           & $env:PY -m pytest -rs -m timing                # then the speed tests alone, unloaded
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Page? (the change touches the page or a test that opens it)
+      - name: Page? (the change touches the app's page or a test that opens it)
         id: page
         run: |
           $changed = git diff --name-only HEAD^1 HEAD
           $watched = '^(lumensynth/(page/.*|page\.html)|tests/(late|conftest)\.py|tools/page_probe\.py|\.github/workflows/tests\.yml)$'
-          $tests = $changed | Where-Object { $_ -match '^tests/test_.*\.py$' -and (Test-Path $_) -and (Select-String -Path $_ -Pattern page_probe -Quiet) }
+          $tests = $changed | Where-Object { $_ -match '^tests/test_.*\.py$' -and (Test-Path $_) -and (Select-String -Path $_ -Pattern 'page_probe\.Browser\(\w+\.url' -Quiet) }
           $run = [bool]($changed -match $watched) -or [bool]$tests
           "Late run: $run"
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "run=$("$run".ToLower())`n")
