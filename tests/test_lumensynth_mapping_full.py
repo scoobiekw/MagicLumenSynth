@@ -241,6 +241,10 @@ def test_both_shows_the_input_above_the_output_and_each_is_dragged_on_its_own(ap
             end = time.monotonic() + 10
             while corner(which) == was and time.monotonic() < end:
                 time.sleep(0.05)
+            now = None
+            while now != corner(which) and time.monotonic() < end:       # the drag's last move has landed too
+                now = corner(which)
+                time.sleep(0.4)
             assert corner(which) != was and corner(other) == still, which
             assert page.js("mappingReport().view") == which
 

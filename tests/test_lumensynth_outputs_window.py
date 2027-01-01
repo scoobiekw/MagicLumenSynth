@@ -217,6 +217,8 @@ def test_a_pick_in_either_view_the_list_or_the_node_graph_is_one_pick(app, windo
     assert s.report()["view"] == "all"                          # which leaves the window on all of them
     s.click(s.px(460, 90), count=2)
     s.shows("to", "map2")
+    picked("map2", "Right")
+    time.sleep(0.3)                                             # both clicks' picks have reached the app
     app.select("map3")                                          # and with one open, opens that one
     s.shows("to", "map3")
 

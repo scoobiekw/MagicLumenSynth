@@ -59,6 +59,12 @@ class MeshStage(Stage):
             time.sleep(0.05)
         assert get() == want
 
+    def sized(self, rows, cols):
+        """Waits for the Door's mesh to be this size, on the host and then on the page, whose points are pressed next."""
+        self.comes(self.size, (rows, cols))
+        self.until("document.querySelectorAll('#mapping circle[data-key^=\"surface1/\"]').length"
+                   f" === {(rows + 1) * (cols + 1)}")
+
     def picks(self, *keys):
         """Waits for exactly these points to be the ones picked."""
         self.comes(lambda: sorted(self.page.evaluate("mappingReport().selected")), sorted(keys))
@@ -135,13 +141,13 @@ def test_a_click_on_a_line_of_the_mesh_adds_the_row_or_column_that_crosses_it_th
     s.apart()
     dx, dy = 1.5 / s.frame()[2], 1.5 / s.frame()[3]
     add(0.105, 0.3)                                              # by the left edge: a row at that height
-    s.comes(s.size, (3, 2))
+    s.sized(3, 2)
     assert s.on_output(1, 0) == pytest.approx([0.1, 0.3], abs=dy)
     assert [s.on_output(r, c) for r in (0, 2, 3) for c in range(3)] == [pytest.approx(p) for row in before for p in row]
     s.picks("surface1/1,0")                                      # the new point there, to drag or nudge
     s.apart()
     add(0.42, 0.105)                                             # by the top edge: a column
-    s.comes(s.size, (3, 3))
+    s.sized(3, 3)
     assert s.on_output(0, 2) == pytest.approx([0.42, 0.1], abs=dx)
     s.picks("surface1/0,2")
     s.arrow("Down")                                              # and it is that point the arrows move
@@ -149,12 +155,12 @@ def test_a_click_on_a_line_of_the_mesh_adds_the_row_or_column_that_crosses_it_th
     s.letter("z", CTRL)
     s.comes(lambda: s.on_output(0, 2)[1], pytest.approx(0.1))
     s.letter("z", CTRL)                                          # each one step back
-    s.comes(s.size, (3, 2))
+    s.sized(3, 2)
     s.letter("z", CTRL)
-    s.comes(s.size, (2, 2))
+    s.sized(2, 2)
     assert [[s.on_output(r, c) for c in range(3)] for r in range(3)] == before
     s.letter("y", CTRL)
-    s.comes(s.size, (3, 2))
+    s.sized(3, 2)
 
 
 @in_a_browser
@@ -186,12 +192,12 @@ def test_alt_click_adds_with_nothing_picked_and_where_a_right_drag_pans_and_twic
     s.apart()
     s.click(0.105, 0.3, ALT)
     s.click(0.105, 0.3, ALT, count=2)
-    s.comes(s.size, (3, 2))
+    s.sized(3, 2)
     s.picks("surface1/1,0")
     s.page.evaluate("mouseNavHeld = Infinity; mouseNav = {...mouseNav, pan: 'middle_right'}")
     s.apart()
     s.click(0.105, 0.7, ALT)
-    s.comes(s.size, (4, 2))
+    s.sized(4, 2)
     s.picks("surface1/3,0")
     s.apart()
     assert s.size() == (4, 2)
@@ -299,13 +305,13 @@ def test_delete_removes_the_whole_row_or_column_picked_and_never_the_surface_wit
     s.letter("r")
     s.picks(*(f"surface1/2,{c}" for c in range(4)))
     s.delete()
-    s.comes(s.size, (3, 3))
+    s.sized(3, 3)
     assert [[s.on_output(r, c) for c in range(4)] for r in range(4)] == [[pytest.approx(p) for p in row] for row in kept]
     s.delete()                                                   # pressed again: a point is picked, not the surface
     s.says("R or C")
     s.letter("c")
     s.delete()
-    s.comes(s.size, (3, 2))
+    s.sized(3, 2)
     s.drag(s.handle("surface1/0,1"), s.handle("surface1/0,1"))
     s.letter("r")                                                # the top row, corners and all
     s.picks("surface1/1", "surface1/2", "surface1/0,1")
@@ -314,9 +320,9 @@ def test_delete_removes_the_whole_row_or_column_picked_and_never_the_surface_wit
     assert s.size() == (3, 2) and len(s.mapping()["surfaces"]) == 3
     s.click(0.2, 0.2)
     s.letter("z", CTRL)
-    s.comes(s.size, (3, 3))
+    s.sized(3, 3)
     s.letter("z", CTRL)
-    s.comes(s.size, (4, 3))
+    s.sized(4, 3)
     s.click(0.2, 0.2)                                            # the surface itself picked: as ever
     s.delete()
     s.comes(lambda: [x["id"] for x in s.mapping()["surfaces"]], ["surface2", "surface3"])
@@ -418,9 +424,10 @@ def test_ctrl_and_an_arrow_pick_the_point_beside_it(stage):
     s.arrow("Right", CTRL)
     s.picks("surface3/3")
     assert s.mapping() == was, "picking moves nothing"
+    there = s.handle("surface3/1")
     s.edit({"op": "map_points", "id": "map1", "surface": "surface3", "which": "to",         # pinned a quarter turn round
             "points": [[1, 0.9, 0.6], [2, 0.9, 0.9], [3, 0.6, 0.9], [4, 0.6, 0.6]]})
-    time.sleep(0.5)
+    s.comes(lambda: s.handle("surface3/1") != there, True)
     s.arrow("Up", CTRL)                                          # up on the screen, whichever corner that is
     s.picks("surface3/4")
     s.edit({"op": "map_add", "id": "map1", "mask": {"points": [[0.55, 0.1], [0.58, 0.1], [0.56, 0.2]]}})
@@ -442,10 +449,10 @@ def test_a_point_picked_stays_that_point_when_rows_come_and_go_elsewhere(stage):
     s.edit({"op": "map_undo", "id": "map1"})
     s.picks("surface1/1,1")
     s.click(0.14, 0.102, ALT)                                    # a column hard by the left edge ...
-    s.comes(s.size, (2, 3))
+    s.sized(2, 3)
     s.picks("surface1/0,1")
     s.letter("z", CTRL)                                          # ... gone again: never a corner in its place
-    s.comes(s.size, (2, 2))
+    s.sized(2, 2)
     time.sleep(0.3)
     s.picks("surface1/0,1")
     s.edit({"op": "map_mesh", "id": "map1", "surface": "surface1", "rows": 1, "cols": 1})
