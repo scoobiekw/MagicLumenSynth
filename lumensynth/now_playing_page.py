@@ -8,7 +8,9 @@ that reads the list, and has no Host, no OSC server and no web controller. So a 
 of the controller's places, and there is no path here that could change anything:
 
     GET /?k=CODE        the page (page/now_playing.html, with page/now_playing.js, which draws the app's pane too)
-    GET /now?k=CODE     the list, as now_playing.Reader.read gives it
+    GET /now?k=CODE     the list, as now_playing.Reader.read gives it, with the patch's Countdowns
+    GET /timer?k=CODE   the stage timer (page/timer.html): one Countdown, filling the screen, for
+                        someone on stage. &of=<id> picks which; without it, the patch's first
 
 Any other path is 404 and any other method 501. CODE is this page's own (pairing.py), of another
 length than the web controller's (settings.VIEW_CODE_LENGTH), so the two are never the same and
@@ -41,6 +43,11 @@ REFUSED = ("<!DOCTYPE html><meta name=viewport content='width=device-width'><tit
 
 def page_url(host, port, code):
     return f"http://{host}:{port}/?k={quote(code)}"
+
+
+def timer_url(link, instance_id):
+    """The stage timer of the Countdown `instance_id`, on the page whose link (page_url) is `link`."""
+    return f"{link.replace('/?k=', '/timer?k=', 1)}&of={quote(instance_id)}"
 
 
 class _Server(tcp_port.HttpServer):
@@ -150,7 +157,7 @@ def _handler(page):
                 self.close_connection = True
                 return
             url = urlsplit(self.path)
-            if url.path not in ("/", "/now"):
+            if url.path not in ("/", "/now", "/timer"):
                 return self._send(404, b"not found", "text/plain")
             ip = self.client_address[0]
             if not page.pairing.paired(ip, (parse_qs(url.query).get("k") or [""])[0]):
@@ -158,6 +165,8 @@ def _handler(page):
                 return self._send(403, REFUSED, "text/html; charset=utf-8")
             if url.path == "/":
                 return self._send(200, page_source.now_playing_text().encode(), "text/html; charset=utf-8")
+            if url.path == "/timer":
+                return self._send(200, page_source.timer_text().encode(), "text/html; charset=utf-8")
             page.saw(ip)
             self._send(200, json.dumps(page.read(), separators=(",", ":")).encode(), "application/json")
 

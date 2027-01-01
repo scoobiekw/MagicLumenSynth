@@ -14,7 +14,8 @@ pop-out, each served as one strict script inside a block of its own, so the two 
 
 The Now playing page others open (page/now_playing.html, scoobiekw/MagicLumenSynth#905) names the
 one script and the one style sheet it shares with the app's pane: now_playing_text(). A style sheet
-in `page/` is named by a `<link>` tag, and served in its place as a <style>.
+in `page/` is named by a `<link>` tag, and served in its place as a <style>. The stage timer
+(page/timer.html) is one file: timer_text().
 """
 import hashlib
 import os
@@ -24,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "page.html")
 SCRIPT_DIR = os.path.join(HERE, "page")
 NOW_PLAYING = os.path.join(SCRIPT_DIR, "now_playing.html")
+TIMER = os.path.join(SCRIPT_DIR, "timer.html")
 CONTROLLER = os.path.join(HERE, "web_controller.html")
 CONTROLLER_DIR = os.path.join(HERE, "controller_page")
 
@@ -71,6 +73,11 @@ def page_text():
 def now_playing_text():
     """now_playing.html with its style sheet and its script in their tags' place."""
     return _joined(_styled(_read(NOW_PLAYING)), _TAG)
+
+
+def timer_text():
+    """timer.html, as it is: it names no other file."""
+    return _read(TIMER)
 
 
 def controller_scripts():
