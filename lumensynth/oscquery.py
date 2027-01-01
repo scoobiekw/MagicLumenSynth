@@ -47,6 +47,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
+from . import background
 from . import groups as groups_module
 from . import instance_values
 from . import routers
@@ -78,6 +79,7 @@ EXTENSIONS = {"ACCESS": True, "VALUE": True, "RANGE": True, "TYPE": True, "DESCR
               "PATH_RENAMED": True, "PATH_CHANGED": True, "TAGS": False, "CRITICAL": False,
               "EXTENDED_TYPE": False, "OVERLOADS": False, "HTML": False}
 READ_WRITE, WRITE_ONLY = 3, 2
+LISTING = "listing the values for OSCQuery"  # the job (background.py), as the frame log names it
 LIBRARY_EVERY = 1.0                         # seconds between looks at the Preset and Group libraries, and
                                             # between ticks that build the whole tree, not only what moves
 GLIDE = "glide"                             # <instance>/glide/<param>: a float's glide time
@@ -637,6 +639,10 @@ class OscQueryServer:
         """The worker's: on_set's and tick's `events`, in order, done: the values the batches set
         and those moving, streamed in one go (values_of), and the whole tree's update once, if
         any asks for it (a patch edit, a Router's output, tick's once a LIBRARY_EVERY)."""
+        with background.job(self.host, LISTING):
+            self._stream_events(events)
+
+    def _stream_events(self, events):
         keys, sets, update = set(), [], False
         for kind, arg in events:
             if kind == "full" or (kind == "set" and arg is None):

@@ -287,6 +287,7 @@ class Media:
         if not os.path.exists(path):
             self.error = f"no such file: {path}"
             return
+        log.info("Media: opening %s", path)         # (which the frame log puts by a frame it makes late)
         if os.path.isdir(path):
             self._files = sequence_files(path)
             if not self._files:

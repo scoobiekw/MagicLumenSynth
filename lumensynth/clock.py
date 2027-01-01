@@ -390,8 +390,8 @@ class MasterClock:
         return shift
 
     def handle(self, address, args, now):
-        """Offer a control message to the sources; True if one took it."""
-        return any(s.handle(address, args, now) for s in self.order())
+        """Offer a control message to the sources: the one that took it, or None."""
+        return next((s for s in self.order() if s.handle(address, args, now)), None)
 
     def _steady(self, source, now):
         since, bpm = self._alive_since.get(source.id), source.bpm(now)

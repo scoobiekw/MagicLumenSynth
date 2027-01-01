@@ -37,6 +37,7 @@ import sys
 import threading
 import time
 
+from . import background
 from . import blackout
 from . import keys
 from . import live
@@ -52,6 +53,7 @@ ENV = "LUMENSYNTH_CONFIG_DIR"
 FOLDER = "MagicLumenSynth"
 LAST_PATCH = "last_patch.json"
 KEPT_AS = "kept_as"                          # in LAST_PATCH: where that patch was opened from or saved to
+SAVING, SAVING_MOST = "saving the last patch", 1.0      # the job (background.py), and the seconds it gives way for
 KEPT_WITHIN = 10.0                           # seconds between that entry's time and the file's own
 UNOPENED = "last_patch.unopened.json"        # a last patch that wouldn't open, kept for later
 PORTS = "ports.json"
@@ -1006,11 +1008,12 @@ class Session:
             if not dirty:
                 return
             try:
-                doc = self.host.patch()
-                doc.pop(KEPT_AS, None)
-                if self.kept is not None:
-                    doc[KEPT_AS] = {**self.kept, "at": time.time()}
-                patch_file.write(self.path, doc)
+                with background.job(self.host, SAVING, SAVING_MOST):
+                    doc = self.host.patch()
+                    doc.pop(KEPT_AS, None)
+                    if self.kept is not None:
+                        doc[KEPT_AS] = {**self.kept, "at": time.time()}
+                    patch_file.write(self.path, doc)
             except (OSError, RuntimeError, TypeError, ValueError):
                 pass                 # a full or read-only disk mustn't stop the show
 

@@ -96,6 +96,32 @@ def test_a_list_of_files_is_read_again_for_a_post_or_a_write_but_not_for_a_fader
     assert len(calls) == 4
 
 
+def test_a_yes_is_kept_until_its_key_or_the_gate_changes_and_a_no_only_while_nothing_does():
+    """"unsaved": one edit makes it so, and no other edit but an undo (which opens the gate) or a save
+    (its key) makes it saved again."""
+    clock, calls, answer = Clock(), [], [False]
+    kept = Kept(clock)
+
+    def asked(changes, key=0, gate=0):
+        value = poll_with(kept, changes=gate).latched("unsaved", key, changes, lambda: calls.append(1) or answer[0])
+        kept.end()
+        return value
+    assert asked(1) is False and asked(1) is False and len(calls) == 1
+    answer[0] = True
+    assert asked(2) is True and asked(3) is True and asked(4) is True and len(calls) == 2       # a fader moves
+    answer[0] = False
+    assert asked(4, key=1) is False and len(calls) == 3                 # saved
+    answer[0] = True
+    assert asked(5, key=1) is True and len(calls) == 4
+    answer[0] = False
+    assert asked(5, key=1, gate=1) is False and len(calls) == 5         # an edit
+    answer[0] = True
+    assert asked(6, key=1, gate=1) is True
+    answer[0] = False
+    clock.now += page_state.RECHECK                                     # a fader put back where it was saved
+    assert asked(6, key=1, gate=1) is False
+
+
 def test_what_a_poll_that_built_the_slow_parts_did_not_ask_for_is_dropped():
     kept, calls = Kept(Clock()), []
     poll_with(kept).memo(("params", "gone"), 1, counted(calls, "gone"))
@@ -118,8 +144,9 @@ def test_fresh_keeps_nothing():
         fresh.slow("a", counted(calls, "a"))
         fresh.memo("b", 1, counted(calls, "b"))
         fresh.listed("c", counted(calls, "c"))
+        fresh.latched("d", 1, 1, counted(calls, "d"))
     fresh.end()
-    assert calls == ["a", "b", "c"] * 2
+    assert calls == ["a", "b", "c", "d"] * 2
 
 
 # ---------------------------------------------------------------- Deltas
@@ -365,6 +392,25 @@ def test_a_parameter_set_over_osc_reaches_the_page(app, no_net):
     while param(check(app, page), "pattern1", "spacing")["norm"] != pytest.approx(0.75):
         assert time.monotonic() < end
         time.sleep(0.02)
+
+
+def test_a_fader_moving_builds_no_slow_part_again_and_the_page_has_every_value(app, no_net):
+    """It built the patch, the node graph and the menus at every poll for as long as it moved."""
+    page = Page(app)
+    assert app.control("/lumensynth/pattern1/spacing/norm", [0.1])["ok"]
+    check(app, page)
+    rebuilt = app._kept.rebuilt
+    for n in range(2, 8):
+        assert app.control("/lumensynth/pattern1/spacing/norm", [n / 10])["ok"]
+        state = check(app, page)
+        assert param(state, "pattern1", "spacing")["norm"] == pytest.approx(n / 10) and state["unsaved"]
+        assert "graph" not in page.last["parts"] and "triggers" not in page.last["parts"]
+    assert app._kept.rebuilt == rebuilt
+    assert app.control("/lumensynth/pattern1/angle/mod/shape", ["sine"])["ok"]      # more than a value
+    check(app, page)
+    assert app._kept.rebuilt == rebuilt + 1
+    assert app.control("/lumensynth/pattern1/angle/mod/shape", ["off"])["ok"]
+    check(app, page)
 
 
 def test_a_value_the_frame_thread_moves_without_telling_anyone_reaches_the_page(app, no_net):

@@ -28,12 +28,14 @@ The seam: `since(have)` gives a client a whole layout, or the nodes that changed
 it has. The servers are adapters that only encode and send it (MessagePack over ZeroMQ;
 JSON over a WebSocket).
 """
+import contextlib
 import logging
 import os
 import threading
 import time
 
 from . import touchosc_wire
+from .background import give_way
 
 log = logging.getLogger(__name__)
 
@@ -145,11 +147,14 @@ class ServedLayout:
     `generated(signature)`, when given, is the part of a signature that make_layout()'s XML depends
     on: while that stays the same the tree made of it is kept, and an edit of the Layout document
     only arranges a copy (making and reading it is most of a second on the Performance instrument).
+    `work()`, when given, is the context a layout is made in: the app's, a job that gives way to the
+    frames (background.py).
     `listeners` are called with the new version, off the lock, when a layout or an update is made."""
 
-    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic, arrange=None, generated=None):
+    def __init__(self, make_layout, signature=lambda: None, clock=time.monotonic, arrange=None, generated=None,
+                 work=contextlib.nullcontext):
         self.make_layout, self.signature, self.clock, self.arrange = make_layout, signature, clock, arrange
-        self.generated = generated
+        self.generated, self.work = generated, work
         self._kept = (_NONE, None)              # (generated(signature), the tree made of it, as it was before arrange())
         self.generation = 0                     # counts the trees made: the same one arranged again has the same
         self.notes = []                         # what arrange() couldn't show of the layout as served
@@ -186,12 +191,8 @@ class ServedLayout:
                 failed_sig, failed_at = self._failed
                 if sig == failed_sig and self.clock() - failed_at < RETRY:
                     return False            # it failed as it is: again once that changes, or later
-                if force:
-                    self._kept = (_NONE, None)
-                fresh = self._fresh(sig)
-                if fresh is None:
-                    return False
-                root, notes = self._arranged(fresh)
+                with self.work():
+                    version = self._make(sig, force)
             except Exception as e:
                 # remembered, or every poll (and every client's request) makes the layout again, and
                 # fails: enough to slow the frames (a Feedback crosspoint's ring, 0.3.05-rc.1)
@@ -199,41 +200,55 @@ class ServedLayout:
                 log.exception("the TouchOSC layout to serve")
                 self.error = f"Can't make the TouchOSC layout: {e}"
                 return False
-            self._failed = (_NONE, 0.0)
-            self.notes = notes
-            texts = touchosc_wire.texts(root)
-            if self._texts is not None:
-                self.retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
-            self._texts = touchosc_wire.texts(root, scripted=True)      # one may have no script in the next patch
-            touchosc_wire.retext(root, self.retexted & texts.keys())
-            moved = None if self.root is None else touchosc_wire.moved(self.root, root)
-            parts = None if self.root is None else touchosc_wire.regrouped(self.root, root)
-            with self.lock:
-                self.error = ""
-                self._signature = sig
-                changed = None if self.root is None else touchosc_wire.changed(self.root, root)
-                self.root = root
-                whole, self.whole = self.whole, False
-                if changed == []:
-                    return False
-                self.version += 1
-                # a node came or went, or a group changed (an update of a group neither adds nor
-                # removes its children in TouchOSC), or arrange() says so (a control moved by the
-                # patch's Layout document: its script starts again, and only a whole layout has
-                # the tab rows tell every control its target again): all again
-                if whole or changed is None or len(changed) > MAX_UPDATES or any(n[5] for n in changed):
-                    self.base, self.changes = self.version, []
-                else:
-                    self.changes.append((self.version, changed))
-                version = self.version
-                self.moves, self.moved_from = _noted(self.moves, self.moved_from, version, moved)
-                self.parts, self.parted_from = _noted(self.parts, self.parted_from, version, parts)
+        if version is None:
+            return False
         for listener in list(self.listeners):
             try:
                 listener(version)
             except Exception:
                 log.exception("a served layout's listener")
         return True
+
+    def _make(self, sig, force):
+        """refresh's work, at signature `sig`: the version made, or None when the layout is the same
+        (or there is none)."""
+        if force:
+            self._kept = (_NONE, None)
+        fresh = self._fresh(sig)
+        if fresh is None:
+            return None
+        root, notes = self._arranged(fresh)
+        self._failed = (_NONE, 0.0)
+        self.notes = notes
+        texts = touchosc_wire.texts(root)
+        if self._texts is not None:
+            self.retexted |= {i for i, t in texts.items() if self._texts.get(i, t) != t}
+        self._texts = touchosc_wire.texts(root, scripted=True)      # one may have no script in the next patch
+        give_way()
+        touchosc_wire.retext(root, self.retexted & texts.keys())
+        moved = None if self.root is None else touchosc_wire.moved(self.root, root)
+        parts = None if self.root is None else touchosc_wire.regrouped(self.root, root)
+        give_way()
+        with self.lock:
+            self.error = ""
+            self._signature = sig
+            changed = None if self.root is None else touchosc_wire.changed(self.root, root)
+            self.root = root
+            whole, self.whole = self.whole, False
+            if changed == []:
+                return None
+            self.version += 1
+            # a node came or went, or a group changed (an update of a group neither adds nor
+            # removes its children in TouchOSC), or arrange() says so (a control moved by the
+            # patch's Layout document: its script starts again, and only a whole layout has
+            # the tab rows tell every control its target again): all again
+            if whole or changed is None or len(changed) > MAX_UPDATES or any(n[5] for n in changed):
+                self.base, self.changes = self.version, []
+            else:
+                self.changes.append((self.version, changed))
+            self.moves, self.moved_from = _noted(self.moves, self.moved_from, self.version, moved)
+            self.parts, self.parted_from = _noted(self.parts, self.parted_from, self.version, parts)
+            return self.version
 
     def _fresh(self, sig):
         """What gives the generated layout's tree, a new one each call, at signature `sig`; None

@@ -10,6 +10,8 @@ import time
 import numpy as np
 
 from . import frame_timing
+from .frame_log import SHOWING
+from .frame_log import VALUES
 
 FPS = 60
 YIELD = 0.001           # seconds a late frame waits for control messages before it takes Host.lock
@@ -272,7 +274,7 @@ def report(host):
 
 
 def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None, meter=None,
-             before_frame=None):
+             before_frame=None, frame_log=None, collector=None):
     """Run frames paced at `fps` (a number, or a function asked for it before each frame), the clock following the wall clock, for `seconds` (None:
     until Ctrl+C or `stop`, a threading.Event, is set). A frame that starts more than half a
     frame late counts as late, and the frames after it keep their pace from there rather than
@@ -284,6 +286,12 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     took (before_frame, the frame and each_frame). After that, with the lock free, the frame
     is presented (Host.present: the projector windows' swaps, which wait for a screen's refresh),
     so that wait is neither in the meter's time nor in anyone's wait for the lock (#506).
+    frame_log: a started frame_log.FrameLog, told where each frame's time goes. collector: a
+    collector.Collector, which may use the time left before the next frame.
+    Long work on other threads gives way to each frame (host.background, told when the next one
+    starts). Python's switch interval stays as it is: at 0.5 ms, all the time or only while this
+    thread waited for its frame, more frames started late with the page and a controller open
+    (measured 2027-01-01), and the page's own work took three times as long.
     On Windows the calling thread runs the frames as an MMCSS task (frame_timing, #703).
     Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
@@ -292,9 +300,10 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     if fine_timer:
         ctypes.windll.winmm.timeBeginPeriod(1)          # 1 ms sleeps, not 15.6 ms
     raised = contextlib.ExitStack()
+    background = getattr(host, "background", None)      # (a test's host has none)
     try:
         raised.enter_context(frame_timing.frame_thread())   # an MMCSS task: starts on time under load (#703)
-        start = due = time.perf_counter()
+        start = due = ended = time.perf_counter()
         period = 1.0 / rate()
         if clock is None:
             start_clock = host.time
@@ -307,6 +316,7 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                 # first. The lock isn't fair, and without a pause this thread takes it straight
                 # back: on a slow renderer the page and OSC waited many frames (macOS's software GL).
                 time.sleep(YIELD)
+            ready = max(due, ended)         # when this frame could have started
             while (now := time.perf_counter()) < due:
                 if due - now > 0.002:
                     time.sleep(due - now - 0.0015)
@@ -314,11 +324,17 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                 late += 1
                 due = now                   # keep the pace from here rather than rushing
             host.frame_due = True           # a long listing on another thread lets go of the lock (Host.breathe)
+            if frame_log is not None:
+                frame_log.ask(ready, host.lock)
             with host.lock:
                 host.frame_due = False
+                if frame_log is not None:
+                    frame_log.begin()
                 began = time.perf_counter()
                 if before_frame is not None:
                     before_frame(frames + 1)
+                if frame_log is not None:
+                    frame_log.mark(VALUES)
                 host.set_time(clock())
                 host.run_frame()
                 frames += 1
@@ -326,14 +342,25 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                     each_frame(frames)
                 if meter is not None:
                     meter.add(began, time.perf_counter())
+            if frame_log is not None:
+                frame_log.mark(SHOWING)
             host.present()
             period = 1.0 / rate()
             due += period
+            if frame_log is not None:
+                frame_log.end(period)
+                ended = time.perf_counter()
+            if background is not None:
+                background.frame_over(due)
             if frames == 1:
                 report(host)
+            if collector is not None:
+                collector.step(host.graph, due - time.perf_counter())
     except KeyboardInterrupt:
         pass
     finally:
+        if background is not None:
+            background.frame_over()
         raised.close()
         if fine_timer:
             ctypes.windll.winmm.timeEndPeriod(1)
