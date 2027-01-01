@@ -52,6 +52,10 @@ class ProbeError(Exception):
     pass
 
 
+class NoPage(ProbeError):
+    """The browser runs, but doesn't list its page; the error says what it lists."""
+
+
 class _Socket:
     """A WebSocket client, just enough for the DevTools protocol: text frames, masked, no extensions."""
 
@@ -139,17 +143,17 @@ class Browser:
 
     def __enter__(self):
         """Start the browser and wait for its page. The first browser on a fresh machine now and then never gets it:
-        on CI's Linux it stayed on about:blank for as long as the test waited, while every later one in the same job
-        got its page (#918, #923). So another is started, once, with a warning: pytest lists it even for a test that passes."""
+        on CI's Linux it stayed on about:blank, or never listed a page, for as long as the test waited, while every
+        later one in the same job got its page (#918, #923). So another is started, once, with a warning: pytest
+        lists it even for a test that passes."""
         try:
-            self._start()
-            if not self._arrives():
-                showed = self.where()
+            showed = self._opens()
+            if showed:
                 warnings.warn(f"the browser still shows {showed}, not {self.url}, after {LOAD_WAIT:g} s: starting another", stacklevel=2)
                 self.close()
-                self._start()
-                if not self._arrives():
-                    raise ProbeError(f"the browser never loaded {self.url}: it shows {self.where()}, as the one before it "
+                shows = self._opens()
+                if shows:
+                    raise ProbeError(f"the browser never loaded {self.url}: it shows {shows}, as the one before it "
                                      f"showed {showed}{self._said()}")
         except BaseException:
             self.close()
@@ -158,6 +162,14 @@ class Browser:
 
     def __exit__(self, *exc):
         self.close()
+
+    def _opens(self):
+        """Start the browser: None once its page is there, or what it shows instead."""
+        try:
+            self._start()
+        except NoPage as e:
+            return str(e)
+        return None if self._arrives() else self.where()
 
     def _start(self):
         self.profile = tempfile.mkdtemp(prefix="page-probe-")
@@ -186,7 +198,7 @@ class Browser:
             except (OSError, ValueError):
                 time.sleep(0.1)
         self.browser_ws = f"ws://127.0.0.1:{port}{path}"
-        target = None
+        target, end = None, time.monotonic() + LOAD_WAIT
         while target is None:
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as r:
@@ -196,7 +208,7 @@ class Browser:
             target = next((t for t in pages if t.get("url", "").startswith(self.url.rstrip("/"))), None)
             if target is None:
                 if time.monotonic() > end:
-                    raise ProbeError(f"the browser shows no page at {self.url}")
+                    raise NoPage(f"only {', '.join(t.get('url') or 'a page with no address' for t in pages)}" if pages else "no page")
                 time.sleep(0.2)
         self.ws = _Socket(target["webSocketDebuggerUrl"], self.timeout)
 
