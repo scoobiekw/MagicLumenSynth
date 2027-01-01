@@ -26,14 +26,16 @@ UsbMidiInput   USB MIDI (any port the OS lists) through python-rtmidi, an option
             without it there are no ports and the host runs on.
 
 Both inputs carry a controller too: channel messages (CCs, notes) go from the source to its
-listeners, (port, status, d1, d2) with the source's id as the port; UsbMidiInput and
-RtpMidiServer add their Host's MIDI map (midimap.py) to them. Its feedback (#73) goes back the
+listeners, (port, status, d1, d2, when it arrived) with the source's id as the port; UsbMidiInput
+and RtpMidiServer add their Host's MIDI map (midimap.py) to them, which keeps them for the next
+frame. Its feedback (#73) goes back the
 same way: UsbMidiInput opens the same device's output port, and RtpMidiServer sends RTP-MIDI
 packets to the session's data port.
 
-A reader on its own thread (the MIDI library's, rtpMIDI's sockets) feeds its source under
-Host.lock, stamping each message with `now()`, the host's clock in seconds (the one the shell
-passes to Host.set_time), so the tempo is measured from when the pulses arrived, not frames.
+A reader on its own thread (the MIDI library's, rtpMIDI's sockets) stamps each message with
+`now()`, the host's clock in seconds (the one the shell passes to Host.set_time), as it arrives,
+and feeds its source, which has a lock of its own: never Host.lock, so a message neither waits
+for a frame nor makes one wait, and the tempo is measured from when the pulses arrived.
 """
 import contextlib
 import ctypes
@@ -284,36 +286,54 @@ class RtpMidiSession:
             if self.peer is not None:
                 log.info("rtpMIDI: session %r ended", self.peer)
             self.peer = None
-            self.source.tracker.forget()
+            self.source.forget()
         return None
 
 
 class MidiClockSource(ClockSource):
+    """Fed on its reader's thread, read by the master clock on the frame thread: under a lock of its
+    own, held only while the tracker counts. The listeners are called outside it (they may take
+    Host.lock, which the frame thread holds as it reads the tempo)."""
+
     def __init__(self, id, reach):
         self.id, self.reach = id, reach
-        self.tracker = MidiClock(forward=self._channel)
-        self.listeners = []         # called with (port: this source's id, status, d1, d2) per channel message
+        self._heard = []            # the channel messages of the bytes being read
+        self.tracker = MidiClock(forward=lambda *message: self._heard.append(message))
+        self.listeners = []         # called with (port: this source's id, status, d1, d2, when) per channel message
+        self._lock = threading.Lock()
 
     def receive(self, data, now):
         """MIDI bytes that arrived at `now`."""
-        self.tracker.feed(data, now)
+        self._take(self.tracker.feed, data, now)
 
     def message(self, status, d1=0, d2=0, now=0.0):
-        self.tracker.message(status, d1, d2, now)
+        self._take(self.tracker.message, status, d1, d2, now)
 
-    def _channel(self, status, d1, d2, now):
-        for fn in list(self.listeners):
-            fn(self.id, status, d1, d2)
+    def forget(self):
+        """Its sender is gone: the tempo starts again from the next pulses."""
+        with self._lock:
+            self.tracker.forget()
+
+    def _take(self, read, *args):
+        with self._lock:
+            read(*args)
+            heard, self._heard = self._heard, []
+        for status, d1, d2, now in heard:
+            for fn in list(self.listeners):
+                fn(self.id, status, d1, d2, now)
 
     def alive(self, now):
-        t = self.tracker
-        return t.last_pulse is not None and fresh(now - t.last_pulse, t.bpm)
+        with self._lock:
+            t = self.tracker
+            return t.last_pulse is not None and fresh(now - t.last_pulse, t.bpm)
 
     def bpm(self, now):
-        return self.tracker.bpm
+        with self._lock:
+            return self.tracker.bpm
 
     def beat(self, now):
-        return self.tracker.played_beats(now)
+        with self._lock:
+            return self.tracker.played_beats(now)
 
 
 def rtpmidi_source():
@@ -386,7 +406,7 @@ class UsbMidiInput:
     def __init__(self, host, source, now, midi_in=_rtmidi_in, midi_out=_rtmidi_out, priority=None):
         self.host, self.source, self.now = host, source, now
         self.priority = ProcessPriority() if priority is None else priority   # kept as it was (#718)
-        source.listeners.append(host.midi_map.message)
+        source.listeners.append(host.midi_map.arrived)
         self._make = midi_in
         self._make_out = midi_out
         self._in = self._out = None
@@ -470,21 +490,21 @@ class UsbMidiInput:
         return {"port": self.port, "feedback": self.out_port, "error": self.error}
 
     def _message(self, event, data=None):
+        now = self.now()
         message, _delta = event
-        with self.host.lock:
-            self.source.receive(bytes(message), self.now())
+        self.source.receive(bytes(message), now)
 
 
 class RtpMidiServer:
     """rtpMIDI's two UDP ports (the control port and the data port after it) on every
-    interface, read on a thread into `session` (an RtpMidiSession feeding `source`) under
-    Host.lock. `now`: the host's clock in seconds. A computer reaches the host by adding its
+    interface, read on a thread into `session` (an RtpMidiSession feeding `source`), which answers
+    the session's clock sync and invitations at once. `now`: the host's clock in seconds. A computer reaches the host by adding its
     address and port to its rtpMIDI (Windows) or Audio MIDI Setup (macOS) directory and
     connecting; no driver is needed on the host's side."""
 
     def __init__(self, host, source, now, name="Magic LumenSynth"):
         self.host, self.now = host, now
-        source.listeners.append(host.midi_map.message)
+        source.listeners.append(host.midi_map.arrived)
         self.session = RtpMidiSession(source, name=name)
         self.peer_data = None       # the session's data port (address, port): where feedback goes
         self.socks = None
@@ -542,14 +562,13 @@ class RtpMidiServer:
                     data, sender = s.recvfrom(2048)
                 except OSError:                 # e.g. Windows' "port unreachable" after a reply
                     continue
-                with self.host.lock:
-                    reply = self.session.receive(socks.index(s), data, self.now())
-                    if reply:
-                        try:
-                            s.sendto(reply, sender)
-                        except OSError:
-                            pass
-                    self._feedback(socks, s, data, sender)
+                reply = self.session.receive(socks.index(s), data, self.now())
+                if reply:
+                    try:
+                        s.sendto(reply, sender)
+                    except OSError:
+                        pass
+                self._feedback(socks, s, data, sender)
 
     def _feedback(self, socks, s, data, sender):
         """MIDI feedback (midimap.py) goes to the session's data port, from ours, once its
