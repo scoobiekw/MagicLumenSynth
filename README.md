@@ -553,6 +553,7 @@ display that no late frame explains.
 | `lumensynth/touchosc_export.py` | TouchOSC building blocks, and the layout for the running patch (File > Export TouchOSC layout for this patch) |
 | `lumensynth/touchosc_wire.py` / `lumensynth/touchosc_serve.py` | That layout as TouchOSC's editor sends it (MessagePack), and the server that sends it to TouchOSC (File > Settings > TouchOSC > Serve to TouchOSC) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
+| `happymagic/` / `build_happymagic.bat` | HappyMagic, a small Windows app on its own: drop videos or folders on it and it converts them to HAP. The build puts ffmpeg inside the exe; `tools/check_happymagic.py` tries a build as it is used |
 | `tools/to_hap.ps1` | Converts every video in a folder to HAP (HAP Alpha where it has transparency), the lightest format for a Media to play (the card takes its frames as they are); needs only ffmpeg |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
 | `tools/touchosc_budget_variants.py` | Bigger copies of a TouchOSC layout, to measure how many nodes a tablet handles smoothly |
