@@ -68,7 +68,7 @@ def place_edits(patch, iid, display):
     group = groups.owner(patch, iid)
     out = [{"op": edits.ADD, "instance": {"module": mapping.MODULE, "id": new, "params": values, mapping.FIELD: field, **kept},
             **({"group": group["id"]} if group else {})}]
-    source = next((w["from"] for w in patch.get("wires", []) if w["to"][0] == iid), None)
+    source = next((w["from"] for w in patch.get("wires", []) if list(w["to"]) == [iid, "picture"]), None)
     if source is not None:
         onward = [w["to"] for w in patch["wires"] if w["from"][0] == iid]
         out += [{"op": edits.ADD_WIRE_OP, "from": list(source), "to": list(to)} for to in ([new, "picture1"], *onward)]
