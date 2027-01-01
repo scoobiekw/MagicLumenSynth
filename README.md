@@ -72,7 +72,8 @@ build points cyndilib at `/usr/local/lib/libndi.dylib`, where NDI's installer pu
 **Video Out** sends over Spout on Windows and Syphon on macOS; **NDI Out** sends the same picture
 as an NDI source, listed on the network as "COMPUTER (sender name)". Both send at the canvas size;
 NDI Out's stream declares the frame rate the app runs at, and reopens (receivers reconnect by
-themselves) when the canvas size or the rate changes. NDI®
+themselves) when the canvas size or the rate changes. One sender on a computer can have an NDI
+name: an NDI Out whose name another program has says so, and sends once the name is free. NDI®
 is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 **OMT In** and **OMT Out** do the same over [Open Media Transport](https://openmediatransport.org),
