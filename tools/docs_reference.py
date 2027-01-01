@@ -34,6 +34,7 @@ from lumensynth.manifest import Registry
 EVERY_MODULE = ("bypass", "half_size")       # the host's own, on every module that draws: said once, not in each table
 OSC_SECTIONS = [                             # the first whose pattern an address starts with
     ("Whole app", r"/lumensynth/(sync|blackout|canvas|frame_rate|stage_white|saved_color|fullscreen|undo|patch)\b"),
+    ("Cue list", r"/lumensynth/cues\b"),
     ("Clock and transport", r"/lumensynth/(tap|halve_tempo|tempo_up|quantize|clock_source|resync|beats_per_bar|restart_on_bar|clock_priority|link"
                             r"|resolume_\w+|transport)\b|/(beat|composition)\b"),
     ("Measurements", r"/lumensynth/measure/"),
@@ -43,7 +44,7 @@ OSC_SECTIONS = [                             # the first whose pattern an addres
     ("Mapping, Compositor, Tracker and PTZ", r"/lumensynth/<(mapping|compositor|tracker|ptz)>"),
     ("Parameters and instances", r"/lumensynth/<instance>"),
 ]
-OSC_ORDER = ["Parameters and instances", "Routers and Groups", "Matrix routers", "Whole app", "Clock and transport",
+OSC_ORDER = ["Parameters and instances", "Routers and Groups", "Matrix routers", "Whole app", "Cue list", "Clock and transport",
              "Mapping, Compositor, Tracker and PTZ", "Measurements", "Editing the patch"]
 
 

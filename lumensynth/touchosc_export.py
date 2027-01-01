@@ -117,7 +117,10 @@ CHOICE_SCRIPT = """\
 -- others itself (notify "clear"): the host sends no value back to the controller that set it.
 -- A grid whose "off" is a Bypass beside its name (<row>_bypass, OFF_SCRIPT): a pick tells the
 -- Bypass (notify "picked" <choice>), and the Bypass shows the choice it puts back (notify "pick").
+-- A Bus router's Program row sends the lit step again when it is tapped: a cue may wait on that
+-- input (cues.py), and a tap that changes nothing would otherwise send nothing.
 local MAX = %(max)d
+local sent = true                       -- whether this touch has sent its choice
 local kind, address, count, choices = nil, nil, nil, {}
 local addresses, counts, active = {}, {}, 1
 local quiet = false
@@ -255,9 +258,12 @@ function onReceiveNotify(key, value)
 end
 
 function onValueChanged(key)
-  if key ~= "x" or quiet then return end
+  if key == "touch" and self.values.touch then sent = false end
+  local again = key == "touch" and not self.values.touch and not sent
+  if (key ~= "x" and not again) or quiet then return end
   if address == nil then parse() end
-  if address == nil then return end
+  if address == nil or (again and (kind ~= "inputs" or string.sub(address, -8) ~= "/program")) then return end
+  sent = true
   local choice = choices[math.floor(self.values.x) + 1]
   if choice == nil then return end
   if kind == "names" then sendOSC(address, choice) else sendOSC(address, tonumber(choice)) end

@@ -59,6 +59,7 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     group_input, remove_group_input: a
         Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
         rename and place take a Group's id as they take an instance's.
+    {"op": "set_cues", "cues": [...]}: the cue list (cues.py), whole. Compiles nothing.
     {"op": "mark_for_performance", "param": [instance, parameter], "marked": true}: a parameter's
         Performance mark (performance_marks.py), kept in the instance's "performance". Compiles
         nothing; a step of the node graph's Undo.
@@ -83,6 +84,7 @@ from . import combine
 from . import compositor
 from . import controller_flag
 from . import controller_layout
+from . import cues
 from . import groups
 from . import mapping
 from . import matrix
@@ -98,7 +100,7 @@ ADD, INSERT, REMOVE, ADD_WIRE_OP, REMOVE_WIRE_OP, PLACE, NAME, VIEW, ORDER_OP = 
     "view", "order")                            # edit ops
 MARK = "mark_library"                           # where a Group came from (group_library.py)
 LABEL = "label"                                 # a Matrix output's label (matrix.py)
-IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, LABEL, short_labels.OP, *mapping.COLOUR_OPS, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *performance_marks.OPS, *controller_flag.OPS, *controller_layout.OPS)   # edits that compile nothing (an
+IN_PLACE = (PLACE, NAME, VIEW, ORDER_OP, MARK, LABEL, short_labels.OP, *mapping.COLOUR_OPS, mapping.LOCK_OP, *mapping.OPS, *combine.OPS, *groups.OPS, *perform.OPS, *cues.OPS, *performance_marks.OPS, *controller_flag.OPS, *controller_layout.OPS)   # edits that compile nothing (an
                                                 # order only rebinds; a Mapping's surfaces: its
                                                 # service draws the new ones on the next frame; a
                                                 # Group is a view)
@@ -261,6 +263,8 @@ def apply(patch, edits, main_ports=None, base_name=None):
             groups.apply(patch, edit, free_id, _find)
         elif op in perform.OPS:
             perform.apply(patch, edit, _find)
+        elif op in cues.OPS:
+            cues.apply(patch, edit, _find)
         elif op in controller_layout.OPS:
             try:
                 controller_layout.apply(patch, edit)
@@ -380,6 +384,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
             raise ManifestError(f"not an edit: {edit!r}")
     groups.prune(patch)
     perform.prune(patch)
+    cues.prune(patch)
     mapping.with_colours(patch["instances"])    # a Mapping added without a colour gets one (#461)
     if groups.FIELD in patch:
         groups.check(original, patch)       # e.g. a grouped Bus router wired from outside: refused

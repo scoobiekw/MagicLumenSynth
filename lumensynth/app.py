@@ -436,6 +436,7 @@ from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import controller_flag
 from . import controller_layout
+from . import cues
 from . import devices
 from . import first_run
 from . import fonts as fonts_module
@@ -1254,6 +1255,7 @@ class App:
                                "shape_names": dict(SHAPE_NAMES), "restarts": list(RESTARTS),
                                "scale": list(SCALE), "start": START},
                 "midi_learn": learnable(),
+                "cues": {"ends": dict(cues.END_NAMES), "triggers": dict(cues.TRIGGERS), "address": cues.ADDRESS, "start": cues.START, "op": cues.SET},
                 "layout": {"fixed": list(layout.FIXED), "optional": list(layout.OPTIONAL),
                            "viewer_prefix": layout.VIEWER_PANE_PREFIX,
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
@@ -1655,6 +1657,7 @@ class App:
                 "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
+                "cues": host.cues(),
                 "history_memory": _status_memory(status["history_memory"]),
                 "osc": {**self.osc.status(), "advertised": self.advertiser.status() if self.advertiser else None,
                         "oscquery": self.oscquery.status() if self.oscquery else None,
