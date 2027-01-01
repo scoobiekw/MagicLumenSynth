@@ -40,7 +40,8 @@ more control."
   router another list is playing on waits on its last frame for Go. This is 0020's rule that a list
   never takes Program back from the operator, held between lists.
 - A Bus router's button launches the cue on that input: of the list already running on that router,
-  else of the other lists in their order, else of the master. One that is running already is left alone.
+  else of the other lists in their order, else of the master. One that is running already is left alone,
+  but for a Take to its own input with the router's Restart Same on, which starts it again.
 
 **Saved form and addresses**
 - `cue_lists` stays a list of lists, the master first. A cue has `media` or `list` (a list's id), and a
