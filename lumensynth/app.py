@@ -459,6 +459,7 @@ from PIL import Image
 
 from . import address_note
 from . import audio_host
+from . import background
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
@@ -817,6 +818,10 @@ class _Server(ThreadingHTTPServer):
 # the host's listeners itself (Host.revision), and the rest only ask (some every half second).
 ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy",
                           "/api/map_pointer"})
+PAGE_JOB = "building the page's state"                  # the jobs (background.py), as the frame log names them
+LAYOUT_JOB, LAYOUT_MOST = "making the controllers' layout", 2.0     # (seconds it gives way for at most)
+SIGNATURE_JOB = "looking whether the controllers' layout changed"
+SIGNATURE_EVERY = 10.0   # seconds between looks at the whole patch for it, with nothing said to have changed
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
 
 
@@ -1135,7 +1140,8 @@ class App:
                           offered=lambda: self.allow_editing.on, on_air=self.editing_refused,
                           edited=self.allow_editing.edited)
         layout = builder.layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
-                                               arrange=builder.arrange, generated=lambda sig: sig and sig[:-1])
+                                               arrange=builder.arrange, generated=lambda sig: sig and sig[:-1],
+                                               work=lambda: background.job(host, LAYOUT_JOB, LAYOUT_MOST))
         self.touchosc_server = TouchOscServer(layout)
         self._use_osc_names()
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
@@ -1633,8 +1639,8 @@ class App:
         page `token` (page_state.Deltas.since; everything for a token that isn't this app's, or
         none). The page's poll: an unchanged one costs a fraction of a millisecond
         (scoobiekw/MagicLumenSynth#508)."""
-        with self._deltas.lock:                 # one poll at a time: the main window's, a pane window's
-            self._deltas.update(self.state(self._kept))
+        with self._deltas.lock, background.job(self.host, PAGE_JOB):    # one poll at a time: the main
+            self._deltas.update(self.state(self._kept))                 # window's, a pane window's
             return self._deltas.since(since)
 
     def _state(self, host, kept, selection):
@@ -1645,6 +1651,7 @@ class App:
         instances = []
         shorts = short_labels.labels(short_labels.of_patch(patch), patch.get("groups") or [], patch.get("name"))
         for raw in patch["instances"]:
+            background.give_way()                           # to a frame that runs or is about to
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
             m = inst.manifest if inst is not None else host.module_of(raw)
             is_output = inst is not None and inst.send is not None
@@ -1702,6 +1709,7 @@ class App:
                               **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {}),
                               **({"combine": host.combine(raw["id"])} if inst and combine_module.is_combine(inst) else {})})
         usb = self.usb_midi
+        background.give_way()
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],

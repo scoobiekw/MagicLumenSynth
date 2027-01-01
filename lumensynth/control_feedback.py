@@ -21,7 +21,11 @@ controller's filter to the addresses its layout listens on, and its pages.
 import threading
 import time
 
+from . import background
+
 FULL_EVERY = 1.0                    # s between passes that list every value, not only what moves
+EVERY = "listing every value for the controllers"       # the jobs (background.py), as the frame log names them
+SOME = "listing what moved for the controllers"
 
 
 def changed(last, msgs):
@@ -85,10 +89,11 @@ def listing(host, params=(), every=False, moving=False):
     """The Host's [(address, args)] for one pass, listed once: every value with `every` (a frame may
     run between instances); else the values of `params` ({(instance id, parameter id)}), and with
     `moving` what moves with no edit (Host.moving_controls)."""
-    if every:
-        return host.controls(breathe=True)
-    out = host.controls_of(params) if params else []
-    if moving:
-        listed = getattr(host, "moving_controls", None)     # a test's stand-in Host may have none
-        out = out + (listed() if listed is not None else host.controls())
-    return out
+    with background.job(host, EVERY if every else SOME):
+        if every:
+            return host.controls(breathe=True)
+        out = host.controls_of(params) if params else []
+        if moving:
+            listed = getattr(host, "moving_controls", None)     # a test's stand-in Host may have none
+            out = out + (listed() if listed is not None else host.controls())
+        return out

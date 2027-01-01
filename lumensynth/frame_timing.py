@@ -68,6 +68,27 @@ def _priority(k):
     return "priority", lambda: k.SetThreadPriority(k.GetCurrentThread(), before)
 
 
+def _cycles():
+    """(QueryThreadCycleTime, the calling thread's constant handle), on Windows."""
+    k = ctypes.PyDLL("kernel32")                # keeps the GIL: letting it go for a call this short
+    k.GetCurrentThread.restype = ctypes.c_void_p    # can cost the wait to have it back
+    k.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
+    return k.QueryThreadCycleTime, k.GetCurrentThread()
+
+
+_QUERY, _THREAD = _cycles() if sys.platform == "win32" else (None, None)
+
+
+def thread_count():
+    """The calling thread's CPU time so far, in the unit of ThreadCpu.count: any thread's own, where a
+    ThreadCpu is one thread's. What another thread's ThreadCpu.seconds() makes seconds of."""
+    if _QUERY is None:
+        return time.thread_time()
+    into = ctypes.c_uint64()
+    _QUERY(_THREAD, ctypes.byref(into))
+    return into.value
+
+
 class ThreadCpu:
     """The calling thread's CPU time in seconds, from Windows' cycle counter (time.thread_time
     there moves in 15.6 ms steps); elsewhere time.thread_time. Made on the thread it is for, which
@@ -76,11 +97,8 @@ class ThreadCpu:
     def __init__(self, spin=0.25):
         self.per_second = None
         if sys.platform == "win32":
-            k = ctypes.PyDLL("kernel32")                # keeps the GIL: letting it go for a call this short
-            k.GetCurrentThread.restype = ctypes.c_void_p    # can cost the wait to have it back
-            k.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
             self._cycles = ctypes.c_uint64()
-            self._query, self._thread, self._into = k.QueryThreadCycleTime, k.GetCurrentThread(), ctypes.byref(self._cycles)
+            self._query, self._thread, self._into = _QUERY, _THREAD, ctypes.byref(self._cycles)
             t = self._tick()                            # spin: this thread's cycles per second of its own
             a = self.count()                            # CPU time, from one step of its coarse clock to
             end = t                                     # another, so time it was kept off the CPU isn't counted

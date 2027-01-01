@@ -330,6 +330,7 @@ from typing import NamedTuple
 import moderngl
 import numpy as np
 
+from . import background as background_module
 from . import blackout as blackout_module
 from . import bus_router
 from . import canvas_wizard as canvas_wizard_module
@@ -855,6 +856,7 @@ class Host:
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
         self._retaken = set()               # the Bus routers whose Take landed since the last frame on the input they were on
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
+        self.background = background_module.Background(self.lock)   # long work on other threads, off the frames' way
         self.patches_opened = 0             # how many, ever: who keeps the running one's name sees another opened
         self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
@@ -5503,12 +5505,15 @@ class Host:
         """Between the steps of a long job that holds the lock once, on a thread other than the
         frame thread (a full listing for feedback or OSCQuery, 8-20 ms on a big patch): when a frame
         waits for the lock (run_live), let it go until the frame has it, then wait for it back. What
-        the job reads after may be a frame newer than what it read before (#683)."""
-        if not self.frame_due or self.lock._recursion_count() != 1:    # held again: letting go
-            time.sleep(0)                   # once frees nothing; the GIL, to a frame thread waking up
+        the job reads after may be a frame newer than what it read before (#683). In a job
+        (background.py) it lets go before the frame asks: as it is about to start, until it is over."""
+        job = background_module.current()
+        if not (self.frame_due or job is not None and job.due()) or self.lock._recursion_count() != 1:    # held
+            time.sleep(0)                   # again: letting go once frees nothing; the GIL, to a frame thread waking up
             return
         self.lock.release()
         try:
+            background_module.give_way()
             until = time.monotonic() + BREATHE_MOST
             while self.frame_due and time.monotonic() < until:
                 time.sleep(0)               # the frame thread takes the lock
