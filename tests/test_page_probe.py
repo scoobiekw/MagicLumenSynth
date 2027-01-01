@@ -58,6 +58,22 @@ def test_a_browser_that_never_gets_its_page_is_replaced(monkeypatch):
                 assert page.where().startswith(url) and len(asked) == 2
 
 
+def test_a_browser_that_never_lists_its_page_is_replaced(monkeypatch):
+    """The other way it went wrong on CI's Linux: nothing at the page's address, listed or loading."""
+    monkeypatch.setattr(page_probe, "LOAD_WAIT", 3.0)
+    started, popen = [], page_probe.subprocess.Popen
+
+    def start(args, **more):
+        started.append(args)
+        return popen(args if len(started) > 1 else [*args[:-1], "about:blank"], **more)
+    monkeypatch.setattr(page_probe.subprocess, "Popen", start)
+    with serving(unanswered=0) as (url, asked):
+        with pytest.warns(UserWarning, match=r"still shows only .*about:blank.*, not .*: starting another"):
+            with page_probe.Browser(url, gpu=False) as page:
+                assert page.evaluate("document.body.textContent").strip() == "the page"
+                assert len(started) == 2 and len(asked) == 1
+
+
 def test_a_page_that_comes_is_asked_for_once(recwarn):
     with serving(unanswered=0) as (url, asked), page_probe.Browser(url, gpu=False) as page:
         assert page.evaluate("document.body.textContent").strip() == "the page"
