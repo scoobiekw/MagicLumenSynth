@@ -207,7 +207,10 @@ def test_a_point_dragged_past_the_stage_is_got_back_with_fit(app, key, which, pl
         s.until("!document.querySelector('#mapping .map-scroll.v').hidden")
         assert s.frame() == pytest.approx(frame, abs=0.5)         # the view stayed where it was
         assert not s.reachable(key)
-        assert s.point(which) != pytest.approx(was, abs=0.05)     # the host has it up there
+        end = time.monotonic() + 10
+        while s.point(which) == pytest.approx(was, abs=0.05):     # the host has it up there, a moment after the page
+            assert time.monotonic() < end, which
+            time.sleep(0.05)
         time.sleep(0.5)                                          # nor does it move at the next polls
         assert s.frame() == pytest.approx(frame, abs=0.5)
         s.fit()
