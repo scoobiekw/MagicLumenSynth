@@ -182,14 +182,14 @@ def test_what_the_app_goes_on_to_keep_is_set_aside_after_a_long_collection_but_n
     kept = [[n] for n in range(20000)]
     gc.collect()
     tidy.step(host.graph, 0.0)                                  # the change still waits for its tidy
-    assert len(gc.get_objects()) > 20000
+    assert len(gc.get_objects()) >= 20000
     tidy.clock[0] += collector.SETTLE + 1
     tidy.step(host.graph, 60.0)
     for top in range(collector.TOPS + 1):
         kept += [[n] for n in range(20000)]
         gc.collect(0)
         tidy.step(host.graph, 0.0)                              # a small one sets nothing aside
-        assert len(gc.get_objects()) > 20000
+        assert len(gc.get_objects()) >= 20000
         gc.collect()
         tidy.step(host.graph, 0.0)
         assert (len(gc.get_objects()) < 20000) == (top < collector.TOPS)

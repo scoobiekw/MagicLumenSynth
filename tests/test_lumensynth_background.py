@@ -140,6 +140,7 @@ def test_what_a_job_ran_is_told_with_its_thread_and_the_cpu_time_it_had():
     assert began.wait(LONG)
     (now,) = work.spells()
     assert (now.name, now.thread, now.ended, now.cpu) == ("the page", "worker", math.inf, None) and now.began >= t0
+    time.sleep(0.002)                           # (one shorter than SHORT isn't kept)
     go.set()
     assert done.wait(LONG)
     (then,) = work.spells()

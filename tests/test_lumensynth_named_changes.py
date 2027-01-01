@@ -14,7 +14,6 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import bundled  # noqa: E402
 from lumensynth.sends import Unavailable  # noqa: E402
-from test_lumensynth_clock import FakeSender  # noqa: E402
 
 NAME = "Performance instrument: two sides, a crossfader and mirrors"
 FADE = "/lumensynth/crossfader/crossfade"
@@ -123,12 +122,11 @@ def test_a_faders_stream_changes_the_revision_and_not_the_structure(host):
 
 def test_a_clocks_beats_are_told_to_no_one_and_a_tap_is(host, told):
     """Pulse sends one each beat: the page's graph was built and the last patch written again for it."""
-    host.add_clock_source(FakeSender("pulse"))
     revision = host.revision
-    assert host.apply_control_message("/pulse/bpm", [128.0])
-    assert host.apply_control_messages([("/pulse/beat", [0])]) == [True]
+    assert host.apply_control_message("/bpm", [128.0])
+    assert host.apply_control_messages([("/beat", [0])]) == [True]
     assert told == [] and host.revision == revision
-    assert host.apply_control_messages([("/pulse/beat", [1]), (FADE, [0.4])]) == [True, True]
+    assert host.apply_control_messages([("/beat", [1]), (FADE, [0.4])]) == [True, True]
     assert told == [{("crossfader", "crossfade")}]
     assert host.apply_control_message("/lumensynth/tap", [1])
     assert told[1:] == [None]
