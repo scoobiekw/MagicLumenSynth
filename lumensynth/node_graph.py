@@ -251,7 +251,7 @@ def modules(registry):
                     "main_input": main_input, "main_output": main_output, "category": category(m),
                     "kind": shader_folders.kind(m), "folder": list(registry.folder(m.id)),
                     "height": box_height({"inputs": m.inputs, "outputs": m.outputs,
-                                          "fields": [p for p in m.parameters if p.field]})})
+                                          "fields": [p for p in m.parameters if p.field]}), **({"tip": m.tip} if m.tip else {})})
     return sorted(out, key=lambda m: CATEGORIES.index(m["category"]))      # the add menu's order
 
 
@@ -273,6 +273,11 @@ def add_menu(offered, where=None, library=None, marks=None):
                  for m in offered if m["category"] == g]
         if items:
             out.append({"label": g, "items": items})
+    tips = {m["id"]: m["tip"] for m in offered if "tip" in m}      # above the name and id
+    for heading in out:
+        for item in heading["items"]:
+            if item.get("module") in tips:
+                item["title"] = f"{tips[item['module']]}\n{item['title']}"
     if library is not None:
         out.append({"label": LIBRARY_HEADING, "items": library})
     return out

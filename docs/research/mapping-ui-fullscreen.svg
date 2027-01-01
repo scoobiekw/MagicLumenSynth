@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" font-family="system-ui, sans-serif" font-size="13">
+  <title>The Mapping pane designed for the full screen</title>
+  <rect width="960" height="540" fill="#15171b"/>
+
+  <!-- top bar -->
+  <rect x="0" y="0" width="960" height="40" fill="#1d2127"/>
+  <text x="14" y="25" fill="#e8eaed" font-weight="600">Mapping 1 ▾</text>
+  <g fill="#9aa0a8">
+    <text x="128" y="25">Input</text><text x="176" y="25">Output</text><text x="240" y="25" fill="#e6d36a" font-weight="600">Both</text><text x="290" y="25">Camera</text>
+    <text x="372" y="25">Edit</text><text x="414" y="25">Test card</text><text x="488" y="25">Blend check</text><text x="580" y="25">Snap</text>
+    <text x="650" y="25">Fit</text><text x="688" y="25">Undo</text><text x="736" y="25">Redo</text>
+    <text x="872" y="25">Set up…</text>
+  </g>
+
+  <!-- left column -->
+  <rect x="0" y="40" width="220" height="474" fill="#181b20" stroke="#343a43"/>
+  <text x="14" y="64" fill="#9aa0a8">On screen 2: live</text>
+  <text x="14" y="98" fill="#e8eaed" font-weight="600">Surfaces</text>
+  <rect x="8" y="108" width="204" height="26" rx="3" fill="#22262d"/>
+  <!-- each row: eye (on the wall), corner box (handles in the pane), padlock -->
+  <g stroke="#e8eaed" stroke-width="1.5" fill="none">
+    <path d="M14 121 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="23" cy="121" r="2.5"/>
+    <path d="M14 151 q9 -9 18 0 q-9 9 -18 0 z"/><circle cx="23" cy="151" r="2.5"/>
+    <path d="M14 181 q9 -9 18 0 q-9 9 -18 0 z" stroke="#6b7178"/><path d="M15 189 l16 -16" stroke="#6b7178"/>
+    <rect x="40" y="116" width="10" height="10"/><rect x="40" y="146" width="10" height="10"/><rect x="40" y="176" width="10" height="10" stroke="#6b7178"/>
+    <rect x="60" y="120" width="11" height="8" stroke="#6b7178"/><path d="M62 120 v-3 a3.5 3.5 0 0 1 7 0" stroke="#6b7178"/>
+    <rect x="60" y="150" width="11" height="8" stroke="#e6d36a" fill="#e6d36a"/><path d="M62 150 v-3 a3.5 3.5 0 0 1 7 0 v3" stroke="#e6d36a"/>
+    <rect x="60" y="180" width="11" height="8" stroke="#6b7178"/><path d="M62 180 v-3 a3.5 3.5 0 0 1 7 0" stroke="#6b7178"/>
+  </g>
+  <text x="84" y="126" fill="#e6d36a">Wall</text>
+  <text x="84" y="156" fill="#e8eaed">Door</text>
+  <text x="84" y="186" fill="#6b7178">Window</text>
+  <text x="14" y="222" fill="#9aa0a8">Add   Duplicate   Delete</text>
+  <text x="14" y="276" fill="#e8eaed" font-weight="600">Masks</text>
+  <text x="14" y="302" fill="#9aa0a8">Draw mask</text>
+
+  <!-- input view, above -->
+  <text x="232" y="62" fill="#9aa0a8">Input: what each surface takes of the picture</text>
+  <rect x="228" y="70" width="500" height="208" fill="#0e1013" stroke="#343a43"/>
+  <rect x="318" y="84" width="320" height="180" fill="#000" stroke="#555"/>
+  <rect x="358" y="108" width="210" height="130" fill="#7fb4ff22" stroke="#7fb4ff" stroke-width="2"/>
+  <g fill="#0b0c0e" stroke="#7fb4ff" stroke-width="2"><circle cx="358" cy="108" r="5"/><circle cx="568" cy="108" r="5"/><circle cx="568" cy="238" r="5"/><circle cx="358" cy="238" r="5"/></g>
+
+  <!-- output view, below -->
+  <text x="232" y="294" fill="#9aa0a8">Output: where it lands on the projector</text>
+  <rect x="228" y="300" width="500" height="208" fill="#0e1013" stroke="#343a43"/>
+  <rect x="318" y="314" width="320" height="180" fill="#000" stroke="#555"/>
+  <polygon points="348,342 612,328 592,474 364,462" fill="#7fb4ff22" stroke="#7fb4ff" stroke-width="2"/>
+  <g fill="#0b0c0e" stroke="#7fb4ff" stroke-width="2"><circle cx="348" cy="342" r="5"/><circle cx="612" cy="328" r="5"/><circle cx="592" cy="474" r="5"/><circle cx="364" cy="462" r="5"/></g>
+
+  <!-- right column -->
+  <rect x="736" y="40" width="224" height="474" fill="#181b20" stroke="#343a43"/>
+  <text x="750" y="64" fill="#e8eaed" font-weight="600">Wall</text>
+  <g fill="#e8eaed">
+    <text x="750" y="98">▾ Point</text>
+    <text x="750" y="178">▾ Input</text>
+    <text x="750" y="258">▸ Soft edge</text>
+    <text x="750" y="290">▸ Mesh</text>
+    <text x="750" y="322">▸ Corners</text>
+  </g>
+  <g fill="#9aa0a8">
+    <text x="764" y="122">X 412    Y 230</text>
+    <text x="764" y="146">Reset corners</text>
+    <text x="764" y="202">picture 1</text>
+    <text x="764" y="226">Flip   Rotate   Scale</text>
+  </g>
+
+  <!-- bottom hint -->
+  <rect x="0" y="514" width="960" height="26" fill="#1d2127"/>
+  <text x="14" y="532" fill="#9aa0a8">Drag a corner or a surface. Middle or Alt+drag pans, the wheel zooms, F fits, arrows nudge.</text>
+</svg>

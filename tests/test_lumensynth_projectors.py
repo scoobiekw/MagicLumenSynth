@@ -117,15 +117,17 @@ class Backend:
     def poll(self):
         self.polls += 1
 
-    def window(self, monitor, size, title, on_close):
+    def window(self, monitor, size, title, on_close, on_toggle=None, on_blackout=None):
         w = Window(self, monitor, size, title, on_close)
+        w.on_toggle = on_toggle             # what Ctrl+Shift+D on the window calls
+        w.on_blackout = on_blackout         # and Ctrl+Shift+B
         self.windows.append(w)
         self.log.append(("open", title, monitor.name if monitor else None))
         return w
 
-    def number(self, monitor, n):
+    def number(self, monitor, n, names=()):
         w = Window(self, monitor, (monitor.width, monitor.height), f"Screen {n}", None)
-        w.number = n
+        w.number, w.names = n, list(names)
         self.windows.append(w)
         self.log.append(("number", n, monitor.name))
         return w
@@ -414,7 +416,7 @@ def test_a_listing_that_fails_says_so():
     p = projectors.Projectors(backend=b, enabled=True)
     b.app_windows = lambda: 1 / 0
     shown(p, [{"map1": on(dict(PJ._asdict()))}])
-    assert "Projector windows can't start" in p.statuses()["map1"]["error"]
+    assert "Outputs' windows can't start" in p.statuses()["map1"]["error"]
 
 
 def test_glfw_events_wait_for_the_next_frame_while_another_thread_holds_glfw():
@@ -542,7 +544,7 @@ def test_where_there_are_no_projector_windows_nothing_opens_and_it_says_why():
     assert not s["showing"] and "headless" in s["error"]
     assert p.screen_list() == []
     off = projectors.Projectors(platform="linux", enabled=True)
-    assert "Windows only" in off.why_not()
+    assert "only on Windows" in off.why_not()
 
 
 def test_identify_shows_each_screens_number_on_it_for_a_few_seconds():
@@ -598,7 +600,7 @@ def test_the_view_menu_offers_each_mapping_its_screens_a_window_identify_and_clo
            "projector_screens": [{"n": 1, "name": "Built-in Display", "x": 0, "y": 0, "width": 1920, "height": 1080},
                                  {"n": 2, "name": "EPSON PJ", "x": 1920, "y": 0, "width": 1920, "height": 1200}]}
     view = menu.build("main", ctx)["menus"][2]["items"]
-    pw = next(i for i in view if i.get("label") == "Projector window")
+    pw = next(i for i in view if i.get("label") == "Output on a screen")
     left = next(i for i in pw["items"] if i.get("label") == "Left PJ")
     labels = [i.get("label") for i in left["items"]]
     assert labels[:3] == ["1: Built-in Display (1920 × 1080)", "2: EPSON PJ (1920 × 1200)", "In a window"]
@@ -616,17 +618,17 @@ def test_the_menu_ticks_no_other_projectors_screen_for_a_missing_one():
     outputs = [{"id": o, "name": o, "screen": sc} for o, sc in THREE.items()]
     ctx = {"projector_outputs": outputs,
            "projector_screens": [{"n": n, **m._asdict()} for n, m in enumerate((PJ_A, PJ_C), 1)]}
-    pw = next(i for i in menu.build("main", ctx)["menus"][2]["items"] if i.get("label") == "Projector window")
+    pw = next(i for i in menu.build("main", ctx)["menus"][2]["items"] if i.get("label") == "Output on a screen")
     ticked = {m["label"]: [i["label"] for i in m["items"] if i.get("checked")] for m in pw["items"] if "items" in m}
     assert ticked == {"map1": ["1: PJ A (1920 × 1080)"], "map2": ["In a window"], "map3": ["2: PJ C (1920 × 1080)"]}
 
 
 def test_without_mappings_the_projector_menu_says_why():
     view = menu.build("main", {})["menus"][2]["items"]
-    pw = next(i for i in view if i.get("label") == "Projector window")
-    assert not pw["enabled"] and "Mapping" in pw["title"]
+    pw = next(i for i in view if i.get("label") == "Output on a screen")
+    assert not pw["enabled"] and "Viewport Out" in pw["title"]
     headless = {"projector_outputs": [{"id": "map1", "name": "Map", "screen": None}], "projector_error": "Windows only"}
-    pw = next(i for i in menu.build("main", headless)["menus"][2]["items"] if i.get("label") == "Projector window")
+    pw = next(i for i in menu.build("main", headless)["menus"][2]["items"] if i.get("label") == "Output on a screen")
     assert not pw["enabled"] and pw["title"] == "Windows only"
 
 

@@ -127,7 +127,7 @@ def test_a_new_mapping_sends_its_input_unchanged(ctx):
         frame, direct = host.sent_frame("map1"), host.sent_frame("out1")
     assert frame.shape == (H, W, 4)
     assert np.abs(frame.astype(int) - direct.astype(int)).max() <= 1
-    assert "mapping" not in host_patch_instance(ctx, mapped(), "map1")      # and adds nothing to the patch
+    assert host_patch_instance(ctx, mapped(), "map1")["mapping"] == mapping.default()   # as a new one is
 
 
 def host_patch_instance(ctx, patch, iid):
@@ -287,7 +287,7 @@ TWO_PROJECTORS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__
                               "mapping_two_projector_blend.json")
 
 
-# the Canvas view's drag (#466): its map_points "from" edits, inside a gesture
+# All outputs' drag (#466): its map_points "from" edits, inside a gesture
 def test_a_gesture_of_from_edits_is_one_undo_step_on_that_mapping_and_none_on_the_others(ctx):
     with Host((64, 36), ctx=ctx) as host:
         with open(TWO_PROJECTORS, encoding="utf-8") as f:
@@ -312,17 +312,17 @@ def test_a_gesture_coalesces_only_point_moves_and_a_lost_end_times_out(ctx):
     now = [0.0]
     history = mapping.History(clock=lambda: now[0])
     history.start()
-    history.record("a", points_only=True)
-    history.record("b", points_only=True)               # the same drag
-    assert history.undo == ["a"]
-    history.record("c", points_only=False)              # another kind of edit: the drag is over
-    history.record("d", points_only=True)
-    assert history.undo == ["a", "c", "d"]
+    history.record("a", "b", points_only=True)
+    history.record("b", "c", points_only=True)          # the same drag
+    assert [(s.before, s.after) for s in history.undo] == [("a", "c")]
+    history.record("c", "d", points_only=False)         # another kind of edit: the drag is over
+    history.record("d", "e", points_only=True)
+    assert [s.before for s in history.undo] == ["a", "c", "d"]
     history.start()
-    history.record("e", points_only=True)
+    history.record("e", "f", points_only=True)
     now[0] += mapping.GESTURE_IDLE + 1                  # its end never came
-    history.record("f", points_only=True)
-    assert history.undo == ["a", "c", "d", "e", "f"]
+    history.record("f", "g", points_only=True)
+    assert [s.before for s in history.undo] == ["a", "c", "d", "e", "f"]
 
 
 def test_a_failed_batch_leaves_the_undo_as_it_was(ctx):
@@ -379,7 +379,7 @@ def test_osc_nudges_a_whole_surface_by_output_pixels(ctx):
 def test_a_saved_patch_reopens_identical_and_one_without_a_mapping_loads_unchanged(ctx):
     with make_host(ctx) as host:
         host.load_patch(mapped(width=96))
-        assert "mapping" not in next(i for i in host.patch()["instances"] if i["id"] == "map1")
+        assert next(i for i in host.patch()["instances"] if i["id"] == "map1")["mapping"] == mapping.default()
         host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "points": [[2, 0.8, 0.1]]},
                           {"op": "map_add", "id": "map1", "surface": {"name": "Floor", "input": 2}}])
         saved = host.patch()
@@ -448,12 +448,12 @@ def test_mapping_is_in_add_module_under_outputs_and_new_ones_are_named_mapping_n
     with make_host(ctx) as host:
         host.load_patch({"format": 1, "instances": [], "wires": []})
         offered = node_graph.describe(host)
-        assert any(m["id"] == "mapping" and m["name"] == "Mapping" for m in offered["modules"])
+        assert any(m["id"] == "mapping" and m["name"] == "Viewport Out" for m in offered["modules"])
         assert node_graph.category(host.registry.get("mapping")) == "Outputs"
         first, second = host.add_instance({"module": "mapping"}), host.add_instance({"module": "mapping"})
         names = {i["id"]: i["name"] for i in host.patch()["instances"]}
     assert (first, second) == ("mapping1", "mapping2")
-    assert names == {"mapping1": "Mapping 1", "mapping2": "Mapping 2"}
+    assert names == {"mapping1": "Viewport Out 1", "mapping2": "Viewport Out 2"}
 
 
 # --- The editor pane's edits (#66): moving, turning and scaling a selection of points
@@ -517,7 +517,7 @@ def test_the_pane_is_told_the_input_size_and_the_nudge_steps(ctx):
     assert mapping.NUDGE == {"step": 1, "shift": 10, "alt": 0.1}                # output px (#66)
 
 
-def test_a_patch_with_a_mapping_has_the_mapping_pane_beside_the_parameters(ctx):
+def test_a_patch_with_a_viewport_out_has_the_outputs_window_beside_the_parameters(ctx):
     with make_host(ctx) as host:
         host.load_patch({"format": 1, "instances": [{"id": "src1", "module": "markers"}], "wires": []})
         assert "mapping" not in str(host.layout())
@@ -526,7 +526,7 @@ def test_a_patch_with_a_mapping_has_the_mapping_pane_beside_the_parameters(ctx):
         row = next(n for n in _nodes(layout["windows"][0]["root"]) if n.get("split") == "row"
                    and {"pane": "parameters"} in n["children"])
         i = row["children"].index({"pane": "parameters"})
-        assert row["children"][i + 1] == {"tabs": ["mapping", "canvas"], "active": "mapping"}     # the Canvas view behind it (#463)
+        assert row["children"][i + 1] == {"pane": "mapping"}
         host.apply_edits([{"op": "remove_instance", "id": "mapping1"}])
         assert "mapping" not in str(host.layout())
 

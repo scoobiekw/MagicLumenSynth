@@ -68,7 +68,7 @@
     {"fragment": "glow_y.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesGlow.glsl"], "target": "glow_y", "scale": 2,
      "when": {"parameter": "glow", "above": 0}},
     {"fragment": "outline.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesFound.glsl"], "target": "outline",
-     "format": "rgba32f", "repeat": 15, "when_wired": ["outline", "distance"]},
+     "format": "rgba32f", "repeat": 16, "when_wired": ["outline", "distance"]},
     {"fragment": "edges.frag", "include": ["LumenKey.glsl", "EdgesCommon.glsl", "EdgesFound.glsl"]}
   ],
   "services": ["frame_step"]

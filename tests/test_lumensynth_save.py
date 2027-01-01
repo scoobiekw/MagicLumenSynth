@@ -40,6 +40,16 @@ def running(folder, **options):
         app.join()                                                  # the session is written as it closes
 
 
+def sends_through(app, senders):
+    """From now on the app's Outputs send through `senders`, a stand-in that opens on any platform. Swapped
+    between frames: a real Spout still opening could fail after the swap (CI has none), and no Output would
+    send again, as a system that won't open is asked only once."""
+    def swap():
+        app.host.sends.open_sender, app.host.sends.unavailable = senders, {}
+    ok, why = app.on_frame_thread(swap)
+    assert ok, why
+
+
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     monkeypatch.setenv("LUMENSYNTH_CONFIG_DIR", str(tmp_path / "settings"))

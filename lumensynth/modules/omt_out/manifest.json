@@ -2,6 +2,7 @@
   "id": "omt_out",
   "version": "0.1.0",
   "name": "OMT Out",
+  "tip": "All of the canvas, as an OMT source on the network. For part of it, wire a Viewport Out into this.",
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],

@@ -93,7 +93,14 @@ const keyBindings = (() => {
       return;
     }
     const pane = panes.find(p => p.el.contains(e.target));
-    for (const scope of keyScopes(e.target, pane && pane.scope, !!document.querySelector(".menu"))) {
+    const menuOpen = !!document.querySelector(".menu");
+    const scopes = keyScopes(e.target, pane && pane.scope, menuOpen);
+    // an Action of the pane's that its fields leave to it too (inFields: Duplicate, #959)
+    if (pane && !menuOpen && !scopes.includes(pane.scope)) {
+      const own = handlers[keyAction(table, e, [pane.scope], MAC)];
+      if (own && own.inFields) scopes.unshift(pane.scope);
+    }
+    for (const scope of scopes) {
       const id = keyAction(table, e, [scope], MAC);
       if (!id) continue;
       const h = handlers[id];
@@ -113,8 +120,9 @@ const keyBindings = (() => {
   }
   return {
     // fn(e, digit) runs Action `id` (digit: a family's n); it returns false when it doesn't apply
-    // now. keepDefault: the browser's own action follows (Paste's paste event).
-    on(id, fn, {keepDefault = false} = {}) { handlers[id] = {fn, keepDefault}; },
+    // now. keepDefault: the browser's own action follows (Paste's paste event). inFields: it runs from a
+    // field of its pane too.
+    on(id, fn, {keepDefault = false, inFields = false} = {}) { handlers[id] = {fn, keepDefault, inFields}; },
     pane(scope, el) { panes.push({scope, el}); },           // its Scope's keys while the focus is inside el
     set(t) { table = t || []; },
     // got(binding) gets the next key pressed, or cancel() an Esc; null: stop waiting

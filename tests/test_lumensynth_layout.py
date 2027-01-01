@@ -440,10 +440,8 @@ def assert_beside_the_parameters_and_wide_enough(found):
     assert width["mapping"] >= layout.MIN_WIDTH["mapping"]
     assert width["parameters"] >= layout.MIN_WIDTH["parameters"]
     assert all(w >= layout.min_width(p) - 1e-6 for p, w in width.items()), width        # nothing squeezed
-    def holds_mapping(n):                                   # with the Canvas view behind it (#463)
-        return sorted(n.get("tabs", [])) == ["canvas", "mapping"] and n["active"] == "mapping"
-    row = next(n for n in all_nodes(found["windows"][0]["root"]) if any(map(holds_mapping, n.get("children", []))))
-    i = next(k for k, c in enumerate(row["children"]) if holds_mapping(c))
+    row = next(n for n in all_nodes(found["windows"][0]["root"]) if {"pane": "mapping"} in n.get("children", []))
+    i = row["children"].index({"pane": "mapping"})
     assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # still beside them
 
 
@@ -473,74 +471,104 @@ def test_a_mapping_pane_with_no_room_beside_the_parameters_opens_as_their_tab():
     narrow = layout.apply(narrow, {"op": "window", "pane": "parameters", "window": None}, layout.panes_for([]))
     narrow = layout.apply(narrow, {"op": "bounds", "window": "window2", "bounds": [0, 0, 500, 700]}, layout.panes_for([]))
     found = layout.normalize(narrow, layout.panes_for([], mapping=True))
-    assert found["windows"][1]["root"] == {"tabs": ["parameters", "mapping", "canvas"], "active": "mapping"}
+    assert found["windows"][1]["root"] == {"tabs": ["parameters", "mapping"], "active": "mapping"}
     assert found["windows"][0] == narrow["windows"][0]                  # the main window as it was
 
 
-# The Canvas view (#463, docs/adr/0011): only in a patch with a Mapping, a tab behind the Mapping pane
-MAPPING_TABS = {"tabs": ["mapping", "canvas"], "active": "mapping"}
+# The Outputs window (#974): only in a patch with a Viewport Out, one pane whichever there are. It took
+# the Canvas view's place ("canvas"), so a layout saved with that one, or with both, has it once
+OUTPUTS = {"pane": "mapping"}
 
 
-def test_a_patch_with_a_mapping_gains_the_canvas_tabbed_behind_the_mapping_pane(ctx):
+def test_a_patch_gains_the_outputs_window_with_its_first_viewport_out_and_loses_it_with_the_last(ctx):
     with make_host(ctx) as host:
         host.load_patch({"format": 1, "instances": [{"id": "flat1", "module": "flat"}], "wires": []})
-        assert "canvas" not in str(host.layout()) and "mapping" not in str(host.layout())
+        assert "mapping" not in str(host.layout())
         host.add_instance({"id": "map1", "module": "mapping"})
-        found = host.layout()
-        assert MAPPING_TABS in list(all_nodes(found["windows"][0]["root"]))     # the Mapping tab shows
+        assert OUTPUTS in list(all_nodes(host.layout()["windows"][0]["root"]))
         host.add_instance({"id": "map2", "module": "mapping"})
-        assert str(host.layout()).count("'canvas'") == 1                        # one pane, whichever Mappings
+        assert str(host.layout()).count("'mapping'") == 1 and "canvas" not in str(host.layout())
         host.remove_instance("map1")
-        assert "'canvas'" in str(host.layout())
+        assert "'mapping'" in str(host.layout())
         host.remove_instance("map2")
-        assert "canvas" not in str(host.layout()) and "mapping" not in str(host.layout())
+        assert "mapping" not in str(host.layout())
 
 
-def test_the_canvas_is_named_in_the_window_menu_and_as_wide_as_the_mapping_pane():
-    assert "canvas" in layout.OPTIONAL and layout.PANE_NAMES["canvas"] == "Canvas"
-    assert layout.min_width("canvas") == layout.min_width("mapping")
-    assert layout.panes_for([], mapping=True)[-2:] == ["mapping", "canvas"]
-    assert "canvas" not in layout.panes_for([], matrix=True, perform=True)
+def row_of(*nodes):
+    return {"split": "row", "children": list(nodes), "sizes": [1 / len(nodes)] * len(nodes)}
 
 
-def test_reset_and_default_place_the_canvas_behind_the_mapping_pane(ctx):
-    viewers = [v[0] for v in rig.VIEWERS]
-    fresh = layout.default(layout.panes_for(viewers, mapping=True))
-    assert MAPPING_TABS in list(all_nodes(fresh["windows"][0]["root"]))
+def opens(root, *windows, hidden=()):
+    """A layout saved with these, as it opens: every pane but Outputs, the clock and the graph left out."""
+    saved = {"windows": [{"id": "main", "root": root}, *windows], "hidden": list(hidden)}
+    was = json.loads(json.dumps(saved))
+    found = layout.normalize(saved, ["clock", "graph", "mapping"])
+    assert saved == was                                     # the patch's own isn't touched
+    shown = [p for w in found["windows"] for p in panes(w["root"])]
+    assert "canvas" not in str(found) and (shown + layout.hidden(found)).count("mapping") == 1, found
+    assert layout.normalize(found, ["clock", "graph", "mapping"]) == found
+    return found
+
+
+CLOCK, GRAPH, CANVAS = {"pane": "clock"}, {"pane": "graph"}, {"pane": "canvas"}
+BOTH = ["mapping", "canvas"]
+
+
+@pytest.mark.parametrize("saved, now", [
+    (CANVAS, OUTPUTS), (OUTPUTS, OUTPUTS),
+    ({"tabs": BOTH, "active": "canvas"}, OUTPUTS), ({"tabs": BOTH, "active": "mapping"}, OUTPUTS)],
+    ids=["the Canvas view", "Outputs", "both, the Canvas view showing", "both, Outputs showing"])
+def test_an_old_layout_has_the_one_window_where_either_pane_was(saved, now):
+    assert opens(row_of(CLOCK, saved, GRAPH))["windows"][0]["root"] == \
+        layout.normalize({"windows": [{"id": "main", "root": row_of(CLOCK, now, GRAPH)}]}, ["clock", "graph", "mapping"])["windows"][0]["root"]
+
+
+@pytest.mark.parametrize("active, now", [("canvas", "mapping"), ("mapping", "mapping"), ("clock", "clock")])
+def test_an_old_tab_group_with_both_shows_the_window_if_either_tab_was_showing(active, now):
+    found = opens(row_of({"tabs": ["clock", *BOTH], "active": active}, GRAPH))["windows"][0]["root"]
+    assert found["children"][0] == {"tabs": ["clock", "mapping"], "active": now}
+
+
+def test_with_the_two_in_different_places_the_window_is_where_the_outputs_pane_was():
+    apart = opens(row_of(CANVAS, CLOCK, GRAPH, OUTPUTS))
+    assert apart["windows"][0]["root"]["children"] == [CLOCK, GRAPH, OUTPUTS]
+    # the Canvas view on a screen of its own: that window had nothing else, so it closes
+    other = opens(row_of(CLOCK, GRAPH, OUTPUTS), {"id": "window2", "root": CANVAS, "bounds": [0, 0, 800, 600]})
+    assert [w["id"] for w in other["windows"]] == ["main"]
+    # and the other way about: Outputs on the other screen stays there
+    there = opens(row_of(CANVAS, CLOCK, GRAPH), {"id": "window2", "root": OUTPUTS, "bounds": [0, 0, 800, 600]})
+    assert there["windows"][0]["root"]["children"] == [CLOCK, GRAPH]
+    assert there["windows"][1] == {"id": "window2", "root": OUTPUTS, "bounds": [0, 0, 800, 600]}
+
+
+def test_the_one_that_was_shown_wins_over_a_hidden_one():
+    away = {"window": "main", "near": "clock", "side": "right"}
+    shown = opens(row_of(CLOCK, GRAPH, CANVAS), hidden=[{"pane": "mapping", **away}])
+    assert shown["windows"][0]["root"]["children"] == [CLOCK, GRAPH, OUTPUTS] and "hidden" not in shown
+    kept = opens(row_of(OUTPUTS, CLOCK, GRAPH), hidden=[{"pane": "canvas", "window": "main", "tab": "mapping"}])
+    assert kept["windows"][0]["root"]["children"] == [OUTPUTS, CLOCK, GRAPH] and "hidden" not in kept
+    # both hidden: one hidden window, put back where Outputs was
+    both = [{"pane": "canvas", "window": "main", "near": "graph", "side": "right"}, {"pane": "mapping", **away}]
+    assert opens(row_of(CLOCK, GRAPH), hidden=both)["hidden"] == [{"pane": "mapping", **away}]
+    assert opens(row_of(CLOCK, GRAPH), hidden=both[:1])["hidden"] == [{**both[0], "pane": "mapping"}]
+    # another pane's record of where it was names the window
+    beside = [{"pane": "graph", "window": "main", "tab": "canvas"}]
+    assert opens(row_of(CLOCK, CANVAS), hidden=beside)["hidden"] == [{**beside[0], "tab": "mapping"}]
+
+
+def test_a_change_naming_the_canvas_view_means_the_outputs_window(ctx):
     with make_host(ctx) as host:
-        host.load_patch(rig.starter())
-        host.add_instance({"id": "map1", "module": "mapping"})
-        gained = host.layout()
-        host.edit_layout({"op": "untab", "pane": "canvas"})
-        host.edit_layout({"op": "window", "pane": "mapping", "window": None})
-        host.edit_layout({"op": "reset"})
-        reset = host.layout()
-    assert reset == fresh
-    assert MAPPING_TABS in list(all_nodes(gained["windows"][0]["root"]))
+        host.load_patch({"format": 1, "instances": [{"id": "map1", "module": "mapping"}], "wires": []})
+        host.edit_layout({"op": "hide", "pane": "canvas"})
+        assert "mapping" in layout.hidden(host.layout())
+        host.edit_layout({"op": "show", "pane": "canvas"})
+        assert "mapping" not in layout.hidden(host.layout()) and "canvas" not in str(host.layout())
 
 
-def test_a_hidden_mapping_pane_keeps_the_new_canvas_with_it():
-    viewers = [v[0] for v in rig.VIEWERS]
-    shown = layout.normalize(rig.LAYOUT, layout.panes_for(viewers, mapping=True))
-    no_canvas = [p for p in layout.panes_for(viewers, mapping=True) if p != "canvas"]
-    hidden = layout.apply(layout.normalize(rig.LAYOUT, no_canvas), {"op": "hide", "pane": "mapping"}, no_canvas)
-    found = layout.normalize(hidden, layout.panes_for(viewers, mapping=True))          # a patch from before it
-    assert layout.hidden(found)[-2:] == ["mapping", "canvas"]
-    back = layout.apply(found, {"op": "show", "pane": "mapping"}, layout.panes_for(viewers, mapping=True))
-    back = layout.apply(back, {"op": "show", "pane": "canvas"}, layout.panes_for(viewers, mapping=True))
-    assert {"tabs": ["mapping", "canvas"], "active": "canvas"} in list(all_nodes(back["windows"][0]["root"]))
-    assert MAPPING_TABS in list(all_nodes(shown["windows"][0]["root"]))
-
-
-def test_a_canvas_gained_hidden_and_shown_first_goes_where_the_mapping_pane_was():
-    viewers = [v[0] for v in rig.VIEWERS]
-    no_canvas = [p for p in layout.panes_for(viewers, mapping=True) if p != "canvas"]
-    hidden = layout.apply(layout.normalize(rig.LAYOUT, no_canvas), {"op": "hide", "pane": "mapping"}, no_canvas)
-    panes = layout.panes_for(viewers, mapping=True)
-    shown = layout.apply(layout.normalize(hidden, panes), {"op": "show", "pane": "canvas"}, panes)
-    row = next(n for n in all_nodes(shown["windows"][0]["root"]) if {"pane": "canvas"} in n.get("children", []))
-    i = row["children"].index({"pane": "canvas"})
-    assert row["split"] == "row" and row["children"][i - 1] == {"pane": "parameters"}     # beside them, as it was
+@pytest.mark.parametrize("bad", [None, 3, {"tabs": 5}, {"children": 5}, {"split": "row", "children": [None, 4, CANVAS]},
+                                 {"tabs": [["canvas"], "canvas", OUTPUTS], "active": 3}])
+def test_a_damaged_old_layout_still_opens(bad):
+    opens(row_of(CLOCK, bad), hidden=[None, 4, {"pane": 5}])
 
 
 # --- A pane dragged out of every window: a new one, where it was let go

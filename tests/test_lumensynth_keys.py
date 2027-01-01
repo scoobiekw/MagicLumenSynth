@@ -323,7 +323,7 @@ def test_paste_keeps_the_browsers_paste_which_reads_the_clipboard():
 def test_help_lists_every_action_under_its_scope():
     rows = menu.build("main", {})["shortcuts"]
     headings = [r[0] for r in rows if len(r) == 1]
-    assert headings[:4] == ["Global", "Performing", "Node graph", "Mapping"]
+    assert headings[:4] == ["Global", "Performing", "Node graph", "Outputs"]
     for a in keys.ACTIONS:
         if not a.keys:
             continue
@@ -393,7 +393,7 @@ def test_the_guard_catches_a_key_check():
     assert key_checks(page() + "\nfoo.onkeydown = e => { if (e.key === 'b') go(); };\n") != []
     assert key_checks(page() + "\nfoo.onkeydown = e => { switch (e.key) { case 'b': go(); } };\n") != []
     assert key_checks(page() + "\nfoo.onkeydown = e => { const {key} = e; if (key === 'b') go(); };\n") != []
-# --- The Mapping scope (#453): the Mapping pane's keys, while the focus is inside its stage
+# --- The Mapping scope (#453): the Outputs window's keys, while the focus is inside its stage
 
 MAPPING = {"map_undo": ("Mod+Z",), "map_redo": ("Mod+Y", "Mod+Shift+Z"),
            "map_nudge_left": ("ArrowLeft",), "map_nudge_right": ("ArrowRight",),
@@ -403,22 +403,28 @@ MAPPING = {"map_undo": ("Mod+Z",), "map_redo": ("Mod+Y", "Mod+Shift+Z"),
            "map_nudge_left_less": ("Alt+ArrowLeft",), "map_nudge_right_less": ("Alt+ArrowRight",),
            "map_nudge_up_less": ("Alt+ArrowUp",), "map_nudge_down_less": ("Alt+ArrowDown",),
            "map_next_point": ("Tab",), "map_previous_point": ("Shift+Tab",),
+           "map_beside_left": ("Mod+ArrowLeft",), "map_beside_right": ("Mod+ArrowRight",),
+           "map_beside_up": ("Mod+ArrowUp",), "map_beside_down": ("Mod+ArrowDown",),
            "map_row": ("R",), "map_column": ("C",), "map_remove": ("Delete", "Backspace"),
-           "map_edit": ("E",), "map_test_card": ("T",)}
+           "map_edit": ("E",), "map_test_card": ("T",), "map_duplicate": ("Mod+D",),
+           "map_fit": ("F", "Mod+0"), "map_zoom_in": ("Mod+Equal", "Mod+Shift+Equal"), "map_zoom_out": ("Mod+Minus",)}
 
 
 def test_the_mapping_scope_holds_the_mapping_panes_keys():
     assert {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.MAPPING} == MAPPING
     held = {a.id for a in keys.ACTIONS if a.scope == keys.MAPPING and a.repeats}
-    assert held == {i for i in MAPPING if i.startswith(("map_nudge", "map_next", "map_previous", "map_undo", "map_redo"))}
+    assert held == {i for i in MAPPING if i.startswith(("map_nudge", "map_beside", "map_next", "map_previous", "map_undo",
+                                                        "map_redo", "map_zoom"))}
 
 
 def test_every_mapping_action_has_a_handler_and_the_stage_keeps_only_the_fixed_keys():
     text = page()
-    nudges = "keyBindings.on(`map_nudge_${way}${size}`," in text                 # the twelve, in one loop
+    loops = tuple(f"map_{does}_" for does, name in (("nudge", "map_nudge_${way}${size}"), ("beside", "map_beside_${way}"))
+                  if f"keyBindings.on(`{name}`," in text)                          # the arrows', in one loop
+    assert len(loops) == 2
     for a in keys.ACTIONS:
         if a.scope == keys.MAPPING:
-            assert f'keyBindings.on("{a.id}",' in text or (a.id.startswith("map_nudge_") and nudges), a.id
+            assert f'keyBindings.on("{a.id}",' in text or a.id.startswith(loops), a.id
     stage_keys = re.search(r"^  function onKey\(e\) \{[^\n]*\n    if \(!drawing\).*?^  \}$", text, re.S | re.M)
     assert stage_keys, "the stage's own handler: the keys while drawing a mask, and nothing else"
     for gone in ("Arrow", '"Tab"', '"Delete"', "selectLine", "map_undo", "flip("):

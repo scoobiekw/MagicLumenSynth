@@ -2,6 +2,7 @@
   "id": "fullscreen_out",
   "version": "0.1.0",
   "name": "Full Screen",
+  "tip": "All of the canvas, on a screen. For part of it, use Viewport Out.",
   "inputs": [
     {"id": "picture", "kind": "picture", "name": "Picture"}
   ],

@@ -1,4 +1,4 @@
-"""The Canvas view's Mappings list controls (#465, #290's stage 1, docs/adr/0011): each row's
+"""The Output list's controls for All outputs (#465, #974, #290's stage 1, docs/adr/0011): each row's
 colour swatch (the palette, sending the `colour` edit), Solo and Hide (the page's view state: not
 saved, not undoable, gone after a reload; a hidden Mapping is neither drawn nor counted in the
 shading, its output untouched), Lock (the `lock` edit: saved, so it survives a reload; a locked
@@ -45,6 +45,7 @@ def run_js(app, body, state):
         pytest.skip("no Node.js to run the page's script")
     script = (f"const STATE = {json.dumps(state)};\nconst CFG = {json.dumps(app.json('/api/config'))};\n"
               "const calls = []; const api = async (path, body) => { calls.push([path, body]); return {ok: true}; };\n"
+              "const selectBox = what => api('/api/select', what);\n"
               f"{canvas_source()}\n"
               f"(async () => {{ const out = await (async () => {{ {body} }})(); console.log(JSON.stringify(out)); }})();")
     done = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -71,7 +72,7 @@ def test_the_palette_picks_a_colour_and_the_outline_takes_it(app):
     was = instance(state, "right")["mapping"]["colour"]
     pick = next(c for c in palette if c not in {was, instance(state, "left")["mapping"]["colour"]})
     calls = run_js(app, f"await mappingList.setColour('right', {json.dumps(pick)}); return calls;", state)
-    assert calls == [["/api/edit", {"edits": [{"op": "color", "id": "right", "color": pick}]}]]
+    assert calls == [["/api/edit", {"edits": [{"op": "color", "id": "right", "color": pick}], "outputs": True}]]
     send(app, calls)
     try:
         state = app.json("/api/state")
@@ -114,7 +115,7 @@ def test_solo_and_hide_change_what_is_drawn_and_shaded_and_are_gone_after_a_relo
 def test_lock_survives_a_reload_and_a_locked_region_cant_be_picked_and_shows_a_lock(app):
     state = app.json("/api/state")
     calls = run_js(app, "await mappingList.lock('left', true); return calls;", state)
-    assert calls == [["/api/edit", {"edits": [{"op": "lock", "id": "left", "locked": True}]}]]
+    assert calls == [["/api/edit", {"edits": [{"op": "lock", "id": "left", "locked": True}], "outputs": True}]]
     send(app, calls)
     try:
         state = app.json("/api/state")                              # a reload

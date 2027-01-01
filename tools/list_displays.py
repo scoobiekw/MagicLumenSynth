@@ -12,7 +12,7 @@ the app closed or open (it opens no window).
 
 It warns when:
 - a display's Windows scaling isn't 100 % (a projector window still fills it, but the app's own
-  window and the Mapping pane's px read differently; set 100 % for projectors);
+  window and the Outputs window's px read differently; set 100 % for projectors);
 - the projectors' refresh rates differ (their windows swap at different times: tearing between
   them, and frame-rate beats in motion across a blend);
 - with --expect, a projector's mode isn't that size (the Mappings' Width and Height should be its

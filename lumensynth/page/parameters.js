@@ -409,14 +409,16 @@ function buildInstances(state) {
       names.append(edit);
     }
     const sends = Object.assign(document.createElement("div"), {className: "module"});
-    if (inst.sends_over || inst.receives_over || inst.full_screen || inst.media || inst.ptz || inst.countdown || inst.text_plus) names.append(sends);
+    if (inst.sends_over || inst.mapping || inst.receives_over || inst.full_screen || inst.media || inst.ptz || inst.countdown || inst.text_plus) names.append(sends);
+    if ((state.projectors || []).some(l => l.id === inst.id)) names.append(projectorList.card(inst.id));   // a Mapping's or Combine's (#967)
     let fitBtn = null;                  // a projector window scaling the Mapping to its screen (#346)
     if (inst.module === "mapping" && ["width", "height"].every(id => inst.params.some(p => p.id === id))) {
       fitBtn = Object.assign(document.createElement("button"), {className: "small", textContent: "Use the screen's size",
-        hidden: true, title: "Set Width and Height to the projector's screen, so the picture shows pixel for pixel, not scaled to fit it"});
+        hidden: true, title: "Set Width and Height to the size of the screen it is on, so the picture isn't scaled to fit it or shown with "
+                             + "black bars. With Fit to a surface off, the viewport takes the screen's shape too"});
       fitBtn.onclick = () => {
         const fit = JSON.parse(fitBtn.dataset.fit || "null");
-        if (fit) ["width", "height"].forEach((id, i) => send(paramAddress(inst.id, id), fit[i]));
+        if (fit) projectorList.takeSize(inst.id, fit);
       };
       names.append(fitBtn);
     }

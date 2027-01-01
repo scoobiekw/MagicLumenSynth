@@ -261,6 +261,8 @@ def report(host):
     for iid, error in status["errors"].items():
         print(f"{iid}: {error}", file=sys.stderr)
     for iid, out in status["outputs"].items():
+        if "sending" not in out:        # a Viewport Out with a projector window and no feed
+            continue
         if out["sending"]:
             print(f"{iid}: sending over {out['system'].capitalize()} as {out['sender']!r}")
         elif out.get("waiting"):

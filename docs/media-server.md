@@ -17,8 +17,8 @@ clock**. The user wants an optional second way of working, the way a media serve
 
 1. **A canvas with objects in Z order.** Several objects sit on the canvas, each placed, and they
    are drawn back to front.
-2. **Outputs smaller than the canvas.** An Output covers part of the canvas, and the canvas view
-   shows which part. This is how projectors and LED walls are mapped.
+2. **Outputs smaller than the canvas.** An Output covers part of the canvas, and the Outputs
+   window shows which part. This is how projectors and LED walls are mapped.
 3. **A timeline** whose layers match the Z order.
 4. **Media modules** that play video, audio or stills. Each has a total run time (TRT), and so
    does the show.
@@ -210,7 +210,7 @@ show:
 - the canvas (`"canvas"` in the patch) is the whole stage, for example 5760×1080 for three
   projectors;
 - each Mapping takes its part with a surface's input region;
-- the canvas view draws every Output's region over the canvas, as Watchout draws its displays.
+- the Outputs window draws every Output's region over the canvas, as Watchout draws its displays.
 
 Two questions remain:
 - whether plain Video Out and Full Screen also get an input region (a one-surface Mapping with

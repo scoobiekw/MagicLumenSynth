@@ -46,15 +46,13 @@ import sys
 import threading
 from dataclasses import dataclass
 
-GLOBAL, PERFORMING, NODE_GRAPH, MAPPING, CANVAS = "global", "performing", "node_graph", "mapping", "canvas"
-SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING, CANVAS)
-SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Mapping",
-               CANVAS: "Canvas"}
-PANES = (NODE_GRAPH, MAPPING, CANVAS)               # a pane's keys win over Global and Performing ones while it has the focus
+GLOBAL, PERFORMING, NODE_GRAPH, MAPPING = "global", "performing", "node_graph", "mapping"
+SCOPES = (GLOBAL, PERFORMING, NODE_GRAPH, MAPPING)
+SCOPE_NAMES = {GLOBAL: "Global", PERFORMING: "Performing", NODE_GRAPH: "Node graph", MAPPING: "Outputs"}
+PANES = (NODE_GRAPH, MAPPING)                       # a pane's keys win over Global and Performing ones while it has the focus
 # the Scopes whose keys can't share one: Global and Performing both act page-wide (Global first), so
 # a key both had would never reach the Performing one; a pane's own keys shadow those (a note, not this)
-RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,),
-          CANVAS: (CANVAS,)}
+RIVALS = {GLOBAL: (GLOBAL, PERFORMING), PERFORMING: (GLOBAL, PERFORMING), NODE_GRAPH: (NODE_GRAPH,), MAPPING: (MAPPING,)}
 PROFILE = "LumenSynth"                      # the default Profile (PROFILES)
 MODIFIERS = ("Mod", "Ctrl", "Alt", "Shift", "Meta")
 NAMED = {"F" + str(n) for n in range(1, 13)} | {
@@ -65,7 +63,7 @@ FAMILY_KEY = "1-9"
 # what a family (Preview input n) may be bound with: its modifiers, the digit after them
 FAMILY_MODIFIERS = ("", "Shift", "Alt", "Mod", "Alt+Shift", "Mod+Shift", "Mod+Alt")
 SHOWN = {FAMILY_KEY: "1 – 9", "Delete": "Del", "Escape": "Esc", "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left",
-         "ArrowRight": "Right", "PageUp": "PgUp", "PageDown": "PgDn"}
+         "ArrowRight": "Right", "PageUp": "PgUp", "PageDown": "PgDn", "Equal": "=", "Minus": "-"}
 
 
 @dataclass(frozen=True)
@@ -85,16 +83,16 @@ ACTIONS = (
     Action("fullscreen", "Fullscreen", GLOBAL, ("F11",)),
     # Ctrl, not Mod, on a Mac too: the way back from a Full Screen over the app's own display, as
     # every message about it says (screens.py, the page's coverOk)
-    Action("outputs_toggle", "Full Screen outputs off, and on again (also on a Full Screen window)", GLOBAL,
+    Action("outputs_toggle", "Every projector off, and on again (also on a projector or Full Screen window)", GLOBAL,
            ("Ctrl+Shift+D",)),
     Action("blackout", "Blackout: every Output fades to black over File > Settings' beats, and back "
-                       "(whatever has the focus; also on a Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),
+                       "(whatever has the focus; also on a projector or Full Screen window)", GLOBAL, ("Ctrl+Shift+B",)),
     # Performing (#399): the Bus router they act on is the node graph's selected one, else the last
     # one used, else the patch's only one (page.html performRouter)
     Action("take", "Take on the selected Bus router (or the last one used)", PERFORMING, ("Space",)),
     Action("preview_input", "Put that input on the Bus router's Preview", PERFORMING, ("1-9",), family=True),
     Action("program_input", "Cut that input to the Bus router's Program", PERFORMING, ("Shift+1-9",), family=True),
-    Action("tap_tempo", "Tap tempo (not while the Mapping view has the focus)", PERFORMING, ("T",)),
+    Action("tap_tempo", "Tap tempo (not while the Outputs window has the focus)", PERFORMING, ("T",)),
     # Node graph: while the focus is inside its pane
     Action("graph_open", "Open the selected Group; else the add menu at the pointer: typing searches it, "
                          "Enter adds the best match", NODE_GRAPH, ("Tab",)),
@@ -112,31 +110,35 @@ ACTIONS = (
     Action("graph_ungroup", "Ungroup the selected Group", NODE_GRAPH, ("Mod+Shift+G",)),
     Action("delete_selected", "Delete the selected boxes or wire", NODE_GRAPH, ("Delete", "Backspace"), repeats=True),
     Action("graph_bypass", "Bypass the node graph's selected boxes, or bring them back", NODE_GRAPH, ("B",)),
-    # the Mapping pane's, while the focus is inside its stage (its view); in the Camera view only
-    # undo and redo, and none while drawing a mask (its Enter, Esc and Backspace are Fixed keys)
-    Action("map_undo", "Undo the Mapping pane's Mapping (while its view has the focus)", MAPPING, ("Mod+Z",), True),
-    Action("map_redo", "Redo the Mapping pane's Mapping", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
-    *(Action(f"map_nudge_{way}{size}", f"Nudge the Mapping pane's selected points (or the picked keystone corner) "
-                                       f"{way}{says}", MAPPING, (mod + key,), True)
+    # the Outputs window's, while the focus is inside its stage (its view), and Duplicate, Undo and Redo
+    # anywhere in it; in the Camera view none of the stage's but Undo and Redo, and none while
+    # drawing a mask (its Enter, Esc and Backspace are Fixed keys). In All outputs (#974) those that work on
+    # a surface's points or a mask do nothing
+    Action("map_undo", "Undo in the Outputs window: the last thing done in it, on any output (while the window has the "
+                       "focus)", MAPPING, ("Mod+Z",), True),
+    Action("map_redo", "Redo in the Outputs window", MAPPING, ("Mod+Y", "Mod+Shift+Z"), True),
+    *(Action(f"map_nudge_{way}{size}", f"Nudge the Outputs window's selected points (or the picked keystone corner), or "
+                                       f"in All outputs the picked viewport, {way}{says}", MAPPING, (mod + key,), True)
       for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
       for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
-    Action("map_next_point", "The Mapping pane's next point", MAPPING, ("Tab",), True),
-    Action("map_previous_point", "The Mapping pane's point before", MAPPING, ("Shift+Tab",), True),
-    Action("map_row", "Select the row of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("R",)),
-    Action("map_column", "Select the column of the Mapping pane's mesh point (or corner) last picked", MAPPING, ("C",)),
-    Action("map_remove", "Remove the Mapping pane's current surface or mask (Ctrl+Z brings it back)", MAPPING,
+    Action("map_next_point", "The Outputs window's next point", MAPPING, ("Tab",), True),
+    Action("map_previous_point", "The Outputs window's point before", MAPPING, ("Shift+Tab",), True),
+    *(Action(f"map_beside_{way.lower()}", f"Pick the Outputs window's point beside the one picked: {says}", MAPPING,
+             (f"Mod+Arrow{way}",), True)
+      for way, says in (("Left", "to its left"), ("Right", "to its right"), ("Up", "above it"), ("Down", "below it"))),
+    Action("map_row", "Select the row of the Outputs window's mesh point (or corner) last picked", MAPPING, ("R",)),
+    Action("map_column", "Select the column of the Outputs window's mesh point (or corner) last picked", MAPPING, ("C",)),
+    Action("map_remove", "Remove the Outputs window's current surface or mask, or the mesh row or column picked whole "
+                         "(Ctrl+Z brings it back)", MAPPING,
            ("Delete", "Backspace")),
-    Action("map_edit", "The Mapping pane's Mapping: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
-    Action("map_test_card", "The Mapping pane's Mapping: its test card, on or off (test_card; over Tap tempo there)",
+    Action("map_duplicate", "Duplicate the Outputs window's current surface", MAPPING, ("Mod+D",)),
+    Action("map_edit", "The Outputs window's Viewport Out: outlines and handles on its output, on or off (edit)", MAPPING, ("E",)),
+    Action("map_test_card", "The Outputs window's Viewport Out: its test card, on or off (test_card; over Tap tempo there)",
            MAPPING, ("T",)),
-    # the Canvas view's (#466), while the focus is inside its picture: one Mapping per edit
-    Action("canvas_undo", "Undo the last Mapping the Canvas view edited (while its picture has the focus)", CANVAS,
-           ("Mod+Z",), True),
-    Action("canvas_redo", "Redo the last Mapping the Canvas view edited", CANVAS, ("Mod+Y", "Mod+Shift+Z"), True),
-    *(Action(f"canvas_nudge_{way}{size}", f"Nudge the Canvas view's selected input region {way}{says}", CANVAS,
-             (mod + key,), True)
-      for size, mod, says in (("", "", ""), ("_more", "Shift+", ", further"), ("_less", "Alt+", ", less far"))
-      for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))),
+    # its view's (#955), in every view and while drawing a mask too
+    Action("map_fit", "Fit the Outputs window's view to the picture and every handle", MAPPING, ("F", "Mod+0")),
+    Action("map_zoom_in", "Zoom the Outputs window's view in", MAPPING, ("Mod+Equal", "Mod+Shift+Equal"), True),
+    Action("map_zoom_out", "Zoom the Outputs window's view out", MAPPING, ("Mod+Minus",), True),
 )
 BY_ID = {a.id: a for a in ACTIONS}
 
@@ -161,14 +163,16 @@ def check(binding, family=False):
 FIXED = [("Alt, F10", "Open the menu bar (arrows move, Enter chooses, Esc closes)"),
          ("Esc", "Cancel a MIDI Learn (and still does what it does where the focus is)"),
          ("Enter / Esc", "OK / Cancel in a dialog; keep / drop a rename"),
-         ("Enter, Esc, Backspace", "Drawing a mask in the Mapping pane: finish it, drop it, take back its last point"),
+         ("Enter, Esc, Backspace", "Drawing a mask in the Outputs window: finish it, drop it, take back its last point"),
          ("Up, Down, Enter, Ctrl+A", "In the Shader manager's list: the shader before or after, add the chosen one "
                                      "if it is marked, mark every one"),
+         ("Esc", "In the Outputs window: from one output back to All outputs, then out of Fill window"),
          ("Esc", "Leave Fullscreen, every window of the app's together, when nothing else here wants it"),
-         ("Esc", "Close a projector window")]
+         ("Esc", "Close an output's window on its screen")]
 # Mouse navigation (#455; GLOSSARY.md): four choices for how the node graph answers the mouse, each
-# from a short list, its LumenSynth Profile's option first; the Mapping stage's Shift-click follows
-# the Selection modifiers. "{mod}" in a label is Ctrl, or Cmd on a Mac.
+# from a short list, its LumenSynth Profile's option first. The Outputs window's stage pans, zooms and
+# box selects by them too, and its Shift-click follows the Selection modifiers. "{mod}" in a label is
+# Ctrl, or Cmd on a Mac.
 @dataclass(frozen=True)
 class MouseChoice:
     id: str
@@ -261,19 +265,25 @@ def mouse_help(choices=None, mac=None):
     mod = _mod_name(mac)
     adds, removes = ("Shift", mod) if m["selection"] == "shift_adds" else (mod, "Shift")
     pans = "Middle-drag / Right-drag" if m["pan"] == "middle_right" else "Middle-drag / Alt+drag"
-    rows = [("Drag the background", "Pan the node graph; a click there selects none" if m["background_drag"] == "pan"
-             else "Draw a box in the node graph: the boxes it touches are selected; a click there selects none"),
+    views = "the node graph or the Outputs window's stage"          # which pans and zooms as the graph does (#955)
+    rows = [("Drag the background", f"Pan {views}; a click there selects none" if m["background_drag"] == "pan"
+             else "Draw a box in the node graph or on the Outputs window's stage: what it touches is selected; a click there "
+                  "selects none"),
             (f"{adds}+drag / {removes}+drag", "Add the boxes it touches to the node graph's selection / take them out"),
             (f"{adds}+click / {removes}+click", "Add a box to the node graph's selection, or take it out / take it out; "
-                                               "a point or surface on the Mapping stage too"),
+                                               "a point or surface on the Outputs window's stage too"),
             ("Drag a selected box", "Move every selected box with it (one undo step)"),
-            (pans, "Pan the node graph" + ("; a right click still opens the add menu" if m["pan"] == "middle_right" else ""))]
+            (pans, f"Pan {views}" + ("; a right click in the node graph still opens the add menu"
+                                     if m["pan"] == "middle_right" else "")),
+            (f"Shift / {mod} during a drag", "On the Outputs window's stage, pressed once the drag is under way: keep it to one "
+                                             "axis (a viewport's corner: let its shape go) / stop it snapping")]
     if m["wheel"] == "pan":
-        rows += [("Wheel / Shift+wheel", "Pan the node graph up and down / sideways"),
-                 (f"{mod}+wheel, pinch", "Zoom the node graph at the pointer")]
+        rows += [("Wheel / Shift+wheel", f"Pan {views} up and down / sideways"),
+                 (f"{mod}+wheel, pinch", f"Zoom {views} at the pointer")]
     else:
-        rows += [("Wheel", "Zoom the node graph at the pointer")]
-    rows += [("Double-click", "Open the node graph's Group (Tab too)")]
+        rows += [("Wheel", f"Zoom {views} at the pointer")]
+    rows += [("Double-click", "Open the node graph's Group (Tab too), or in the Outputs window's All outputs the output "
+                              "whose viewport it is")]
     return rows
 
 
@@ -368,7 +378,7 @@ def fixed(scope, binding, mac=None):
         if any(_chord(t, mac) == (mods, key) for t in TEXT_EDITING):
             return f"{shown} is text editing's (a Fixed key)"
     if scope == MAPPING and not mods and key in ("Enter", "Escape"):
-        return f"{shown} finishes or drops a mask being drawn in the Mapping pane (a Fixed key)"
+        return f"{shown} finishes or drops a mask being drawn in the Outputs window (a Fixed key)"
     return None
 
 
@@ -378,6 +388,31 @@ class Taken(ValueError):
     def __init__(self, binding, action, mac=None):
         self.binding, self.action, self.shown = binding, action, display(binding, mac)
         super().__init__(f"{self.shown} already does \u201c{BY_ID[action].label}\u201d. Move it here?")
+
+
+def renamed(changes, profile=PROFILE):
+    """Saved key changes with the Canvas view's, whose Scope is gone, as the Outputs window's for the
+    same thing (MagicLumenSynth#974): one it has no change of its own for, on keys nothing else there has.
+    The rest of them are left out."""
+    def of(aid):
+        return isinstance(aid, str) and aid.startswith("canvas_") and BY_ID.get("map_" + aid[len("canvas_"):])
+
+    if not isinstance(changes, dict) or not any(of(aid) for aid in changes):
+        return changes
+    out = {aid: bound for aid, bound in changes.items() if not of(aid)}
+    for old, bound in changes.items():
+        a = of(old)
+        if not a or a.id in changes or not isinstance(bound, (list, tuple)):
+            continue
+        others = [b for o in ACTIONS if o.scope == MAPPING and o.id != a.id for b in out.get(o.id, defaults(o, profile))]
+        try:
+            for b in bound:
+                check(b)
+            if not any(overlap(b, o, mac) for b in bound for o in others for mac in (False, True)):
+                out[a.id] = list(bound)
+        except (TypeError, ValueError, AttributeError):
+            continue            # not keys
+    return out
 
 
 def clean_changes(changes, strict=True, profile=PROFILE):
@@ -522,7 +557,7 @@ def import_doc(doc):
     named = doc.get("profile")
     profile = profile_name(named)
     kept_keys, kept_mouse, skipped = {}, {}, []
-    for aid, bound in changes.items():
+    for aid, bound in renamed(changes, profile).items():
         if aid not in BY_ID:
             skipped.append({"what": str(aid), "why": "this release has no such Action"})
             continue

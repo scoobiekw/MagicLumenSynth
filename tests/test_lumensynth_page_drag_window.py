@@ -124,6 +124,9 @@ def test_in_the_app_the_host_says_whether_and_where_a_window_opens(app):
         assert page.evaluate("sizes.length") == 1                        # not even asked
         assert drag(page, "clock") == [{"op": "window", "pane": "clock", "window": None,
                                         "bounds": [-1800, 50, 600, 400]}]
+        end = time.monotonic() + 10
+        while len(app.state()["layout"]["windows"]) < 2 and time.monotonic() < end:     # sent: it lands a moment later
+            time.sleep(0.05)
         assert app.state()["layout"]["windows"][1]["bounds"] == [-1800, 50, 600, 400]
 
 

@@ -228,12 +228,14 @@ function drawInstance(inst, s, u, shared) {
   if (inst.names_output) {          // a Viewer: the Outputs it can follow (#401)
     fillLists("outputs", inst.id, JSON.stringify(inst.outputs), () => inst.outputs.map(o => new Option(o.label, o.name)));
   }
-  if (inst.sends_over) {
+  if (inst.sends_over || inst.mapping) {      // (a Viewport Out may send over nothing, or be switched off: #976)
     const o = inst.output;
-    sendsText = `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}` + (o && o.sender ? ` as "${o.sender}"` : "")
+    const sent = inst.sends_over ? `${o && o.sending ? "Sending" : "Sends"} over ${inst.sends_over}`
+      : inst.mapping.mapping.feed === false ? "Feed switched off" : "Sends over nothing";
+    sendsText = sent + (o && o.sender ? ` as "${o.sender}"` : "")
       + (o && o.waiting ? ` · waiting for ${o.waiting}: sending nothing` : "")     // nobody receives it, nothing wired in (#510)
       + frameText(o)
-      + (pj && pj.showing ? ` · projector window ${pj.screen ? "on " + pj.screen : "in a window"}`
+      + (pj && pj.showing ? ` · its window ${pj.screen ? "on " + pj.screen : "in a window"}`
          + (pj.rate ? ` at ${pj.rate.toFixed(1)} Hz` : "") : "")
       + (inst.combine ? ` · ${inst.combine.size[0]}×${inst.combine.size[1]}, tiles: `      // a Combine's (combine.py)
          + inst.combine.tiles.map(t => `${t.n} ${t.name || "—"}`).join(", ") : "");
@@ -332,7 +334,7 @@ function render(s) {
   cuesPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
-  canvasPane.update(s);
+  projectorList.update(s);              // the Outputs window's list, and the cards' lines
   matrixPane.update(s);
   performPane.update(s);
   viewerPanes.update(s);

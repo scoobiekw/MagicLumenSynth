@@ -73,6 +73,7 @@
     "view": ["result", "matte", "checkerboard"]
   },
   "mapping": {
+    "send_over": ["nothing", "host", "ndi", "omt"],
     "highlights": ["clip", "roll_off"],
     "blend_check": ["off", "white", "gray", "black"]
   },
@@ -131,6 +132,10 @@
   "shape_mask": {
     "fills": ["light_parts", "whole_shape", "dark_parts"],
     "rest": ["keep", "clear"]
+  },
+  "test_grid": {
+    "pattern": ["grid", "color_bars", "gray_ramp", "red", "green", "blue", "checkerboard"],
+    "labels": ["A1", "1.1", "off"]
   },
   "text_plus": {
     "align": ["left", "center", "right"]

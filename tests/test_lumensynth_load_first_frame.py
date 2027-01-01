@@ -12,6 +12,7 @@ Sends go to a recording stand-in, so these run where Spout doesn't exist."""
 import os
 import sys
 import threading
+import types
 
 import pytest
 
@@ -97,14 +98,15 @@ def test_a_patch_load_releases_the_old_sender_and_the_new_patch_sends_through_it
 def test_spares_are_kept_up_to_a_limit_and_one_that_wont_take_a_name_is_let_go():
     senders = Senders()
     sends = Sends(open_sender=senders, platform="win32")
+    frame = types.SimpleNamespace(size=(2, 2))      # a frame's size: what a send looks at (#970)
     for name in ("a", "b", "c"):
-        sends.send("spout", name, None, name)
+        sends.send("spout", name, frame, name)
     sends.end_frame(set())
     sends.end_frame(set())                          # none sent since the last: released
     assert len(sends.spares["spout"]) == Sends.SPARES < 3
     broken = sends.spares["spout"][-1]
     broken.reuse = lambda name: (_ for _ in ()).throw(RuntimeError("no"))
-    sends.send("spout", "d", None, "d")
+    sends.send("spout", "d", frame, "d")
     renamed = sends.senders[("spout", "d")]
     assert renamed is not broken and renamed.names[-1] == "d"
     assert len(senders.opened) == 3                 # the spare behind it, renamed: none opened afresh

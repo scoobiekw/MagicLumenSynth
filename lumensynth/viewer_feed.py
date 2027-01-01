@@ -20,8 +20,14 @@ The WebSocket (RFC 6455, just enough of it; GET /api/viewers on the app's HTTP s
                  a frame declaring more than MAX_MESSAGE bytes closes the connection (1009)
   host -> page   binary: little-endian uint32 width, height, frame, n; n bytes of the Viewer's id
                  (UTF-8); then width x height RGB bytes (sRGB), bottom row first (the page flips
-                 them, as WebGL's texture rows run bottom-up)
+                 them, as WebGL's texture rows run bottom-up); width and height 0 and no bytes: there
+                 is no picture, for a Outputs window's (the page shows none, not the last one)
 A Viewer is shown while any page shows it (shown()); the app puts shown Viewers in Host.watch.
+
+The Outputs window's own live picture (#952) goes the same way, asked for in the same "show" by a key
+no instance id can be: "mapping:<id>" the Mapping's output, "mapping:<id>/<n>" what is wired into
+its input picture<n> (mapping_pictures). It is sent at MAPPING_FPS at most, its longest side at
+most MAPPING_PX; a shown one runs its Mapping as a shown Viewer runs what it shows.
 """
 import base64
 import hashlib
@@ -31,6 +37,7 @@ import struct
 import threading
 import time
 
+from .mapping import is_mapping
 from .preview import Previews
 
 GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -38,6 +45,26 @@ MAX_PANE = 4096             # px a side a page can ask for
 MAX_MESSAGE = 16 * 1024     # bytes a page's message can declare: control messages only
 CLOSE_TOO_BIG = 1009
 OPCODE_TEXT, OPCODE_BINARY, OPCODE_CLOSE, OPCODE_PING, OPCODE_PONG = 1, 2, 8, 9, 10
+MAPPING_KEY = "mapping:"    # the keys of the Outputs window's picture (#952)
+MAPPING_FPS = 15
+MAPPING_PX = 1280           # its longest side at most
+MAPPING_STEP = 320          # and in steps: a texture is kept for every size read back (preview.py)
+
+
+def mapping_pictures(keys, instances):
+    """{key: {"mapping": instance id, "shows": (instance id, output port) or None, "refresh_cap"}}
+    of those of `keys` a Outputs window asks by (the module docstring), in `instances` ({id:
+    graph.Instance}): a Viewer's entry (Host.viewers), for ViewerFeed.request."""
+    out = {}
+    for key in keys:
+        if not key.startswith(MAPPING_KEY):
+            continue
+        iid, _, n = key[len(MAPPING_KEY):].partition("/")
+        inst, shows = instances.get(iid), None
+        if inst is not None and is_mapping(inst):
+            shows = inst.wires.get(f"picture{n}") if n else (iid, inst.manifest.outputs[0].id)
+        out[key] = {"mapping": iid, "shows": shows, "refresh_cap": MAPPING_FPS}
+    return out
 
 
 def accept_key(key):
@@ -129,7 +156,7 @@ class Client:
         self._thread.start()
 
     def show(self, panes):
-        """The Viewer panes the page shows: {viewer id: (width, height)}."""
+        """The Viewer panes the page shows: {viewer id (or a Outputs window's key): (width, height)}."""
         out = {}
         for vid, size in dict(panes).items():
             try:
@@ -137,6 +164,8 @@ class Client:
             except (TypeError, ValueError):
                 continue
             if w >= 1 and h >= 1:
+                if str(vid).startswith(MAPPING_KEY):    # a square box, whatever the canvas's shape
+                    w = h = min(MAPPING_PX, -(-max(w, h) // MAPPING_STEP) * MAPPING_STEP)
                 out[str(vid)] = (min(w, MAX_PANE), min(h, MAX_PANE))
         self.panes = out
 
@@ -245,7 +274,8 @@ class ViewerFeed:
         client.close()
 
     def shown(self):
-        """{viewer id: (width, height)} of the Viewer panes any page shows (the largest pane)."""
+        """{viewer id (or a Outputs window's key): (width, height)} of the panes any page shows (the
+        largest pane)."""
         out = {}
         with self._lock:
             clients = list(self.clients)
@@ -272,17 +302,21 @@ class ViewerFeed:
         earlier frames. `reader`: a GpuReadback, made on the frame thread. Done here and not
         after the frame, where mapping a pixel buffer waits for the driver to finish the passes
         the frame has just queued (#505: 2 to 8 ms a frame with four Viewers)."""
+        for vid, size, data, frame in reader.ready(n):
+            self._offer(vid, size, data, frame)
+
+    def _offer(self, vid, size, data, frame):
+        """Leave the picture of frame `frame` with the sender of every page that shows `vid`."""
         with self._lock:
             clients = list(self.clients)
-        for vid, (w, h), data, frame in reader.ready(n):
-            name = vid.encode("utf-8")
-            head = struct.pack("<4I", w, h, frame, len(name)) + name
-            for c in clients:
-                if vid not in c.panes:
-                    continue
-                self.count(vid, "offered")
-                if c.offer(vid, head, data):
-                    self.count(vid, "dropped")
+        name = vid.encode("utf-8")
+        head = struct.pack("<4I", *size, frame, len(name)) + name
+        for c in clients:
+            if vid not in c.panes:
+                continue
+            self.count(vid, "offered")
+            if c.offer(vid, head, data):
+                self.count(vid, "dropped")
 
     def request(self, reader, graph, viewers, n):
         """After frame n (frame thread): ask `reader` for the readbacks that are due; collect()
@@ -299,6 +333,9 @@ class ViewerFeed:
                 continue
             self._due[vid] = due + period if now - due < period else now + period
             iid, port = info["shows"]
+            if "mapping" in info and graph.shown(iid, port) is None:    # a Router on no input, say: the
+                self._offer(vid, (0, 0), b"", n)                        # Mapping reads black there
+                continue
             sizes[vid] = (iid, box, port)
         self._due = {k: v for k, v in self._due.items() if k in shown}
         if sizes:

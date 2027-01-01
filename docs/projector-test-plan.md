@@ -1,6 +1,6 @@
 # Projector test session: run sheet
 
-The first session with real projectors, building towards the show. Mapping shipped phase by
+The first session with real projectors, building towards the show. Viewport Out (then called Mapping) shipped phase by
 phase (0.2.17, 0.2.18), and none of it has been checked on real projectors. Use this sheet so
 the time with projectors goes to testing, not setup or guessing.
 
@@ -22,25 +22,25 @@ down, not just "fine": the next build sessions will work from your notes.
 - **Screen**: not known yet. A **flat** screen is assumed; Bend (7.3) is there if it curves.
 
 **Three routes**, and the sheet covers each:
-- **A. Through the splitter** (the plan): one Mapping at the splitter's input size (3840 ×
+- **A. Through the splitter** (the plan): one Viewport Out at the splitter's input size (3840 ×
   2160), a surface per projector, each pinned inside its tile. Patch: **Mapping: three
   projectors through a 4K quad splitter** ([guide](patches/mapping_quad_splitter_three_projectors.md)).
-- **B. Separate GPU outputs** (the fallback, or to compare): one Mapping per projector. Patch:
+- **B. Separate GPU outputs** (the fallback, or to compare): one Viewport Out per projector. Patch:
   **Mapping: three projectors, edge-blended** ([guide](patches/mapping_three_projector_blend.md)).
 
 - **C. Through the splitter with Combine output** (#197, being built now for this 2 × 2
-  layout): **if it has landed by the day, use it in place of route A.** One Mapping per
+  layout): **if it has landed by the day, use it in place of route A.** One Viewport Out per
   projector (as in route B), tiled into the 4K output by a **Combine**, so each projector keeps
   its own blend helper part, Keystone, test card and Blackout, clipped to its tile. Set up in
   [3.1](#31-route-c-with-combine-output-197); from then on, follow route B's steps.
 
 **The test doesn't need #197.** Route A works today. What it lacks: the blend helper can't set
-up the surfaces of one Mapping (5.1 does it by hand); **Keystone**, the **test card** and
+up the surfaces of one Viewport Out (5.1 does it by hand); **Keystone**, the **test card** and
 **Blackout** cover all the projectors at once; and a corner pinned past its tile's edge spills
 onto another projector. Each step says where that matters.
 
 **Words**: the app's own words are in **bold**, as [GLOSSARY.md](../GLOSSARY.md) defines them.
-A **Mapping** is one output; a **surface** is one corner-pinned picture in it; the **Mapping
+A **Viewport Out** is one output; a **surface** is one corner-pinned picture in it; the **Outputs
 pane** is where they're edited.
 
 ## Contents
@@ -77,7 +77,7 @@ keep the camera block and shorten 7.
   ```powershell
   .venv\Scripts\python.exe tools\list_displays.py --expect 3840x2160 --hz 60 --projectors 1
   ```
-  It lists the displays as **View > Projector window** numbers them, with size, refresh rate and
+  It lists the displays as **View > Output on a screen** numbers them, with size, refresh rate and
   Windows scaling. It warns about scaling that isn't 100 % (Windows often puts a 4K display at
   150 %), refresh rates that differ, a display that isn't the `--expect` size or the `--hz`
   refresh, and too few displays. Through a splitter the projectors are **one** display:
@@ -229,10 +229,10 @@ the splitter (or which feeds which projector).
   It logs to the terminal and to `lumensynth.log` in **Help > Show the log folder** (it rotates
   at 2 MB, keeping four older files, `lumensynth.log.1` the newest).
 - [ ] **File > Open patch**:
-  - Route A: **Mapping: three projectors through a 4K quad splitter**. One Mapping, **Quad
+  - Route A: **Mapping: three projectors through a 4K quad splitter**. One Viewport Out, **Quad
     splitter**, at 3840 × 2160, with three surfaces, **Left / Middle / Right projector (tile 1 /
     2 / 3)**, each pinned to its quadrant; tile 4 is black.
-  - Route B: **Mapping: three projectors, edge-blended**. Three Mappings at 1920 × 1080.
+  - Route B: **Mapping: three projectors, edge-blended**. Three Viewport Outs at 1920 × 1080.
 
   Both have a 5184 × 1080 canvas: three 1920 px projectors overlapping by 288 px (15 %). The
   picture is a grey ramp (white at the top, black at the bottom), a cyan grid and magenta
@@ -242,38 +242,38 @@ the splitter (or which feeds which projector).
   your projectors" in [its guide](patches/mapping_three_projector_blend.md).
 - [ ] **File > Save as** with a name of your own (`projector test 3 opened`), so the bundled
   patch stays as it is.
-- [ ] **View > Projector window > Identify screens**: each screen shows its number for 3 s.
+- [ ] **View > Output on a screen > Identify screens**: each screen shows its number for 3 s.
   Through a splitter the whole 4K display is one screen, so its number lands in one tile.
-- [ ] **View > Projector window > Quad splitter > `<n>: <name> (3840 × 2160)`** (route B: each
-  Mapping on its own projector's screen). Esc on a projector window closes it, as the menu's
+- [ ] **View > Output on a screen > Quad splitter > `<n>: <name> (3840 × 2160)`** (route B: each
+  Viewport Out on its own projector's screen). Esc on a projector window closes it, as the menu's
   **Close** does.
 
 **Good**: a borderless full-screen window across every tile, each projector showing its own, and the app's window
-untouched on the control monitor. The Mapping's Parameters show `… · projector window on
+untouched on the control monitor. The Viewport Out's Parameters show `… · its window on
 <screen> at 60.0 Hz` (the rate the window presents at). **Write down**: the screen numbers, and
-the Hz. If a Mapping says **showing in a window**, the screen it remembered isn't connected:
+the Hz. If a Viewport Out says **showing in a window**, the screen it remembered isn't connected:
 choose it again from the menu.
 
 ### 3.1 Route C: with Combine output (#197)
 
 Only if #197 has landed (check `main` before the day). Start from **Mapping: three projectors,
-edge-blended** (route B's patch: one Mapping per projector, 1920 × 1080 each).
+edge-blended** (route B's patch: one Viewport Out per projector, 1920 × 1080 each).
 
 - [ ] Add a **Combine** (right-click the node graph > Outputs). Its defaults are this rig:
   3840 × 2160, 2 × 2, tile 1 top-left, 2 top-right, 3 bottom-left, 4 bottom-right.
 - [ ] Wire **Left projector** into its **Tile 1**, **Middle projector** into **Tile 2**, and
-  **Right projector** into **Tile 3** (each Mapping to the tile whose controller output feeds
+  **Right projector** into **Tile 3** (each Viewport Out to the tile whose controller output feeds
   that projector). Tile 4 stays unwired: black.
-- [ ] Each Mapping should be its tile's size (1920 × 1080): if not, the Combine's panel warns,
-  and its **Fit Mappings** sets them.
-- [ ] **View > Projector window > Combine > `<n>: <name> (3840 × 2160)`**. Close the Mappings'
+- [ ] Each Viewport Out should be its tile's size (1920 × 1080): if not, the Combine's panel warns,
+  and its **Fit Viewport Outs** sets them.
+- [ ] **View > Output on a screen > Combine > `<n>: <name> (3840 × 2160)`**. Close the Viewport Outs'
   own projector windows if any are open, and empty their **sender** if you don't want them sent
   separately as well.
 - [ ] Turn on the Combine's **Identify**. **Good**: each projector shows its tile's number and
-  its Mapping's name, outlined in amber. Turn it off.
+  its Viewport Out's name, outlined in amber. Turn it off.
 
 From here, follow route B's steps: the blend helper (5.1, for matched projectors), Keystone
-(7.2), the test card and Blackout all work per Mapping, and stay inside its tile: a corner or
+(7.2), the test card and Blackout all work per Viewport Out, and stay inside its tile: a corner or
 Bend past the edge is cut off at the tile, not drawn on the neighbour. **Write down**: anything
 that leaks between tiles, and the Combine's frame rate in its Parameters.
 
@@ -281,16 +281,15 @@ that leaks between tiles, and the Combine's frame rate in its Parameters.
 
 ### 4.1 Test card, tiles and size
 
-- [ ] Press **Test card** in the Mapping pane head (or T). Route A: one card across the whole
-  3840 × 2160 output, cut into quarters by the controller: each projector shows a quarter of it,
-  so check edges and sharpness, not names. Route B: one card per Mapping, with its
-  name.
+- [ ] Press **Test card** in the Outputs window head (or T). Route A: a whole card on each
+  surface, all with the one Viewport Out's name, so with one surface to a projector each projector shows
+  a card of its own. Route B: one card per Viewport Out, with its name.
 
 **Good**: every edge of the card reaches the edge of each projector's picture (nothing cut off
 by overscan or the splitter); the lines are sharp (a soft card means a mode isn't native: a
-projector scaling, or a window stretching a Mapping whose size isn't its screen's, #346); the
-circles are round on the wall. Route A: each projector shows exactly its quarter, with the
-card's edge on its outer sides and no repeat of the neighbouring quarter's edge. **Write down**: anything cut off, soft or stretched, and
+projector scaling, or a window stretching a Viewport Out whose size isn't its screen's, #346); the
+circles are round on the wall. Route A: each projector shows exactly its own card, with no strip of its
+neighbour's. **Write down**: anything cut off, soft or stretched, and
 on which projector.
 
 ### 4.2 Rough placement, and measuring the overlap
@@ -314,7 +313,7 @@ on which projector.
 
 - [ ] Test card off (T). Press **Edit** (E): each surface's outline and corner handles are
   drawn into the output, on the wall.
-- [ ] Click a corner handle in the Mapping pane's **Output** view. **Good**: an **amber
+- [ ] Click a corner handle in the Outputs window's **Output** view. **Good**: an **amber
   crosshair** marks that corner on the wall, so you can see which corner a nudge moves.
 - [ ] Nudge it with the arrows (1 px; Shift 10 px; Alt 0.1 px). **Good**: the crosshair and the
   picture's corner move together on the wall, by the step you expect, with no lag you'd mind.
@@ -328,12 +327,12 @@ the audience, and whether typed corners land where the pane says. Put every corn
 
 ## 5. The blend
 
-Order: **input regions and soft edges → Blend check → match brightness and colour → Blend
+Order: **viewports and soft edges → Blend check → match brightness and colour → Blend
 parameters → content**.
 
-### 5.1 Input regions and soft edges
+### 5.1 Viewports and soft edges
 
-Each surface shows its **part of the canvas** (its input region) and fades out across the
+Each surface shows its **part of the canvas** (its viewport) and fades out across the
 overlaps it shares (its soft edges). There are three ways to set them by hand; use the one for
 your rig. **With the multi-projector camera scan merged (6.5), do that first**: it sets the
 shares and soft edges from what the camera sees, unmatched projectors included, and the recipes
@@ -350,9 +349,9 @@ projectors of different resolutions (the blend helper can't do it yet, #352):
    Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8775/api/canvas -ContentType application/json -Body '{"width": 5000, "height": 1080}'
    ```
    Route B: the patch's Wall Viewer only lines up at 5184 × 1080; ignore it at another size.
-2. **Each surface's input region** is its projector's footprint, as a share of the screen:
+2. **Each surface's viewport** is its projector's footprint, as a share of the screen:
    left = left edge ÷ S, right = right edge ÷ S, top = top ÷ T, bottom = bottom ÷ T. Select the
-   surface, switch the Mapping pane to **Input**, and type each corner in **Point** (in canvas
+   surface, switch the Outputs window to **Input**, and type each corner in **Point** (in canvas
    px: the share × the canvas size), or drag the corners.
 3. **Its soft edges**: each side it shares, the overlap's width ÷ its own footprint's width, as a
    % in **Soft % L R T B**. The two sides of one overlap get different percentages when the
@@ -364,7 +363,7 @@ projectors of different resolutions (the blend helper can't do it yet, #352):
 **Route A, every projector taking 1920 × 1080**: the patch already has the surfaces for a 288 px
 overlap on a 5184 × 1080 canvas. For another overlap of O projector px, with three projectors:
 
-| Surface (tile) | Input region across (canvas px) | Down | Soft % L R |
+| Surface (tile) | Viewport across (canvas px) | Down | Soft % L R |
 |---|---|---|---|
 | Left (1) | 0 to 1920 | 0–1080 | 0, O ÷ 1920 |
 | Middle (2) | 1920 − O to 3840 − O | 0–1080 | O ÷ 1920, O ÷ 1920 |
@@ -372,11 +371,11 @@ overlap on a 5184 × 1080 canvas. For another overlap of O projector px, with th
 
 The canvas is (5760 − 2·O) × 1080 (set it as in step 1 above). With two projectors (tiles 1
 and 2): Left 0 to 1920, Right 1920 − O to 3840 − O, on a (3840 − O) × 1080 canvas. Type the
-input regions in the **Input** view's **Point**, and the soft edges in **Soft % L R T B**. Each
+viewports in the **Input** view's **Point**, and the soft edges in **Soft % L R T B**. Each
 surface's corner pin stays its tile, as the patch has it. Or set the numbers up with the blend
 helper on route B's patch, and copy them over by hand.
 
-**Route B, matched projectors**: the **blend helper** (0.2.17), in the Mapping pane:
+**Route B, matched projectors**: the **blend helper** (0.2.17), in the Outputs window:
 - [ ] Check **Left projector**, **Middle projector** and **Right projector**, in that order.
   **Across** 3, **Down** 1. **Overlap px ↔**: your measured overlap in projector px (overlap
   cm × 1920 ÷ a projector's picture width in cm).
@@ -393,12 +392,12 @@ beside or below it). Check each corner in **Point** if in doubt. (In a 1 × 3 ro
 x 0–1920, 1920–3840, 3840–5760.)
 
 **Good**: on the wall, the grid lines run on through each overlap, and the circles are round
-across the projectors. **Write down**: the canvas size, and each surface's input region and soft
+across the projectors. **Write down**: the canvas size, and each surface's viewport and soft
 edges as typed.
 
 ### 5.2 Blend check: white, grey, black (0.2.17)
 
-- [ ] Set **Check: white** in the Mapping pane head (route B: on every Mapping), or over OSC
+- [ ] Set **Check: white** in the Outputs window head (route B: on every Viewport Out), or over OSC
   `/lumensynth/splitter/blend_check white` (route B: `/lumensynth/left/blend_check white`, and
   `middle`, `right`). **Good**: one even field across the screen, with no bright or dark band at
   any overlap, seen from the audience. Unmatched projectors will differ in brightness here:
@@ -433,8 +432,8 @@ readings before and after.
 
 ### 5.4 Blend parameters: gamma and black level
 
-The Blend parameters are on the Mapping, in the Parameters pane (group **Blend**). Route A: one
-set for all three projectors. Route B: per Mapping, the same unless one projector differs.
+The Blend parameters are on the Viewport Out, in the Parameters pane (group **Blend**). Route A: one
+set for all three projectors. Route B: per Viewport Out, the same unless one projector differs.
 
 - [ ] **Blend gamma** (default 1): with **Check: grey**, raise it if the overlaps look **dark**,
   lower it if bright. Try 1.0, 1.2, 1.4, 1.8, 2.2. Then check white again.
@@ -450,7 +449,7 @@ set for all three projectors. Route B: per Mapping, the same unless one projecto
 
 **Write down**: the final Blend gamma (and per channel), Black level, Blend luminance and power,
 and what each change did on the wall. Route A: if one overlap needs a different gamma from the
-other, note it: one Mapping has one set, and that's a reason for #197.
+other, note it: one Viewport Out has one set, and that's a reason for #197.
 
 ### 5.5 Content
 
@@ -463,8 +462,8 @@ projector a frame behind; through a splitter the projectors should never be a fr
 
 ## 6. The camera scan (priority)
 
-Camera-assisted mapping stage 1: #341 (patterns and decode), #342 (patterns on the Mapping,
-capture loop, camera lock), #343 (the Camera view in the Mapping pane: corners on the camera
+Camera-assisted mapping stage 1: #341 (patterns and decode), #342 (patterns on the Viewport Out,
+capture loop, camera lock), #343 (the Camera view in the Outputs window: corners on the camera
 picture, Apply), #344 (uncompressed Camera In), in PRs #349, #355, #358 and #362, and the multi-projector scan in #370 and #371. Plan
 **about 1½ hours** for this step whatever has
 landed: the hardware checks (6.1–6.3) are needed for every later stage.
@@ -495,7 +494,7 @@ A scan (6.4) holds these in manual itself and restores them afterwards. **Write 
 
 ### 6.3 Latency and stripes
 
-- [ ] **Latency**: turn the Mapping's **Blackout** on and off, and film the screen and the
+- [ ] **Latency**: turn the Viewport Out's **Blackout** on and off, and film the screen and the
   Camera In Viewer together with the phone (slow motion if it has it): the frames between the
   screen changing and the Viewer changing. If #342 has landed, its scan measures this; compare.
 - [ ] **How fine a stripe survives**: Gray code's finest pattern is stripes 1 projector px wide.
@@ -511,17 +510,17 @@ the build you run; without them, stop after 6.3.
 **Setup**
 - [ ] The camera on a **tripod**, and **not moved** between a scan and its Apply. It sees all of
   the area it maps. The room as dark as the show.
-- [ ] Route A (the splitter, no Combine): the quad patch's one 3840 × 2160 Mapping, a surface per
+- [ ] Route A (the splitter, no Combine): the quad patch's one 3840 × 2160 Viewport Out, a surface per
   1080p tile. Set each surface's corner pin **roughly** on its own tile first: **Light: this
   surface** lights the box round that pin and keeps the rest black, so only that projector
-  shows the patterns. Routes B and C: one Mapping per projector, and a scan lights only it.
+  shows the patterns. Routes B and C: one Viewport Out per projector, and a scan lights only it.
 - [ ] **Camera In**: Device the converter, **format uncompressed**, size 1920 × 1080, and
   receiving (put it in the preview, or on air once).
 - [ ] The **PTZ** module (6.1) holds focus, exposure and white balance in manual during a scan
   and restores them after. Without one, set them manual on the camera.
 
 **For each projector (surface)**
-1. [ ] Mapping pane, **Camera** view. Pick the surface in the list, then the Camera In, the PTZ
+1. [ ] Outputs window, **Camera** view. Pick the surface in the list, then the Camera In, the PTZ
    (or none), and **Light: this surface** (**Light: all** with one projector).
 2. [ ] **Scan**: about 48 patterns, 20–60 s. The bar shows Timing, Scanning and Decoding. Keep
    people out of the beam.
@@ -534,7 +533,7 @@ the build you run; without them, stop after 6.3.
    any curve. Ctrl+Z (or **Undo**) gives the old pin back; flip, turn, soft edges and the
    keystone frame are kept.
 6. [ ] The next surface: repeat 1–5. Each keeps its own scan in the settings folder's
-   `scans\<Mapping>.<surface>.npz`.
+   `scans\<Viewport Out>.<surface>.npz`.
 
 **Targets**: a flat rectangular board (or a marked area of the wall) first, then a curved one if
 there is one. Then all the projectors, and check the overlaps line up (**Check: white**, Edit).
@@ -551,12 +550,12 @@ and the pins and meshes onto one target. That's 5.1's job too, so with these PRs
 before the hand recipe in 5.1, and use 5.1 only to check or fix what it set.
 
 **Setup** as in 6.4: the camera still from the first scan to the last, Camera In uncompressed,
-the PTZ module optional. A "projector" is a Mapping (routes B and C), or, through the splitter
-without Combine (route A), one tile surface of the 3840 × 2160 Mapping, each surface's pin
+the PTZ module optional. A "projector" is a Viewport Out (routes B and C), or, through the splitter
+without Combine (route A), one tile surface of the 3840 × 2160 Viewport Out, each surface's pin
 roughly on its tile.
 
-1. [ ] Mapping pane, **Camera** view: pick the Camera In and the PTZ. On the **Projectors** row,
-   tick each projector (the Mappings, or the tile surfaces).
+1. [ ] Outputs window, **Camera** view: pick the Camera In and the PTZ. On the **Projectors** row,
+   tick each projector (the Viewport Outs, or the tile surfaces).
 2. [ ] **Scan all**: each projector flashes white, then scans in turn while the others are black,
    about 30–60 s each. Read the message at the end: scanned, kept, "the camera doesn't see X",
    or errors. **Resume** rescans only the ones with no scan; to redo one knocked projector, tick
@@ -568,7 +567,7 @@ roughly on its tile.
    printed **Markers** and press **Detect**. **Mesh** 16 × 16, **Apply to all**.
 5. [ ] The status lists each projector's share, for example "Left: 0–35 % across, soft 0/22/0/0
    %". **Good**: one continuous picture across the screen, with the overlaps blending evenly.
-   Ctrl+Z on a Mapping undoes its part.
+   Ctrl+Z on a Viewport Out undoes its part.
 
 Then 5.2–5.4 (Blend check, match, Blend parameters) as usual: the scan sets geometry and soft
 edges, not brightness or colour.
@@ -600,10 +599,10 @@ For a projector that sits off-axis, or gets knocked after the blend is set. **Ro
 in route A, Keystone moves all three projectors at once; use the surface's corners (7.1)
 instead.
 
-- [ ] Select the Mapping, and press **Keystone** in the Mapping pane head, with the **Output**
+- [ ] Select the Viewport Out, and press **Keystone** in the Outputs window head, with the **Output**
   view showing: a dashed frame with four handles on the output's corners.
 - [ ] Drag a corner (or pick it and nudge with the arrows). **Good**: every surface and mask of
-  that Mapping follows by one perspective correction, and its soft edges stay where they were
+  that Viewport Out follows by one perspective correction, and its soft edges stay where they were
   in the picture. The crosshair marks the picked corner on the wall (in Edit mode).
 - [ ] One Ctrl+Z undoes a whole drag. **Reset frame** puts the frame back on the output's corners
   without moving anything else (undoable too).
@@ -631,8 +630,8 @@ do.
 
 ## 8. Save, reload, and run for a while
 
-- [ ] **File > Save**. In the Mapping pane's **Mapping file** section, type a name for each
-  Mapping (`splitter 2026-12-xx`) and **Save**: its surfaces, size, keystone and blend
+- [ ] **File > Save**. In the Outputs window's **Mapping file** section, type a name for each
+  Viewport Out (`splitter 2026-12-xx`) and **Save**: its surfaces, size, keystone and blend
   parameters, kept on their own for any patch. (The match Colors are in the patch, not the
   mapping file.)
 - [ ] Close the app and start it again (step 3's command). **Good**: the patch comes back with
@@ -687,12 +686,12 @@ connect the GPU straight to the splitter with a short HDMI 2.0 cable (no extende
 switcher on the input); try another GPU port (a DisplayPort output with an active DP-to-HDMI 2.0
 adapter). 4K at 30 Hz still works for the blend, the camera scan and pinning; it only judders in
 motion, so carry on and note it. If it won't give 4K at all, go to **route B** (separate GPU outputs) with **Mapping: three projectors,
-edge-blended**: one Mapping per projector, the blend helper (for matched sizes) and Keystone
+edge-blended**: one Viewport Out per projector, the blend helper (for matched sizes) and Keystone
 work there.
 
 **A projector won't take the mode** ("out of range", or no signal): another cable or input
 first, then an active adapter, then a direct cable in place of its extender, then 1920 × 1080
-at 50 Hz, then its own native mode. Set its Mapping's (route B) or tile's size to match.
+at 50 Hz, then its own native mode. Set its Viewport Out's (route B) or tile's size to match.
 
 **The GPU is short of outputs** (route B; a laptop often drives two external screens at most):
 - **Two projectors**: **Mapping: two projectors, edge-blended**
@@ -703,20 +702,20 @@ at 50 Hz, then its own native mode. Set its Mapping's (route B) or tile's size t
   (7.3) and save and reload (8) can all be checked.
 
 **The app's window ends up on a projector**: drag it back to the control monitor (make that the
-main display), then choose the projector window's screen again from **View > Projector window**.
+main display), then choose the projector window's screen again from **View > Output on a screen**.
 
 **A projector window is on the wrong screen** (after a cable or Windows moved the displays):
-choose its screen again from **View > Projector window**; **Identify screens** shows which is
+choose its screen again from **View > Output on a screen**; **Identify screens** shows which is
 which. With identical projectors (route B), a window whose screen is missing can land on
 another projector's screen (#350).
 
-**Projector windows don't open at all**: the Mapping says why in its Parameters. Projector
-windows are Windows only for now. As a last resort, each Mapping also sends its picture over
+**Projector windows don't open at all**: the Viewport Out says why in its Parameters. Projector
+windows are Windows only for now. As a last resort, each Viewport Out also sends its picture over
 Spout under its **sender** name, for another app to show.
 
 ## 11. The checklist of what's never been checked
 
-Everything shipped for Mapping and not yet tried on real projectors, from the 0.2.17 and 0.2.18
+Everything shipped for Viewport Out and not yet tried on real projectors, from the 0.2.17 and 0.2.18
 release notes' "Not checked yet", and #64's phase plan ("show check with two real projectors",
 "anything the phase 1 show check turns up in pinning blended projectors"). Each points at its
 step.
@@ -728,13 +727,13 @@ step.
 | Edit on the output: outlines and handles (#68) | 0.2.x | 4.3 | |
 | **Crosshair** on the output at the selected point (#317) | 0.2.18 | 4.3, 7 | |
 | **Typed corners**: the Point section, px (#318) | 0.2.18 | 4.3, 5.1, 7 | |
-| Input regions and soft edges set by hand, unmatched projectors | 0.2.x | 5.1 | |
+| Viewports and soft edges set by hand, unmatched projectors | 0.2.x | 5.1 | |
 | **Blend helper** in projector px, preview, **Fit overlap**, **Fit canvas** (#303) | 0.2.17 | 5.1 (route B) | |
 | **Blend check** white, grey, black (#304) | 0.2.17 | 5.2 | |
 | Soft edges: **Blend gamma** (and R G B), **Black level**, luminance, power (#70) | 0.2.x | 5.4 | |
 | A middle projector soft on both sides | (these patches) | 5 | |
-| A splitter: one Mapping, a surface per tile | (this patch) | 2.1, 5, 7 | |
-| Combine output: a Mapping per tile, Identify, Fit Mappings (#197) | if landed | 3.1 | |
+| A splitter: one Viewport Out, a surface per tile | (this patch) | 2.1, 5, 7 | |
+| Combine output: a Viewport Out per tile, Identify, Fit Viewport Outs (#197) | if landed | 3.1 | |
 | Camera: PTZ over VISCA, Camera In through the converter, the lock, latency | 0.2.x, #274 | 6.1–6.3 | |
 | Camera scan and Apply: Light this surface, Markers, Mesh 16 × 16 (#341–#344) | PRs #349, #355, #358, #362 | 6.4 | |
 | Camera: Scan all, Coverage, Apply to all (shares and soft edges) | PRs #370, #371 | 6.5 | |
@@ -750,12 +749,11 @@ step.
 - **Combine output (#197)** may not have landed: without it, through a splitter, the blend helper, Keystone, the test
   card and Blackout work for the whole output, not per projector, and a corner past its tile
   spills onto the neighbour.
-- **Unmatched projectors**: the blend helper refuses an overlap in px for Mappings of different
+- **Unmatched projectors**: the blend helper refuses an overlap in px for Viewport Outs of different
   sizes, and a share stretches each differently (#352): 5.1's recipe by hand.
 - **No custom canvas size** in the app (#353): Edit > Canvas size has presets only; 5.1 sets one
   from PowerShell.
-- A projector window **stretches a Mapping whose size isn't its screen's**, with no warning
+- A projector window **stretches a Viewport Out whose size isn't its screen's**, with no warning
   (#346): check sizes with the pre-flight, and look for a soft test card (4.1).
 - With identical projectors on separate outputs, a window whose screen goes missing can open
   on **another projector's screen** (#350).
-- The **canvas view** (#290), every Mapping's parts and overlaps in one pane, isn't built.

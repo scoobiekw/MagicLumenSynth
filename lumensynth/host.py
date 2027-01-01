@@ -181,7 +181,7 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/stage_white <K>            the Stage white, 1800-10000 K
     /lumensynth/saved_color/<1-8> <colour>   one of the patch's saved colours (saved_colours.py),
                                            "#rrggbb" or red, green and blue, 0 to 1
-    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to MAX_CANVAS px a side
+    /lumensynth/canvas <w> <h>             run the patch at that canvas, 1 to max_canvas px a side
                                            (canvas_size): kept in the patch
     /lumensynth/transport/play, /pause, /stop   the show position (transport.py): play, pause, or
                                            pause at 0 s (Triggers); a Media with follow on plays
@@ -196,9 +196,10 @@ Control messages (the OSC server passes every message it gets to apply_control_m
                                            a cue's MIDI button learns)
     /lumensynth/cues/goto <n>              start cue n, 1 the first; feedback sends the running one at
                                            /lumensynth/cues/current and the next at /next, 0: none
-    /lumensynth/fullscreen/toggle          every Full Screen that's on, off; with none on, the
-                                           ones it switched off back on (Ctrl+Shift+D, as
-                                           Resolume's "disable outputs")
+    /lumensynth/fullscreen/toggle          every projector that's on, off: Full Screens and
+                                           projector windows; with none on, the ones it switched
+                                           off back on (Ctrl+Shift+D, as Resolume's "disable
+                                           outputs")
     /lumensynth/blackout [<1|0>]           the master Blackout (blackout.py, #433): every Output
                                            fades to black over File > Settings' beats of the
                                            master clock (0: a cut), or back; no argument toggles
@@ -355,11 +356,14 @@ from . import matrix as matrix_module
 from . import measure_triggers as measure_triggers_module
 from . import missing as missing_module
 from . import narrowed_ranges as narrowed_ranges_module
+from . import new_output
 from . import node_graph
 from . import old_names
+from . import outputs_undo
 from . import patch as patch_file
 from . import perform as perform_module
 from . import performance_marks
+from . import projector_list as projector_list_module
 from . import quality as quality_module
 from . import rig
 from . import routers
@@ -550,8 +554,8 @@ RESOLUME_PORT = PREFIX + "/resolume_port"
 RESOLUME_LISTEN_PORT = PREFIX + "/resolume_listen_port"
 STAGE_WHITE_ADDRESS = PREFIX + "/stage_white"
 CANVAS_ADDRESS = PREFIX + "/canvas"             # <width> <height>: the patch runs at that canvas
-MAX_CANVAS = 8192                               # px a side (canvas_size)
-FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every Full Screen off; again: back on (Ctrl+Shift+D)
+MAX_CANVAS = 8192                               # px a side a canvas may be, where no card is known (card_limit)
+FULL_SCREEN_TOGGLE = PREFIX + "/fullscreen/toggle"  # every projector off; again: back on (Ctrl+Shift+D)
 BLACKOUT_ADDRESS = PREFIX + "/blackout"         # [<1|0>]: every Output to black and back (Ctrl+Shift+B)
 UNDO_ADDRESS = PREFIX + "/undo"                 # the node graph's Undo and Redo (graph_history.py):
 REDO_ADDRESS = PREFIX + "/redo"                 # Triggers, so MIDI learn takes them
@@ -639,10 +643,21 @@ def _canvas(size):
     return w, h
 
 
-def canvas_size(width, height):
+def card_limit(ctx):
+    """The most px a side of a texture on the card `ctx` draws with: the most a canvas may be."""
+    return int(ctx.info.get("GL_MAX_TEXTURE_SIZE", MAX_CANVAS))     # (MAX_CANVAS: it doesn't say)
+
+
+def _mib(n):
+    """`n` bytes, as the canvas dialog says them: whole MiB from 10."""
+    mib = n / (1 << 20)
+    return f"{mib:.0f} MiB" if mib >= 10 else f"{mib:.1f} MiB"
+
+
+def canvas_size(width, height, most=MAX_CANVAS):
     """A canvas the page, OSC or the HTTP API asked for, as (width, height): whole pixels, 1 to
-    MAX_CANVAS a side, each an int, a whole float or its text ("5000", as a form or an OSCQuery
-    client sends it). ValueError says why one isn't."""
+    `most` a side (the running host's: Host.max_canvas), each an int, a whole float or its text
+    ("5000", as a form or an OSCQuery client sends it). ValueError says why one isn't."""
     def side(arg):
         v = arg
         if isinstance(v, str):
@@ -655,8 +670,8 @@ def canvas_size(width, height):
             raise ValueError(f"a canvas is whole pixels, not {arg!r}")
         return n
     w, h = side(width), side(height)
-    if not (1 <= w <= MAX_CANVAS and 1 <= h <= MAX_CANVAS):
-        raise ValueError(f"a canvas is 1 to {MAX_CANVAS} px a side, not {w} × {h}")
+    if not (1 <= w <= most and 1 <= h <= most):
+        raise ValueError(f"a canvas is 1 to {most} px a side, not {w} × {h}")
     return w, h
 
 
@@ -786,6 +801,7 @@ class Host:
         self.programs = Programs(self.ctx)      # the graphs' compiled programs, kept across edits (#509)
         self.pool = Pool(self.ctx)              # and their wires' textures and framebuffers (#735)
         self.memory = edit_room.Memory(self.ctx)    # the graphics card's free memory: whether a live edit fits
+        self.max_canvas = card_limit(self.ctx)      # px a side: canvas_size's `most` here
         self._trimming = False                  # whether the pool may have spares over its limit
         self._pictures = 0                      # bytes the running graph's pictures took when it was last read
         self._edit_lock = edit_lock.EditLock()  # on air nothing rebuilds the patch until it is unlocked
@@ -812,7 +828,9 @@ class Host:
         self.receives = Receives(receivers, sources, platform)  # the source modules' (receives.py), too
         self.sends.screens.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
         self.sends.screens.on_blackout = lambda: self.apply_control_message(BLACKOUT_ADDRESS, [])
-        self._screens_off = []              # the Full Screens the toggle switched off, to switch on again
+        self.sends.projectors.on_toggle = lambda: self.apply_control_message(FULL_SCREEN_TOGGLE, [])
+        self.sends.projectors.on_blackout = lambda: self.apply_control_message(BLACKOUT_ADDRESS, [])
+        self._projectors_off = []           # what the toggle switched off, to switch on again
         self.fields = {}                    # the running patch's fields the host doesn't read
         self.time = 0.0
         self.clock = MasterClock()          # the master clock (clock.py); sources: clock.add_source
@@ -906,10 +924,13 @@ class Host:
             log.warning("couldn't copy the saved Looks into the Group library: %s", e)
         self.mappings = mapping_module.Mappings(folder)     # mapping files (mapping.py)
         self._map_history = {}              # Mapping id -> {"undo", "redo": [mappings], "gesture", "pushed"}
+        self._outputs_order = outputs_undo.Order()  # the order of the steps made in the Outputs window (#977)
+        self.outputs_stepped = None         # what its last Undo or Redo did: {"ids", "what", "passed"} (outputs_undo.plan)
         self._map_selected = {}             # Mapping id -> its editor's selected surface (map_select)
         self._overlaps = {}                 # input picture -> (what it was made from, its Overlap picture)
         self.overlap_draws = 0              # how many Overlap pictures have been made (tests)
         self._map_marks = {}                # Mapping id -> {"points", "keystone"}: its editor's selected points
+        self._map_pointer = mapping_module.Pointer()    # the pane's mouse on a wall (map_pointer, #962)
         self._scan_patterns = {}            # Mapping id -> the pattern a camera-mapping scan shows on it (#342)
         self._scan = None                   # the last camera-mapping scan (scanner.Scan), running or done
         self._scan_cache = {}               # scan file -> (its mtime, scanner.Result, info): the pane reads them often
@@ -1061,8 +1082,8 @@ class Host:
                                       extra={k: plain_copy(v) for k, v in raw.items() if k not in INSTANCE_FIELDS},
                                       kept=_kept(raw, m) if m.plugin is not None or m.missing else {},
                                       error=m.missing)     # a stand-in: bypassed, saying what is missing
-            if m.id == mapping_module.MODULE and mapping_module.FIELD in raw:
-                instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # checked by _grown
+            if m.id == mapping_module.MODULE:       # always there, so a save keeps what it says of
+                instances[iid].extra[mapping_module.FIELD] = mapping_module.of(raw)     # Fit to a surface
         for wire in patch.get("wires", []):
             (src, out), (dst, inp) = wire["from"], wire["to"]
             if src not in instances or out not in {p.id for p in instances[src].manifest.outputs}:
@@ -1130,6 +1151,7 @@ class Host:
         graph.audio_settings = lambda: self.audio_settings() if self.audio_settings else None
         graph.map_selected = self._map_selected     # edit mode highlights it (services.MappingService)
         graph.map_marks = self._map_marks           # and marks these with crosshairs
+        graph.map_pointer = self._map_pointer       # and draws the pane's mouse (#962)
         graph.scan_patterns = self._scan_patterns   # a scan's pattern, in place of the picture
         graph.ptz_profiles = self.ptz_profiles      # the PTZ modules' profiles (ptz.ProfileStore)
         graph.ptz_partner = self._ptz_partner       # NDI, a PTZ head's fallback (ptz.Handover)
@@ -1153,6 +1175,9 @@ class Host:
             raise ManifestError(f"this patch is format {fmt}, from a newer MagicLumenSynth; this one reads "
                                 f"format {PATCH_FORMAT} and older. Update MagicLumenSynth to open it")
         size = _canvas(patch.get("canvas", self.size))
+        if max(size) > self.max_canvas:         # a patch from a computer whose card draws a larger one
+            raise ManifestError(f"this patch's canvas is {size[0]} × {size[1]}, and on this computer's graphics "
+                                f"card a canvas is 1 to {self.max_canvas} px a side")
         patch = old_names.bring_up_to_date(patch, self.registry)    # what 0.3 and earlier called things
         if isinstance(patch.get("instances"), list):        # Mappings from before colours (#461)
             patch = {**patch, "instances": copy.deepcopy(patch["instances"])}
@@ -1196,9 +1221,10 @@ class Host:
             self._salvo_loaded = {}             # a patch opened: none loaded yet
             self._filter_set_loaded = {}
             self._standins = {i for i, inst in instances.items() if inst.manifest.missing}   # (#430)
-            self._map_history = {}
+            self._map_history, self._outputs_order = {}, outputs_undo.Order()
             self._map_selected.clear()
             self._map_marks.clear()
+            self._map_pointer.clear()
             self._graph_history.clear()     # opening a patch empties the node graph's history
             self.stage_white = settings["stage_white"]
             self.saved_colours = settings["saved_colours"]
@@ -1213,7 +1239,9 @@ class Host:
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
+            self._place_viewports()
             if opened:
+                self._projectors_off = []   # the last patch's: another's boxes may have their ids
                 self.patches_opened += 1
                 self._saved = self.patch()  # nothing unsaved yet (MagicLumenSynth#400)
         self._changed()
@@ -1255,6 +1283,7 @@ class Host:
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self._place_viewports()
             shaders, plugins = {}, {}
             for inst in self.graph.instances.values():
                 m = inst.manifest
@@ -1719,7 +1748,7 @@ class Host:
             if pending is not None:
                 try:
                     self.load_patch(pending[1])
-                except ValueError as e:                     # ManifestError is a ValueError
+                except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room
                     log.warning("ignored control message %s [%r]: can't load the patch: %s",
                                 PATCH_LOAD, pending[0], e)
             size, self._pending_canvas = self._pending_canvas, None
@@ -1746,6 +1775,7 @@ class Host:
             self.last_preview.step(self.graph)
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
+            self._place_viewports()
             self.graph.retaken, self._retaken = self._retaken, set()
             self.graph.run(self.time, self.clock.reading())
             self._stage_pending()
@@ -1849,13 +1879,13 @@ class Host:
         with self.lock:
             return fn()
 
-    def edit(self, build, label=None):
+    def edit(self, build, label=None, outputs=False):
         """apply_edits(build(patch), label), the edits built from the running patch (patch(), not to be
         changed) and applied in one hold of the lock, so they fit it. Returns build()'s edits."""
         with self.lock:
             patch = self.patch()
             edits = build(patch)
-            self.apply_edits(edits, label=label, before=patch)
+            self.apply_edits(edits, label=label, before=patch, outputs=outputs)
             return edits
 
     def control_readings(self, addresses):
@@ -1933,18 +1963,31 @@ class Host:
             self.saved(patch)
             return result
 
-    def apply_control_message(self, address, args, source=None, sender=None):
+    def apply_control_message(self, address, args, source=None, sender=None, hand=False):
         """Apply one control message (see the module docstring); True if it changed something
         the host knows. This is the path the page and MIDI use (OSC: apply_control_messages).
+        hand: the Mapping pane's eye, refused for a locked surface (mapping.eye_refusal).
         source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
         who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
         it out of the monitor."""
         touched = []
         with self.lock:
+            if hand and self._eye_refused(address):
+                return False
             ok = self._control_message(address, args, source, sender, touched)
         if ok:
             self._changed(set(touched) or None)
         return ok
+
+    def _eye_refused(self, address):
+        """Whether `address` is the <surface>_visible of a locked surface (host locked)."""
+        found = self.resolve(address)
+        if found is None:
+            return False
+        inst, p, _ = found
+        sid, _, kind = p.id.rpartition("_")
+        return (kind == "visible" and mapping_module.is_mapping(inst)
+                and bool(mapping_module.eye_refusal(inst.extra, sid)))
 
     def apply_control_messages(self, messages, source=None, sender=None):
         """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
@@ -2527,7 +2570,10 @@ class Host:
         if name.startswith(MEASURE_TRIGGER):
             return self._measure_trigger(name[len(MEASURE_TRIGGER):], args)
         if name == FULL_SCREEN_TOGGLE:
-            self._toggle_full_screens()
+            try:
+                self._toggle_projectors()
+            except ValueError as e:                         # a kept screen map_screen won't take
+                return False, str(e)
             return True, ""
         if name == BLACKOUT_ADDRESS:
             return self._blackout_message(args)
@@ -2664,19 +2710,25 @@ class Host:
         self._changed()
         return doc
 
-    def _full_screens(self):
-        return [i for i in (self.graph.instances.values() if self.graph else ()) if "fullscreen" in i.manifest.services]
-
-    def _toggle_full_screens(self):
-        """Every Full Screen that is on, off; with none on, the ones it switched off back on
-        (host locked)."""
-        on = [i for i in self._full_screens() if i.values.targets["on"]]
-        if on:
-            self._screens_off = [i.id for i in on]
-        for inst in on or [i for i in self._full_screens() if i.id in self._screens_off]:
-            inst.values.set("on", [0 if on else 1])
-        if not on:
-            self._screens_off = []
+    def _toggle_projectors(self):
+        """Every projector that is on, off: the Full Screens, and the Mappings' and Combines'
+        projector windows; with none on, the ones it switched off back on, each window on the screen
+        it kept (host locked, #967). A window opens and closes by the map_screen edit, which compiles
+        nothing, so this works while editing is locked."""
+        instances = list(self.graph.instances.values()) if self.graph else []
+        full = {i.id: i for i in instances if "fullscreen" in i.manifest.services}
+        screens = projector_list_module.stored_screens(instances)
+        on = projector_list_module.switched_on(instances, screens)
+        chosen = on or [i.id for i in instances if i.id in self._projectors_off]
+        edits = [{"op": mapping_module.MAP_SCREEN, "id": iid,
+                  "screen": None if on else projector_list_module.as_edit(screens[iid])}
+                 for iid in chosen if iid in screens]
+        if edits:
+            self.apply_edits(edits)     # first: if it can't apply, nothing has changed
+        for iid in chosen:
+            if iid in full:
+                full[iid].values.set("on", [0 if on else 1])
+        self._projectors_off = on
 
     def guard_full_screens(self):
         """The app is starting with its own window: a Full Screen restored on the display that
@@ -2700,7 +2752,7 @@ class Host:
             return True, ""
         try:
             self.load_patch(patch)
-        except ValueError as e:                             # ManifestError is a ValueError
+        except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room on the card
             return False, f"can't load the patch: {e}"
         return True, ""
 
@@ -2710,7 +2762,7 @@ class Host:
         if len(args) != 2:
             return False, "not a canvas: <width> <height>"
         try:
-            size = canvas_size(*args)
+            size = canvas_size(*args, most=self.max_canvas)
             self.check_unlocked()
         except ValueError as e:                             # ManifestError is a ValueError
             return False, str(e)
@@ -2719,13 +2771,27 @@ class Host:
             return True, ""
         return self._resize(size)
 
+    def canvas_cost(self, size):
+        """What a canvas of `size` (width, height) takes in graphics memory, for the canvas dialog:
+        {"says": what one picture wire holds at the Quality in use, "warning": why the running
+        patch's pictures may not fit what the card has free, or None}. It warns only."""
+        with self.lock:
+            level = quality_module.LEVELS[self.quality]
+            says = (f"Each picture wire holds {_mib(texture_bytes(size, level.wires))} of graphics memory at this "
+                    f"size (Quality {level.name}).")
+            warning = None
+            if self.graph is not None and size[0] * size[1] > self.size[0] * self.size[1]:
+                warning = edit_room.canvas_warning(self.graph.canvas_bytes(size), self.memory.free,
+                                                   exact=level.wires == "f4") or None
+        return {"says": says, "warning": warning}
+
     def _resize(self, size):
         """The running patch, as it is now, loaded again at canvas `size` (GL thread, locked)."""
         patch = self.patch()
         patch["canvas"] = list(size)
         try:
             self.load_patch(patch, opened=False)
-        except ValueError as e:                             # ManifestError is a ValueError
+        except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room on the card
             return False, f"can't run the patch at {size[0]} × {size[1]}: {e}"
         return True, ""
 
@@ -3365,20 +3431,20 @@ class Host:
                 return True, ""
             if parts[2] == "keystone" and len(parts) == 4:
                 if parts[3] == "reset":
-                    self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id, "reset": True}])
+                    self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id, "reset": True, mapping_module.OSC: True}])
                     return True, ""
                 if parts[3] not in ("1", "2", "3", "4"):
                     return None
                 if not numbers:
                     return False, "not a point x y"
                 self.apply_edits([{"op": mapping_module.MAP_KEYSTONE, "id": inst.id,
-                                   "points": [[int(parts[3]), float(args[0]), float(args[1])]]}])
+                                   "points": [[int(parts[3]), float(args[0]), float(args[1])]], mapping_module.OSC: True}])
                 return True, ""
             if parts[2] == "mask":
                 edit = self._mask_message(inst, parts, args, numbers)
                 if not isinstance(edit, dict):
                     return edit
-                self.apply_edits([edit])
+                self.apply_edits([{**edit, mapping_module.OSC: True}])
                 return True, ""
             if parts[2] != "surface":
                 return None
@@ -3403,7 +3469,7 @@ class Host:
                         "points": [[parts[3], n] for n in (1, 2, 3, 4)], "move": [float(args[0]), float(args[1])]}
             else:
                 return None
-            self.apply_edits([edit])
+            self.apply_edits([{**edit, mapping_module.OSC: True}])
         except (OSError, ValueError) as e:              # MappingError and ManifestError are ValueErrors
             return False, str(e)
         return True, ""
@@ -3424,10 +3490,22 @@ class Host:
             return {"op": mapping_module.MAP_MASK, "id": inst.id, "mask": parts[3], "enabled": args[0] >= 0.5}
         return None
 
+    def map_pointer(self, instance_id, at):
+        """The Mapping pane's mouse on `instance_id`'s Output view, at [x, y] as shares of the
+        output (None: gone), which edit mode draws as a pointer on the wall (#962). Not an edit of
+        the patch: not saved, no step of Undo, nothing rebuilt, so it works while editing is
+        locked. Raises ValueError for an instance that isn't a Viewport Out or a place that isn't one."""
+        with self.lock:
+            if at is None:
+                inst = self._instance(instance_id)          # gone with its Mapping or not: never refused
+                self._map_pointer.put(inst.id if inst is not None else instance_id, None)
+            else:
+                self._map_pointer.put(self._mapping(instance_id).id, mapping_module.pointer_place(at))
+
     def _mapping(self, instance_id):
         inst = self._known_instance(instance_id)
         if not mapping_module.is_mapping(inst):
-            raise ValueError(f"{instance_id!r} isn't a Mapping")
+            raise ValueError(f"{instance_id!r} isn't a Viewport Out")
         return inst
 
     def mapping(self, instance_id):
@@ -3435,17 +3513,28 @@ class Host:
         the default where the patch has none), "size": [width, height] (its output, px),
         "input_size": [width, height] (its input pictures': the canvas, px), "colour": its
         Mapping colour (#461), "locked": whether it is locked (#465; only the Canvas view respects
-        it), "selected": the
+        it), "no_one_to_one": {surface id: why it can't be 1:1 (mapping.not_straight, #972)}, for
+        those that can't, "fit_changes": whether turning Fit to a surface on (the mapping's "fit",
+        #973) draws it other than straight, "kept": whether it stores something that is only drawn
+        with it on (mapping.holds), "selected": the
         surface its editor has selected (map_select), None for none}. Raises ValueError for an
-        instance that isn't a Mapping."""
+        instance that isn't a Viewport Out."""
         with self.lock:
             inst = self._mapping(instance_id)
+            self._place_viewports()
             size = MappingService.output_size(self.graph.values(inst))
             mapping = mapping_module.normalize(inst.extra.get(mapping_module.FIELD))
             selected = self._map_selected.get(inst.id)
-            return {"mapping": mapping, "size": list(size), "input_size": list(self.size),
+            values = self.graph.values(inst)
+            changes = not mapping_module.plain(mapping) or mapping_module.fitted_by_params({"params": {
+                k: values[k] for k in ("black_level", "blend_check", "edit")}})
+            return {"mapping": mapping, "size": list(size), "input_size": list(self.size), "fit_changes": changes,
+                    "kept": mapping_module.holds(mapping),
                     "colour": inst.extra.get(mapping_module.COLOUR, mapping_module.PALETTE[0]),
                     "locked": inst.extra.get(mapping_module.LOCKED) is True,
+                    "keystone_locked": inst.extra.get(mapping_module.KEYSTONE_LOCKED) is True,
+                    "no_one_to_one": {s["id"]: why for s in mapping["surfaces"]
+                                      if (why := mapping_module.unstraight(mapping, s))},
                     "selected": selected if selected in {s["id"] for s in mapping["surfaces"]} else None,
                     "keystone": mapping_module.frame(mapping)}
 
@@ -3468,13 +3557,15 @@ class Host:
                 raise ValueError(f"there's no {picture!r} in the patch")
             picture = None if picture is None else str(picture)
             left_out = {str(i).lower() for i in leave_out}
+            self._place_viewports()
             ids, polygons = [], []
             for inst in self.graph.instances.values():
                 if not mapping_module.is_mapping(inst) or inst.id.lower() in left_out:
                     continue
                 values = self.graph.values(inst)
                 shapes = []
-                for s in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
+                shown = mapping_module.drawn(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
+                for s in shown["surfaces"]:
                     wire = inst.wires.get(f"picture{s['input']}")
                     if (wire[0] if wire else None) == picture and values.get(f"{s['id']}_visible", True):
                         shapes.append([[float(x), float(y)] for x, y in s["from"]])
@@ -3518,15 +3609,16 @@ class Host:
         any other Output, which sends the canvas as it is."""
         with self.lock:
             out = []
+            self._place_viewports()
             for inst in list(self.graph.instances.values()) if self.graph is not None else []:
                 if inst.send is None and not mapping_module.is_mapping(inst) and not combine_module.is_combine(inst):
                     continue
                 entry = {"id": inst.id, "name": inst.name, "kind": "canvas", "size": list(self.size), "region": None}
                 values = self.graph.values(inst)
                 if mapping_module.is_mapping(inst):
-                    raw = inst.extra.get(mapping_module.FIELD) or mapping_module.default()
+                    shown = mapping_module.drawn(mapping_module.normalize(inst.extra.get(mapping_module.FIELD)))
                     entry.update(kind="mapping", size=[max(1, round(values["width"])), max(1, round(values["height"]))],
-                                 region=canvas_wizard_module.mapping_region(raw))
+                                 region=canvas_wizard_module.mapping_region(shown))
                 elif combine_module.is_combine(inst):
                     entry.update(kind="combine", size=[max(1, round(values["width"])), max(1, round(values["height"]))])
                 out.append(entry)
@@ -3803,6 +3895,8 @@ class Host:
                 surface["camera"] = {"target": name, "projector": key, "quad": q, "rows": rows, "cols": cols,
                                      "light": self._light(infos[key], results[key])}
                 out[key] = {"mapping": inst.id, "surface": surface["id"], "span": got["span"], "soft": got["soft"]}
+            for m in mappings.values():
+                m[mapping_module.FIT] = True
             if plan["blend"] == "map":
                 self._blend_into(mappings, [(k, r) for k, _, r in scans if k in plan["surfaces"]])
             else:
@@ -3832,6 +3926,7 @@ class Host:
             raise ValueError(str(e)) from None
         for iid, weights in maps.items():
             mappings[iid][mapping_module.BLEND_MAP] = mapping_module.blend_map_field(weights)
+            mappings[iid][mapping_module.FIT] = True
 
     def blend_maps(self, projectors):
         """Blend maps from these projectors' kept scans and their Mappings' surfaces as they are
@@ -4059,6 +4154,7 @@ class Host:
                 raise ValueError(f"{inst.name!r} has no surface {surface_id!r}")
             s["to"], s["mesh"] = solved["to"], solved["mesh"]
             s["camera"] = {"quad": q, "rows": rows, "cols": cols, "light": self._light(scan_info, result)}
+            mapping[mapping_module.FIT] = True
             mapping.pop(mapping_module.BLEND_MAP, None)     # made for the surfaces as they were (#365)
             iid = inst.id
         self.apply_edits([{"op": mapping_module.MAP, "id": iid, "mapping": mapping}], label="Camera map")
@@ -4073,9 +4169,54 @@ class Host:
         next frame, as the View menu's Close does."""
         self._pending_edits.append(([{"op": mapping_module.MAP_SCREEN, "id": instance_id, "screen": None}], None, None))
 
+    def projector_list(self):
+        """The patch's projectors, as the Mapping pane lists them (projector_list.lines, #967)."""
+        with self.lock:
+            if self.graph is None:
+                return []
+            return projector_list_module.lines(list(self.graph.instances.values()), self.sends.projectors, self.sends.screens)
+
+    def other_outputs(self):
+        """The Outputs that send the whole picture, as the Output list shows them (projector_list.others, #975)."""
+        with self.lock:
+            if self.graph is None:
+                return []
+            return projector_list_module.others(list(self.graph.instances.values()), self.sends.system,
+                                                self.sends.screens.statuses(), self.sends.status)
+
+    def add_output(self, picture, over, screen=None):
+        """Add a Viewport Out showing `picture` ([instance, output]) and place it, as one edit
+        (new_output.add_edits, #975). Returns its id. Raises ManifestError, as while editing is locked."""
+        with self.lock:
+            patch = self.patch()
+            batch, iid = new_output.add_edits(patch, self.module_of({"module": mapping_module.MODULE}), picture, over, screen)
+            self.apply_edits(batch, label=f"Add {edits_module.default_name(iid, mapping_module.MODULE)}", before=patch, outputs=True)
+            return iid
+
+    def place_full_screen(self, instance_id):
+        """Put a Viewport Out in the place of a Full Screen, on the same display, so that what it shows can
+        be placed on the canvas: one edit (new_output.place_edits). Returns its id. Raises
+        ManifestError, as for one that shows a Viewport Out's picture, and while editing is locked."""
+        with self.lock:
+            inst = self._instance(str(instance_id))
+            if inst is None or "fullscreen" not in inst.manifest.services:
+                raise ManifestError(f"{instance_id!r} isn't a Full Screen of this patch")
+            by = projector_list_module.placed_by(inst, list(self.graph.instances.values()))
+            if by is not None:
+                raise ManifestError(f"{inst.name} shows {by.name}'s picture: place that one")
+            patch = self.patch()
+            display = projector_list_module.full_screen_at(inst, self.sends.screens, self.sends.projectors)
+            batch, iid = new_output.place_edits(patch, inst.id, display)
+            self.apply_edits(batch, label=f"Place {inst.name} on the canvas", before=patch, outputs=True)
+            return iid
+
     def identify_screens(self):
-        """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
-        self.sends.projectors.identify()
+        """Show each screen's number on it for a few seconds, with the names of the outputs on it
+        (projectors.Projectors.identify)."""
+        with self.lock:
+            instances = list(self.graph.instances.values()) if self.graph is not None else []
+            names = projector_list_module.named_on(instances, self.projector_list(), self.sends.projectors, self.sends.screens)
+        self.sends.projectors.identify(names)
 
     def mapping_names(self):
         """The mapping files kept (mapping.Mappings), sorted ignoring case."""
@@ -4226,7 +4367,7 @@ class Host:
         return inst.seed
 
     # ------------------------------------------------------------ live edits (edits.py)
-    def apply_edits(self, edits, label=None, before=None):
+    def apply_edits(self, edits, label=None, before=None, outputs=False):
         """Apply live edits (edits.py) to the running patch as one change: the edited patch is
         checked as load_patch checks one, compiled and run once off air, then swapped in on a
         frame boundary; instances it keeps keep their values, glides and rate positions, and
@@ -4242,12 +4383,20 @@ class Host:
         [{"op": "undo"}] and [{"op": "redo"}], a batch of their own, take one back or again
         (undo, redo); a reset's step (reset) sets its values back, or again, compiling nothing.
         `before`: the running patch, from a caller that has just read it (patch()) in this same hold of
-        the lock; nothing may change it after (the history keeps it)."""
+        the lock; nothing may change it after (the history keeps it). `outputs`: made in the Outputs
+        window, whose own Undo and Redo ([{"op": "outputs_undo"}], [{"op": "outputs_redo"}],
+        outputs_undo.py) then have it among their steps; from another thread it is Edit > Undo's only."""
         with self.lock:
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
             if before is None:
                 before = self.patch()
+            self._outputs_order.batch()
+            window, took = outputs_undo.op_of(edits), None
+            if window is not None:
+                histories = {i: h for i, h in self._map_history.items() if i in self.graph.instances}
+                took = outputs_undo.plan(self._outputs_order, histories, self._graph_history, window)
+                edits, self.outputs_stepped = took.edits, {"ids": took.ids, "what": took.what, "passed": took.passed}
             back = self._history_op(edits)
             wanted = self._graph_history.values(back) if back is not None else None
             if wanted is not None:                  # a reset's step: its values put back as they were
@@ -4256,31 +4405,37 @@ class Host:
                     p = inst.manifest.parameter(pid) if inst is not None else None
                     if p is not None:
                         self._put_value(inst, p, v)
-                self._graph_history.moved(back)
+                self._graph_history.moved(back, self._outputs_order.now)
             elif back is not None and self._graph_history.states(back) is not None:
                 for iid, state in self._graph_history.states(back):     # a copy's, swap's or reset to defaults'
                     inst = self.graph.instances.get(iid)
                     if inst is not None:
                         self._put_state(inst, state)
-                self._graph_history.moved(back)
+                self._graph_history.moved(back, self._outputs_order.now)
             elif back is not None:
                 edited, _ = self._graph_history.target(before, back)    # raises: nothing changes
                 if not self._apply_edited(before, edited, edits, label, in_place=self._same_graph(before, edited)):
                     return
-                self._graph_history.moved(back)
-            elif not self._edit(before, edits, label):
+                self._graph_history.moved(back, self._outputs_order.now)
+                for iid in took.ids if took else ():                    # a lock the Mapping keeps as well
+                    self._map_history[iid].step(None, back)
+                self._record_mappings(before, edited, edits, set(took.ids if took else ()))     # one it turned is a step there too
+            elif not self._edit(before, edits, label, outputs and not took):       # an undo makes no step
                 return
+            elif took and took.twin is not None:
+                self._graph_history.unstamp(took.twin)
         self._changed()                         # outside the lock, as load_patch's
 
-    def _edit(self, before, edits, label):
+    def _edit(self, before, edits, label, outputs=False):
         """apply_edits for a batch other than undo or redo (host locked): whether it applied now
         (False: nothing to apply, or it waits for the next frame)."""
-        saved = {iid: h.saved() for iid, h in self._map_history.items()}
+        saved, made = {iid: h.saved() for iid, h in self._map_history.items()}, self._outputs_order.made
         selected, marks = dict(self._map_selected), dict(self._map_marks)
         try:
-            edits, undoing = self._map_history_edits(before, edits)
-            if edits is None:               # only a gesture's start or end: nothing to apply
-                return False
+            edits, undoing, sizes = self._map_history_edits(before, edits)
+            if edits is None:               # only a gesture's start or end, or an output's size: nothing to apply
+                self._take_sizes(sizes, undoing)
+                return bool(sizes)
             edited = edits_module.apply(before, edits, self._main_ports, self._base_name)
             if old_names.mentioned(edits):      # a Group file's or a copy's from 0.3 (else no look: every edit pays)
                 edited = old_names.bring_up_to_date(edited, self.registry)
@@ -4293,6 +4448,7 @@ class Host:
                 self._map_history[iid].restore(state)
             for iid in set(self._map_history) - set(saved):
                 del self._map_history[iid]
+            self._outputs_order.made = made
             self._map_selected.clear()
             self._map_selected.update(selected)
             self._map_marks.clear()
@@ -4301,8 +4457,14 @@ class Host:
         was = {iid: inst.manifest for iid, inst in self.graph.instances.items()}
         if not self._apply_edited(before, edited, edits, label, self._in_place(edits)):
             return False
+        self._take_sizes(sizes, undoing)
         after = self._patch_after(before, edited, was)
-        self._graph_history.record(label or graph_history.label(before, edits, after), before, after)
+        had = {i["id"] for i in before["instances"]}
+        for iid in [i for i in self._map_history if i not in had and i in self.graph.instances]:
+            del self._map_history[iid]      # a new output under a removed one's id: those steps weren't its own
+        at = self._outputs_order.now if outputs else None
+        if self._graph_history.record(label or graph_history.label(before, edits, after), before, after, at) and at is not None:
+            self._outputs_order.make()
         return True
 
     def _check_controls(self, edited):
@@ -4491,10 +4653,11 @@ class Host:
                         inst.extra.pop(matrix_module.LABELS, None)
                 if mapping_module.COLOUR in raw:        # a Mapping's colour (#461)
                     inst.extra[mapping_module.COLOUR] = raw[mapping_module.COLOUR]
-                if raw.get(mapping_module.LOCKED) is True:      # a Mapping's lock (#465)
-                    inst.extra[mapping_module.LOCKED] = True
-                else:
-                    inst.extra.pop(mapping_module.LOCKED, None)
+                for lock in mapping_module.LOCKS:       # a Mapping's locks (#465)
+                    if raw.get(lock) is True:
+                        inst.extra[lock] = True
+                    else:
+                        inst.extra.pop(lock, None)
                 if mapping_module.FIELD in raw:         # a Mapping's surfaces: drawn next frame
                     inst.extra[mapping_module.FIELD] = raw[mapping_module.FIELD]
                 if combine_module.FIELD in raw:         # a Combine's tiles and screen: next frame
@@ -4523,8 +4686,22 @@ class Host:
         if controller_layout.of(edited):
             self.fields[controller_layout.FIELD] = plain_copy(controller_layout.of(edited))
         self._forget_surfaces(before, edited)
+        self._place_viewports()
         self._edits_applied += 1
         return True
+
+    def _place_viewports(self):
+        """Every 1:1 viewport on its pixels (mapping.placed, #972), from its output's size and the
+        canvas's now (host locked): before a frame is drawn and before a Mapping is read, so nothing
+        sees a region that a change of either has left behind. A new field where one moved, never a
+        change in place: the service checks a field again only when it is a new one."""
+        for inst in self.graph.instances.values() if self.graph is not None else ():
+            field = inst.extra.get(mapping_module.FIELD)
+            if field is None or not mapping_module.is_mapping(inst):
+                continue
+            if any(mapping_module.PIXELS in s for s in field["surfaces"]):
+                inst.extra[mapping_module.FIELD] = mapping_module.placed(
+                    field, MappingService.output_size(self.graph.values(inst)), self.size)
 
     def _regrow_mappings(self, edited):
         """After in-place edits (host locked): each Mapping's per-surface parameters follow its
@@ -4551,17 +4728,26 @@ class Host:
 
     def _history(self, iid):
         if iid not in self._map_history:
-            self._map_history[iid] = mapping_module.History()
+            self._map_history[iid] = mapping_module.History(order=self._outputs_order)
         return self._map_history[iid]
 
     def _map_history_edits(self, before, edits):
         """`edits` with a Mapping's undo, redo and gesture marks and transforms (mapping.HOST_OPS)
         turned into the edits they stand for (host locked; a transform reads the mapping as it was
-        before the batch): (edits, the Mapping ids undone or redone), or
-        (None, ()) when nothing is left to apply. Raises ManifestError."""
+        before the batch): (edits, or None when nothing is left to apply; the Mapping ids undone or
+        redone; {id: the [width, height] its output takes, _take_sizes}). Raises ManifestError."""
         if not isinstance(edits, (list, tuple)):
-            return edits, ()
-        out, undoing = [], set()
+            return edits, (), {}
+        # an undone Mapping records no step, so a lock turned in the same batch would be none, and
+        # Undo could then take back what was done before it while it is on
+        dicts = [e for e in edits if isinstance(e, dict)]
+        stepped = {str(e.get("id", "")).lower() for e in dicts
+                   if e.get("op") in (mapping_module.MAP_UNDO, mapping_module.MAP_REDO)}
+        for e in dicts:
+            turns = e.get("op") == mapping_module.LOCK_OP or mapping_module.LOCKED in e     # or a padlock
+            if turns and str(e.get("id", "")).lower() in stepped:
+                raise ManifestError(f'{e.get("id")}: send its Undo or Redo apart from an edit that sets "locked"')
+        out, undoing, now, sizes = [], set(), {}, {}
         for e in edits:
             op = e.get("op") if isinstance(e, dict) else None
             if op not in mapping_module.HOST_OPS:
@@ -4572,7 +4758,7 @@ class Host:
                 continue
             raw = edits_module.instance(before, e.get("id"))
             if raw.get("module") != mapping_module.MODULE:
-                raise ManifestError(f"{raw['id']} isn't a Mapping")
+                raise ManifestError(f"{raw['id']} isn't a Viewport Out")
             if op == mapping_module.MAP_SELECT:        # the editor's selection: nothing to apply
                 sid = e.get("surface")
                 try:
@@ -4595,16 +4781,39 @@ class Host:
                     moves = mapping_module.transform(mapping_module.of(raw), e, size)
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
-                out += [{**m, "id": raw["id"]} for m in moves]
+                out += [{**m, "id": raw["id"], **self._sent_by(e)} for m in moves]     # the pane's move stays the pane's
+                continue
+            if op == mapping_module.MAP_SIZE:          # its width and height, and its viewport with them
+                size, m = e.get("size"), mapping_module.of(raw)
+                limits = [self.graph.instances[raw["id"]].manifest.parameter(p).range for p in ("width", "height")]
+                if not (isinstance(size, (list, tuple)) and len(size) == 2 and all(
+                        isinstance(v, int) and not isinstance(v, bool) and low <= v <= high
+                        for v, (low, high) in zip(size, limits))):
+                    raise ManifestError(f"{raw['id']}: a size is [width, height], whole px, not {size!r}")
+                try:
+                    if e.get(mapping_module.HAND) is True:
+                        mapping_module.refuse_resize(m, raw.get(mapping_module.LOCKED) is True)
+                except mapping_module.MappingError as err:
+                    raise ManifestError(f"{raw['id']}: {err}") from None
+                was = MappingService.output_size(self.graph.values(self.graph.instances[raw["id"]]))
+                corners = mapping_module.reshaped(m, self.size, was, size)
+                if corners is not None:
+                    out.append({"op": mapping_module.MAP_POINTS, "id": raw["id"], "surface": m["surfaces"][0]["id"], "which": "from",
+                                "points": [[n, *p] for n, p in enumerate(corners, 1)], **self._sent_by(e)})
+                self._history(raw["id"]).end()
+                sizes[raw["id"]] = list(size)
                 continue
             if op == mapping_module.MAP_KEYSTONE:      # the frame's corners: every point follows
+                if e.get(mapping_module.HAND) is True and raw.get(mapping_module.KEYSTONE_LOCKED) is True:
+                    raise ManifestError(f"{raw['id']}: the keystone is locked: unlock it beside the Keystone button")
                 inst = self.graph.instances[raw["id"]]
                 try:
                     moves = mapping_module.keystone(mapping_module.of(raw), e,
                                                     MappingService.output_size(self.graph.values(inst)))
                 except mapping_module.MappingError as err:
                     raise ManifestError(f"{raw['id']}: {err}") from None
-                out += [{**m, "id": raw["id"]} for m in moves]
+                out += [{**m, "id": raw["id"], **({mapping_module.OSC: True} if mapping_module.OSC in self._sent_by(e) else {})}
+                        for m in moves]
                 continue
             history = self._history(raw["id"])
             if op == mapping_module.MAP_GESTURE:
@@ -4612,11 +4821,40 @@ class Host:
                     raise ManifestError(f"a gesture starts or ends, not {e.get('gesture')!r}")
                 history.start() if e["gesture"] == "start" else history.end()
                 continue
-            to = history.step(mapping_module.of(raw), back=op == mapping_module.MAP_UNDO)
-            if to is not None:              # else nothing to undo (or redo): nothing changes
+            if raw["id"] not in now:
+                now[raw["id"]] = mapping_module.of(raw)
+            back = op == mapping_module.MAP_UNDO
+            to = history.step(now[raw["id"]], back)
+            if to is None:                  # nothing to undo (or redo): nothing changes
+                continue
+            if (took := history.top(not back)).sizes is not None:      # the output's size goes with it
+                sizes[raw["id"]] = took.sizes[0 if back else 1]
+            if isinstance(to, tuple):       # a lock turned: turn it back
+                field, on = to
+                part = {"part": mapping_module.KEYSTONE} if field == mapping_module.KEYSTONE_LOCKED else {}
+                out.append({"op": mapping_module.LOCK_OP, "id": raw["id"], "locked": on, **part})
+            else:
                 out.append({"op": mapping_module.MAP, "id": raw["id"], "mapping": to})
-                undoing.add(raw["id"])
-        return (None if edits and not out else out), undoing
+                now[raw["id"]] = to         # where the batch's next step of it goes from
+            undoing.add(raw["id"])
+        return (None if edits and not out else out), undoing, sizes
+
+    def _take_sizes(self, sizes, undoing):
+        """Give each Viewport Out in `sizes`, {id: [width, height]}, its output size (FOLLOWS: the
+        canvas's again), and keep what it had with its undo step, but for those `undoing` (host locked)."""
+        for iid, size in sizes.items():
+            inst = self.graph.instances[iid]
+            ps = [inst.manifest.parameter(p) for p in ("width", "height")]
+            was = [self._now_value(inst, p) for p in ps]
+            for p, v in zip(ps, size):
+                self._put_value(inst, p, v)
+            if iid not in undoing and was != list(size):
+                self._history(iid).record_size(mapping_module.of(inst.extra), was, list(size))
+
+    @staticmethod
+    def _sent_by(e):
+        """An edit's marks of who sent it (mapping.HAND, mapping.OSC), for the edits it stands for."""
+        return {mark: True for mark in (mapping_module.HAND, mapping_module.OSC) if e.get(mark) is True}
 
     def _blend_edits(self, before, e):
         """The blend helper's edit (mapping.MAP_BLEND) as one `map` edit per Mapping it names
@@ -4647,13 +4885,13 @@ class Host:
     def _blend_mappings(before, ids):
         """The blend helper's Mappings' patch entries, in its order. Raises ManifestError."""
         if not isinstance(ids, list) or not ids:
-            raise ManifestError(f"the blend helper's ids are a list of Mappings, not {ids!r}")
+            raise ManifestError(f"the blend helper's ids are a list of Viewport Outs, not {ids!r}")
         raws = [edits_module.instance(before, iid) for iid in ids]
         for raw in raws:
             if raw.get("module") != mapping_module.MODULE:
-                raise ManifestError(f"{raw['id']} isn't a Mapping")
+                raise ManifestError(f"{raw['id']} isn't a Viewport Out")
         if len({raw["id"] for raw in raws}) != len(raws):
-            raise ManifestError("the blend helper names each Mapping once")
+            raise ManifestError("the blend helper names each Viewport Out once")
         return raws
 
     def blend_plan(self, ids, columns, rows, overlap=None, overlap_px=None, footprints=None, align=None):
@@ -4675,17 +4913,35 @@ class Host:
                 raise ValueError(str(err)) from None
 
     def _record_mappings(self, before, edited, edits, undoing):
-        """Keep each changed Mapping's mapping as it was, for its undo (host locked)."""
+        """Keep each changed Mapping's mapping as it was, and each of its locks turned on or off, for
+        its undo (host locked)."""
         was = {raw["id"]: raw for raw in before["instances"] if raw.get("module") == mapping_module.MODULE}
         for raw in edited["instances"]:
             old = was.get(raw["id"])
-            if old is None or raw["id"] in undoing or old.get(mapping_module.FIELD) == raw.get(mapping_module.FIELD):
+            if old is None or raw["id"] in undoing:
                 continue
-            ops = {e.get("op") for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()}
-            if ops == {mapping_module.MAP_SCREEN}:
-                continue                        # the machine's screen, not the calibration: no undo step
-            self._history(raw["id"]).record(mapping_module.of(old),     # a keystone drag: points and its frame
-                                            bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
+            turned = [f for f in mapping_module.LOCKS if (old.get(f) is True) != (raw.get(f) is True)]
+            # a lock taken off is a step before the change it came with, one put on a step after it:
+            # so Undo never takes back under a lock what was done before it
+            for f in turned:
+                if old.get(f) is True:
+                    self._history(raw["id"]).record_lock(f, True)
+            if old.get(mapping_module.FIELD) != raw.get(mapping_module.FIELD):
+                mine = [e for e in edits if isinstance(e, dict) and str(e.get("id", "")).lower() == raw["id"].lower()]
+                ops = {e.get("op") for e in mine}
+                # the machine's screen and whether it is on are not the calibration: no step; nor is what OSC
+                # moved, which would bury the window's own steps under one a message (#977)
+                if (not ops or ops - {mapping_module.MAP_SCREEN, mapping_module.MAP_ON}) and not (
+                        mine and all(e.get(mapping_module.OSC) is True for e in mine)):
+                    # a 1:1 surface's region as it will be worked out (_place_viewports)
+                    after = mapping_module.placed(mapping_module.of(raw), MappingService.output_size(
+                        self.graph.values(self.graph.instances[raw["id"]])), self.size)
+                    self._history(raw["id"]).record(        # a keystone drag: points and its frame
+                        mapping_module.of(old), after,
+                        bool(ops) and ops <= {mapping_module.MAP_POINTS, mapping_module.MAP_FRAME})
+            for f in turned:
+                if old.get(f) is not True:
+                    self._history(raw["id"]).record_lock(f, False)
 
     def _rename_sources(self, before, edited):
         """Followers of a renamed instance's Measurements follow its new name (host locked)."""
@@ -5209,6 +5465,7 @@ class Host:
         `breathe`: let a frame have the lock between instances (breathe; the caller mustn't hold it)."""
         out = []
         with self.lock:
+            self._place_viewports()
             waiting, graph = self._waiting(), self.graph
             for inst in (list(graph.instances.values()) if graph else ()):
                 if breathe:

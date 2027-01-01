@@ -1,7 +1,7 @@
 """A Mapping's Lock, kept in the patch (MagicLumenSynth#465, docs/adr/0011): `"locked": true` on
 the instance, set and cleared by the `lock` edit (a node-graph undo step, as `colour` is), refused
-for what isn't a Mapping, kept through save and load, and not carried by mapping files. Only the
-Canvas view respects it: the Mapping's own edits still apply."""
+for what isn't a Mapping, kept through save and load, and not carried by mapping files. Only the Outputs
+window's hands ({"hand": true}) respect it: OSC's and other edits still apply."""
 import json
 import os
 import sys
@@ -66,7 +66,7 @@ def test_lock_is_a_node_graph_undo_step_and_shows_in_the_mappings_state(host):
 
 
 def test_a_locked_mapping_is_still_edited_by_its_own_edits(host):
-    """Only the Canvas view respects a lock: the Mapping pane's (and OSC's) edits still apply."""
+    """Only the Outputs window's own edits ({"hand": true}) respect a lock: OSC's and others still apply."""
     host.load_patch(mappings(None))
     host.apply_edits([{"op": "lock", "id": "map1", "locked": True}])
     host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "which": "from",
@@ -107,7 +107,7 @@ def test_a_saved_patch_keeps_the_lock_and_a_mapping_file_doesnt_carry_it(host, t
 
 
 def test_the_overlap_picture_leaves_out_the_mappings_asked(host):
-    """Hide (the Canvas view's, #465) leaves a Mapping out of the shading, its output untouched."""
+    """Hide (All outputs', #465) leaves a Mapping out of the shading, its output untouched."""
     host.load_patch(mappings(None, None))
     both = host.overlap("src1")
     assert both["mappings"] == ["map1", "map2"] and int(both["count"].max()) == 2

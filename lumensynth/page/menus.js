@@ -72,7 +72,8 @@ const menubar = (() => {
       const li = document.createElement("li");
       if (it.separator) { li.setAttribute("role", "separator"); ul.append(li); return; }
       li.setAttribute("role", "menuitem");
-      const checked = it.action === "midi_learn" ? midiLearnShown() : it.checked;     // the page's own setting
+      const checked = it.action === "midi_learn" ? midiLearnShown()                   // the page's own settings
+        : it.action === "mapping_full" ? mappingPane.full : it.checked;
       if (checked !== undefined) li.setAttribute("aria-checked", String(!!checked));
       if (it.enabled === false) li.setAttribute("aria-disabled", "true");
       if (it.title) li.title = it.title;
@@ -126,9 +127,12 @@ const menubar = (() => {
     closeAll();
     run(it);
   }
+  // an item that acts on another pane brings the panes back from the Outputs window filling the window (#964)
+  const ELSEWHERE = /^(graph_|delete_selected$|rename_selected$|pane_to_window$|layout_reset$|show_window$)/;
   async function run(it) {
     if (it.confirm && !confirm(it.confirm)) return;
     if (it.fn) return it.fn();              // a popup's own item (popup())
+    if (ELSEWHERE.test(it.action) || (it.action === "show_pane" && (it.args.show || it.args.pane === "mapping"))) mappingPane.setFull(false);
     const f = ACTIONS[it.action];
     if (f) await f(it.args || {});
   }
@@ -234,13 +238,17 @@ const menubar = (() => {
   }
   // Edit > Canvas size > Custom… (scoobiekw/MagicLumenSynth#353): any width and height, 1 to
   // CFG.max_canvas px a side, as a projection rig's screen needs (5184 × 1080 for three projectors).
-  // The host checks it (host.canvas_size); a size it refuses opens this again with what was typed
-  // and why. The canvas is the patch's, so it is kept with the patch as a preset size is.
+  // As a size is typed it says what the size takes in graphics memory, and warns where the patch may
+  // not fit the card (GET /api/canvas/cost, host.canvas_cost). The host checks it (host.canvas_size);
+  // a size it refuses opens this again with what was typed and why. The canvas is the patch's, so it
+  // is kept with the patch as a preset size is.
   function canvasDialog(width, height, error) {
     const box = document.createElement("div");
     box.className = "canvas-custom";
-    if (error) box.append(Object.assign(document.createElement("p"), {className: "bad",
-      textContent: error[0].toUpperCase() + error.slice(1) + "."}));
+    const sentence = text => text[0].toUpperCase() + text.slice(1) + ".";
+    const refused = Object.assign(document.createElement("p"), {className: "bad"});
+    if (error) refused.textContent = sentence(error);
+    box.append(refused);
     const field = (label, value) => {
       const input = Object.assign(document.createElement("input"),
         {type: "number", min: 1, max: CFG.max_canvas, step: 1, value: value === undefined ? "" : value, required: true});
@@ -252,6 +260,19 @@ const menubar = (() => {
     const w = field("Width", width), h = field("Height", height);
     box.append(Object.assign(document.createElement("p"), {className: "dim",
       textContent: `1 to ${CFG.max_canvas} px a side: the shape of the screen it fills.`}));
+    const says = document.createElement("p"), warns = Object.assign(document.createElement("p"), {className: "warn"});
+    box.append(says, warns);
+    let asked = 0;
+    const cost = async () => {
+      const mine = ++asked;
+      const r = w.value && h.value
+        ? await api(`/api/canvas/cost?${new URLSearchParams({width: w.value, height: h.value})}`) : {ok: true};
+      if (mine !== asked) return;       // a later size was typed meanwhile
+      says.className = r.ok ? "" : "bad";
+      says.textContent = r.ok ? r.says || "" : sentence(r.error);
+      warns.textContent = r.warning || "";
+    };
+    for (const input of [w, h]) input.oninput = () => { refused.textContent = ""; cost(); };
     const set = async () => {
       const r = await api("/api/canvas", {width: w.value, height: h.value});
       if (r && r.ok === false) canvasDialog(w.value, h.value, r.error || "the canvas can't be that size");
@@ -261,13 +282,15 @@ const menubar = (() => {
     };
     dialog("Canvas size", box, [["Set", set], ["Cancel", null]]);
     w.focus(); w.select();
+    if (!error) cost();
   }
   // The Canvas wizard (scoobiekw/MagicLumenSynth#591, canvas_wizard.py), in File and in Edit >
   // Canvas size: three steps for whoever sets up a projection surface. 1, the surface's shape (any
   // ratio). 2, what feeds it: blended projectors (how many across and down, each one's px, the
   // overlap) or one wall controller or processor input. 3, the canvas: what a frame costs this
   // computer now, the largest canvas of that shape File > Settings' frame rate and headroom
-  // allow, the surface's own px in the feed, and the one to set, with how each Output scales it.
+  // allow, the surface's own px in the feed, and the one to set, with how each Output scales it and,
+  // where the patch may not fit the card's free memory at that size, the canvas dialog's warning.
   // The answers are kept while the page is open, so Back and a second visit start from them.
   const wizardAnswers = {aspect: "", feed: "projectors", across: "3", down: "1", projector: "1920x1080", overlap: "0", input: "3840x2160"};
   function wizardField(label, key, placeholder, width) {
@@ -310,7 +333,7 @@ const menubar = (() => {
         wizardField("Each", "projector", "1920x1080", "7em"), wizardField("Overlap px", "overlap", "0", "4em"));
       controller.append(wizardField("Its input", "input", "3840x2160", "7em"));
       const show = () => { projectors.hidden = wizardAnswers.feed !== "projectors"; controller.hidden = wizardAnswers.feed !== "controller"; };
-      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Mapping)"), projectors,
+      box.append(choice("projectors", "Projectors, side by side or blended (each one driven by a Viewport Out)"), projectors,
         choice("controller", "One wall controller or processor input (Video Out, NDI Out, Full Screen or a Combine feeds it)"), controller,
         choice("", "Neither: only what this computer can draw"));
       show();
@@ -336,11 +359,13 @@ const menubar = (() => {
       ? `The projectors light ${size(feed.size)} px; the surface is ${size(feed.native)} of them.`
       : `The input is ${size(feed.size)}; the surface fills ${size(feed.native)} of it${feed.bars ? `, black at the ${feed.bars}` : ""}.`);
     let fallback = null;                    // what Set sets when the GPU can't be timed here
+    const warn = () => { if (r.warning) wizardPara(box, r.warning, "warn"); };     // by what says to set a size
     if (!plan.measured && plan.gpu_error) {
       if (plan.cpu_ms !== null) wizardPara(box, `Now, at ${size(plan.canvas)}: the CPU takes ${ms(plan.cpu_ms)} a frame${plan.cpu_ms > plan.budget_ms ? ", over the budget at any canvas" : ""}.`);
       if (feed) {
         fallback = feed.native;
         wizardPara(box, `Without the GPU's time this can only offer the surface's own px, ${size(feed.native)}: set it and watch the status line's fps.`, "best");
+        warn();
       }
     } else if (!plan.measured) {
       wizardPara(box, "Measuring what a frame costs… keep the show's heaviest look on air; this works it out again in a moment.", "dim");
@@ -356,6 +381,7 @@ const menubar = (() => {
         gpu: () => `No ${plan.aspect_label} canvas keeps ${plan.fps} fps on this GPU: lower the frame rate in File > Settings.`,
       }[rec.why];
       if (say) wizardPara(box, say(), rec.why === "cpu" || rec.why === "gpu" ? "bad" : "best");
+      warn();
       if (rec.check) wizardPara(box, `${size(rec.size)} is smaller than any canvas measured, so its GPU time is a guess: set it and run the wizard again to check.`);
       const t = document.createElement("table");
       t.innerHTML = "<tr><th>Canvas</th><th>GPU, predicted</th><th></th></tr>";
@@ -378,7 +404,7 @@ const menubar = (() => {
       t.innerHTML = `<tr><th>Output</th><th>Sends</th><th>From the canvas now</th>${rec.size ? `<th>At ${size(rec.size)}</th>` : ""}</tr>`;
       for (const o of r.outputs) {
         const tr = t.insertRow();
-        const other = o.kind === "combine" ? "its Mappings' own" : "the canvas as it is";
+        const other = o.kind === "combine" ? "its Viewport Outs' own" : "the canvas as it is";
         tr.insertCell().textContent = o.name || o.id;
         tr.insertCell().textContent = size(o.size);
         tr.insertCell().textContent = o.kind === "mapping" ? scalePair(o.scale) : other;
@@ -388,7 +414,7 @@ const menubar = (() => {
     } else {
       wizardPara(box, "No Outputs in this patch yet.", "dim");
     }
-    wizardPara(box, "Mappings scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
+    wizardPara(box, "Viewport Outs scale for you, each to its projector; a wall controller scales what Video Out, NDI Out or Full Screen send.", "dim");
     const target = rec.size || fallback;
     const set = async () => {
       const done = await api("/api/canvas", {width: target[0], height: target[1]});
@@ -1240,7 +1266,7 @@ const menubar = (() => {
         reset.onclick = () => edit("mouse", {action: "mouse:" + c.id, choice: c.id, option: null});
         tr.insertCell().append(reset);
       }
-      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers are the Mapping stage's too."}));
+      rows.append(el("p", {className: "dim", textContent: "Mouse navigation is the node graph's; the Selection modifiers work on the Outputs window's stage too."}));
     }
     function prompt() {                       // Move it here? / Reset all? (Cancel: nothing changes)
       const yes = el("button", {textContent: ask.yes}), no = el("button", {textContent: "Cancel"});
@@ -1443,6 +1469,7 @@ const menubar = (() => {
     full_preview_close: () => winApi() && winApi().full_preview_close(),
     projector: a => api("/api/edit", {edits: [{op: "map_screen", id: a.id, screen: a.screen}]}).then(done),
     projector_identify: () => api("/api/mapping", {action: "identify"}).then(done),
+    mapping_full: () => mappingPane.setFull(!mappingPane.full),
     fullscreen: () => {
       if (winApi()) return winApi().fullscreen(WINDOW);
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
