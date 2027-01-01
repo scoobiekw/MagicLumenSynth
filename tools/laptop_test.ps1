@@ -1,0 +1,244 @@
+# Measure a show computer for docs/research/performance-review.md, step by step, and put the
+# results in one zip on its desktop. It reads the app's log and patch and changes neither.
+#
+#   powershell -ExecutionPolicy Bypass -File laptop_test.ps1            # asks before each step
+#   powershell ... -File laptop_test.ps1 -Patch "C:\path\show.json"     # another patch than the last one open
+#   powershell ... -File laptop_test.ps1 -Only 4                        # one step, added to the results so far
+#
+# 1  The computer: processor, graphics card, power, displays.
+# 2  The app's log: sources that didn't open during the last shows.
+# 3  The graphics card's clocks while the app runs: hold still, then crossfade.
+# 4  Where a frame's time goes (tools/fader_sweep.py), from a copy of this branch in a folder of its
+#    own, with a Python environment of its own. It needs Python 3.12 and offers to install it.
+# 5  The same with the patch's Full Screen on its display, then with its Viewers read back too. It covers that
+#    display for about a minute, and uses what step 4 downloaded and the patch it measured.
+param(
+    [string]$Patch = "",
+    [int]$Still = 20,        # s held still in step 3
+    [int]$Fade = 40,         # s of crossfades in step 3
+    [string]$Out = "",       # the results folder (default: on the desktop)
+    [string]$Work = (Join-Path $env:USERPROFILE "LumenSynth test files"),
+    [int]$Only = 0,          # this step only
+    [switch]$NoAsk           # no questions: every step, with the defaults
+)
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"         # Invoke-WebRequest is many times slower with its bar
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/claude/laptop-test.zip"
+$Settings = Join-Path $env:APPDATA "MagicLumenSynth"
+if (-not $Out) { $Out = Join-Path ([Environment]::GetFolderPath("Desktop")) "LumenSynth laptop test" }
+New-Item -ItemType Directory -Force $Out | Out-Null
+Start-Transcript -Path (Join-Path $Out "what happened.txt") -Append | Out-Null
+$Problems = @()
+$Log = $null                 # what the last program said, if it is the one that failed
+
+function Write-Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
+function Wait-Enter($text) { if (-not $NoAsk) { [void](Read-Host "$text, then press Enter") } }
+function Test-Yes($text) { if ($NoAsk) { return $true }; return (Read-Host "$text [Y/n]") -notmatch "^\s*n" }
+function Get-AppProcess { @(Get-Process | Where-Object { $_.ProcessName -match "^(MagicLumenSynth|tonight)" }) }
+function Invoke-Program($exe, $arguments, $log) {
+    # Runs a program with everything it says on screen and in the transcript, errors too (Windows
+    # PowerShell turns a program's error lines into errors of its own unless they are made text).
+    $ErrorActionPreference = "Continue"
+    & $exe @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log | Out-Host
+    $script:Ended = $LASTEXITCODE
+    $script:Log = if ($LASTEXITCODE) { $log } else { $null }
+}
+function Invoke-Step($number, $name, $body) {
+    # A step that fails says why and the next one still runs.
+    if ($Only -and $Only -ne $number) { return }
+    $name = "Step $number of 5: $name"
+    Write-Step $name
+    try { & $body } catch {
+        Write-Host "This step stopped: $($_.Exception.Message)" -ForegroundColor Yellow
+        $script:Problems += "${name}: $($_.Exception.Message)"
+        if ($script:Log) { $script:Problems += @(Get-Content $script:Log -Tail 25); $script:Log = $null }
+    }
+}
+function Get-AppSeconds { [double](Get-AppProcess | Measure-Object -Property CPU -Sum).Sum }
+function Show-Phase($name, $seconds, $text) {
+    # Counts a phase down, and notes when it ran and how much processor time the app used in it.
+    Write-Host ""; Write-Host $text -ForegroundColor Green
+    [console]::Beep(880, 250)
+    $start = Get-Date
+    $before = Get-AppSeconds
+    for ($left = $seconds; $left -gt 0; $left--) { Write-Host -NoNewline "`r  $left s  "; Start-Sleep -Seconds 1 }
+    $took = ((Get-Date) - $start).TotalSeconds
+    $used = (Get-AppSeconds) - $before
+    Write-Host "`r  done   "
+    [pscustomobject]@{ phase = $name; start = $start.ToString("yyyy/MM/dd HH:mm:ss.fff")
+        end = (Get-Date).ToString("yyyy/MM/dd HH:mm:ss.fff"); cores_used = [math]::Round($used / $took, 2) }
+}
+
+Write-Host "LumenSynth laptop test. Results go to: $Out"
+
+Invoke-Step 1 "this computer" {
+    $c = Get-CimInstance Win32_Processor | Select-Object -First 1
+    $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+    $info = @("processor: $($c.Name)",
+        "memory: $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB",
+        "power plan: $((powercfg /getactivescheme) -replace '^.*\((.*)\).*$', '$1')",
+        "plugged in: $(if ($battery) { $battery.BatteryStatus -ne 1 } else { 'no battery' })")
+    Get-CimInstance Win32_VideoController | ForEach-Object {
+        $info += "graphics: $($_.Name), driver $($_.DriverVersion), " +
+            "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) at $($_.CurrentRefreshRate) Hz"
+    }
+    $info | Out-File -Encoding utf8 (Join-Path $Out "computer.txt")
+    $info | Out-Host
+    if ($battery -and $battery.BatteryStatus -eq 1) {
+        Write-Host "It is on battery, which slows it down." -ForegroundColor Yellow
+        Wait-Enter "Plug it in"
+    }
+}
+
+Invoke-Step 2 "the app's log from the show" {
+    $logs = @(Get-ChildItem (Join-Path $Settings "logs\lumensynth.log*") -ErrorAction SilentlyContinue)
+    if (-not $logs) { throw "no log found in $Settings\logs" }
+    $to = Join-Path $Out "logs"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    $logs | Copy-Item -Destination $to
+    $found = @($logs | Sort-Object LastWriteTime |
+        Select-String -Pattern "no camera|isn't answering|couldn't open" | ForEach-Object { $_.Line })
+    $found | Out-File -Encoding utf8 (Join-Path $Out "sources that did not open.txt")
+    Write-Host "$($logs.Count) log files copied, $($found.Count) lines about sources that didn't open."
+    $found | Select-Object -Last 5 | Out-Host
+}
+
+Invoke-Step 3 "the graphics card while the app runs" {
+    $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    if (-not $smi) { throw "nvidia-smi isn't on this computer, so the card's clocks can't be read" }
+    Write-Host "Start the app as at the show: the show patch, Full Screen on, cameras and NDI connected."
+    Wait-Enter "Get the picture running"
+    $app = Get-AppProcess
+    if (-not $app) { Write-Host "I can't see the app running. Carrying on anyway." -ForegroundColor Yellow }
+    $app | ForEach-Object { Write-Host "app: $($_.Path)" }
+    # Read from its output: a file it writes itself (-f) loses its last 15 seconds when it is stopped.
+    $how = New-Object Diagnostics.ProcessStartInfo $smi.Source, ("--format=csv -lms 250 " +
+        "--query-gpu=timestamp,pstate,clocks.gr,clocks.mem,utilization.gpu,power.draw,temperature.gpu")
+    $how.RedirectStandardOutput = $true
+    $how.UseShellExecute = $false
+    $how.CreateNoWindow = $true
+    $log = [Diagnostics.Process]::Start($how)
+    $said = $log.StandardOutput.ReadToEndAsync()
+    try {
+        $phases = @(Show-Phase "still" $Still "Hands off: leave every fader alone for $Still seconds.")
+        $phases += Show-Phase "fade" $Fade "Now move the crossfader slowly from end to end, over and over, for $Fade seconds."
+    } finally { Stop-Process -Id $log.Id -ErrorAction SilentlyContinue }
+    $said.Result | Out-File -Encoding utf8 (Join-Path $Out "gpu.csv")
+    Write-Host "$(($said.Result.Trim() -split "`n").Count - 1) readings of the graphics card."
+    $phases | Export-Csv -NoTypeInformation (Join-Path $Out "phases.csv")
+    $phases | Format-Table -AutoSize | Out-Host
+    if (-not $NoAsk) {
+        Read-Host "When did it stutter? Type still, fading, both or no" |
+            Out-File -Encoding utf8 (Join-Path $Out "stutter.txt")
+    }
+}
+
+Invoke-Step 4 "where a frame's time goes" {
+    Write-Host "This downloads what it needs the first time, then measures for a few minutes."
+    if (-not (Test-Yes "Run it?")) { Write-Host "Skipped."; return }
+    if (-not $NoAsk) {
+        Wait-Enter "Close the app, and leave the cameras and NDI connected"
+        while (Get-AppProcess) { Wait-Enter "The app is still running. Close it" }
+    }
+    if (-not $Patch) { $Patch = Join-Path $Settings "last_patch.json" }
+    if (-not $NoAsk) {
+        Write-Host "Patch to measure: $Patch"
+        $other = (Read-Host "Press Enter to use it, or paste the path of the show patch").Trim().Trim('"')
+        if ($other) { $Patch = $other }
+    }
+    if (-not (Test-Path -LiteralPath $Patch)) { throw "there is no patch at $Patch" }
+    $measured = Join-Path $Out "patch measured.json"
+    Copy-Item -LiteralPath $Patch $measured
+
+    function Find-Python {
+        @((Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"),
+            (Join-Path $env:ProgramFiles "Python312\python.exe")) |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+    $python = Find-Python
+    if (-not $python) {
+        if (-not (Test-Yes "Python 3.12 isn't installed. Install it now, for this user only?")) { throw "it needs Python 3.12" }
+        Invoke-Program "winget" @("install", "-e", "--id", "Python.Python.3.12", "--scope", "user",
+            "--accept-source-agreements", "--accept-package-agreements") (Join-Path $Out "install python.txt")
+        $python = Find-Python
+        if (-not $python) { throw "Python 3.12 didn't install" }
+    }
+    New-Item -ItemType Directory -Force $Work | Out-Null
+    $code = Join-Path $Work "code"
+    $file = Join-Path $Work "code.zip"
+    Write-Host "Downloading the test..."
+    Invoke-WebRequest $Zip -OutFile $file -UseBasicParsing
+    if (Test-Path $code) { Remove-Item -Recurse -Force $code }
+    Expand-Archive $file $code
+    $root = (Get-ChildItem $code -Directory | Select-Object -First 1).FullName
+    $venv = Join-Path $Work "python"
+    $run = Join-Path $venv "Scripts\python.exe"
+    if (-not (Test-Path $run)) { Invoke-Program $python @("-m", "venv", $venv) (Join-Path $Out "install.txt") }
+    Write-Host "Installing what it needs (a few minutes the first time)..."
+    Invoke-Program $run @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r",
+        (Join-Path $root "requirements\app-windows.txt")) (Join-Path $Out "install.txt")
+    if ($Ended) { throw "the packages didn't install (see above)" }
+
+    # A laptop with two graphics chips starts Python on the slow one. This asks for the NVIDIA card, for
+    # the programs this window starts only (what "Run with graphics processor" sets).
+    $env:SHIM_MCCOMPAT = "0x800000001"
+    foreach ($kind in @("split", "stages")) {
+        $extra = if ($kind -eq "split") { @("--gpu", "--lines", "40") } else { @("--stages") }
+        Write-Host "Measuring ($kind), about a minute. Leave the computer alone."
+        Invoke-Program $run (@((Join-Path $root "tools\fader_sweep.py"), "--patch", $measured, "--size", "1920x1080",
+            "--fps", "30", "--json", (Join-Path $Out "sweep $kind.json")) + $extra) (Join-Path $Out "sweep $kind.txt")
+        if ($Ended) { throw "the $kind run ended with code $Ended" }
+        if ((Get-Command nvidia-smi -ErrorAction SilentlyContinue) -and
+                -not (Select-String -Quiet -Path (Join-Path $Out "sweep $kind.txt") -Pattern "on NVIDIA")) {
+            throw ("it drew on the built-in graphics, not the NVIDIA card. In Windows Settings, System, Display, Graphics, " +
+                "add $python, choose High performance and run step 4 again")
+        }
+    }
+}
+
+Invoke-Step 5 "with Full Screen on" {
+    $measured = Join-Path $Out "patch measured.json"
+    $run = Join-Path $Work "python\Scripts\python.exe"
+    $root = (Get-ChildItem (Join-Path $Work "code") -Directory -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+    if (-not ($root -and (Test-Path $run) -and (Test-Path -LiteralPath $measured))) { throw "step 4 has to work first" }
+    if (-not $NoAsk) {
+        Wait-Enter "This covers the projector's display with the picture for about a minute. Close the app"
+        while (Get-AppProcess) { Wait-Enter "The app is still running. Close it" }
+    }
+    $wanted = (Get-Content -LiteralPath $measured -Raw -Encoding UTF8 | ConvertFrom-Json).instances |
+        Where-Object { $_.module -eq "fullscreen_out" } | Select-Object -First 1
+    if (-not $wanted) { throw "the patch has no Full Screen" }
+    $display = $wanted.params.display
+    Push-Location $root
+    try {
+        $list = "from lumensynth import screens; [print(d.name) for d in screens.named(screens._Glfw().displays())]"
+        $names = @(& $run -c $list | Where-Object { $_ })
+        Write-Host "Displays: $($names -join ', '). The patch's Full Screen is on: $display"
+        while ($names -notcontains $display) {
+            if ($NoAsk) { throw "the display $display isn't connected" }
+            $display = (Read-Host "That display isn't connected. Connect it, or type one of the names above").Trim()
+            $names = @(& $run -c $list | Where-Object { $_ })
+        }
+    } finally { Pop-Location }
+    $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
+    foreach ($kind in @("full screen", "full screen and viewers")) {
+        $extra = if ($kind -eq "full screen") { @() } else { @("--viewers", "640x360") }
+        Write-Host "Measuring ($kind), about half a minute. Leave the computer alone."
+        Invoke-Program $run (@((Join-Path $root "tools\fader_sweep.py"), "--patch", $measured, "--size", "1920x1080",
+            "--fps", "30", "--stages", "--full-screen", $display, "--json", (Join-Path $Out "sweep $kind.json")) + $extra) (Join-Path $Out "sweep $kind.txt")
+        if ($Ended) { throw "the $kind run ended with code $Ended" }
+    }
+}
+
+Write-Step "Finished"
+if ($Problems) {
+    Write-Host "Something didn't work:" -ForegroundColor Yellow
+    $Problems | Out-Host
+    $Problems | Set-Clipboard
+    Write-Host "That message is on the clipboard: paste it into the chat." -ForegroundColor Yellow
+}
+Stop-Transcript | Out-Null
+$result = "$Out.zip"
+Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $result -Force
+Write-Host "Send this file: $result" -ForegroundColor Green
