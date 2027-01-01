@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 
 import numpy as np
 import pytest
@@ -24,6 +25,7 @@ pytest.importorskip("moderngl")
 import moire_studio  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
+from lumensynth import __main__ as lumensynth_main  # noqa: E402
 from lumensynth.manifest import KINDS  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.patch import PATCH_FORMAT  # noqa: E402
@@ -278,6 +280,20 @@ def test_python_m_lumensynth_renders_a_frame_and_exits(ctx, tmp_path):
     frame = np.asarray(Image.open(out))
     assert frame.shape == (48, 64, 4)
     assert frame[..., 3].max() == 255 and frame[..., 3].min() == 0      # lines on transparent
+
+
+def test_out_waits_for_the_sources_from_the_patchs_loading_on():
+    """Loading a patch opens its sources already: set after it, the wait came too late for the one frame."""
+    class Loaded:
+        def __init__(self):
+            self.receives = types.SimpleNamespace(grace=0.0)
+
+        def load_patch(self, patch):
+            self.waits = self.receives.grace
+            raise ManifestError("far enough")
+    host = Loaded()
+    assert lumensynth_main.render_one(host, types.SimpleNamespace(patch=None)) == 1
+    assert host.waits > 0
 
 
 def test_lumensynth_never_imports_magic_moire_studios_python():

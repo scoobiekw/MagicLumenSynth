@@ -819,7 +819,8 @@ class _Server(ThreadingHTTPServer):
 ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy",
                           "/api/map_pointer"})
 PAGE_JOB = "building the page's state"                  # the jobs (background.py), as the frame log names them
-LAYOUT_JOB, LAYOUT_MOST = "making the controllers' layout", 2.0     # (seconds it gives way for at most)
+LAYOUT_JOB, LAYOUT_MOST = "making the controllers' layout", 1.0     # (seconds it gives way for at most: nothing
+                        # else is sent to the web controllers meanwhile)
 SIGNATURE_JOB = "looking whether the controllers' layout changed"
 SIGNATURE_EVERY = 10.0   # seconds between looks at the whole patch for it, with nothing said to have changed
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list

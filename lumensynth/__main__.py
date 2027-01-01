@@ -233,12 +233,12 @@ def render_one(host, args):
             patch = json.load(f)
     else:
         patch = DEFAULT_PATCH
-    try:
+    host.receives.grace = OPEN_GRACE        # one frame is all there is: a source that opens at once is on it
+    try:                                    # (set before the patch loads, which already opens its sources)
         host.load_patch(patch)
     except ManifestError as e:
         print(f"can't load the patch: {e}", file=sys.stderr)
         return 1
-    host.receives.grace = OPEN_GRACE        # one frame is all there is: a source that opens at once is on it
     host.set_time(args.time)
     host.run_frame()
     report(host)

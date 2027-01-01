@@ -814,6 +814,10 @@ class DecodePool:
         self._reader.join(timeout)
         return not self._reader.is_alive()
 
+    def ended(self):
+        """Wait until the reader has stopped, however long that takes."""
+        self._reader.join()
+
 
 YUV_FRAGMENT = """#version 330 core
 uniform sampler2D y_plane;
@@ -1065,12 +1069,24 @@ class PyavCameraReceiver(Receiver):
         return self.handed.release()
 
     def close(self):
+        """Let go of the camera. One still hung in a read is waited for on a thread of its own, which lets
+        go of it then: left to the garbage collector, it could stay in use until the Outputs are off air."""
         CAMERAS.settle(self.source, self, False)
+        if self.pool.close():
+            self._let_go()
+        else:
+            log.warning("camera %r hasn't stopped yet: it is closed once it does", self.source)
+            threading.Thread(target=self._let_go_late, name=f"camera {self.source} closing", daemon=True).start()
+
+    def _let_go(self):
         try:
-            if self.pool.close():
-                self.container.close()
+            self.container.close()
         finally:
             CAMERAS.give_back(self.source, self)
+
+    def _let_go_late(self):
+        self.pool.ended()
+        self._let_go()
 
 
 def open_camera(name, options, platform=None):

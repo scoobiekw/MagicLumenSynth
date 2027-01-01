@@ -55,6 +55,19 @@ def test_a_change_is_tidied_once_in_a_gap_long_enough_after_it_settles():
     assert c.tidied == 2
 
 
+def test_it_waits_while_a_layout_being_read_keeps_collections_off():
+    c = Dry()
+    c.frames("patch", collector.SETTLE - 2 * FRAME, left=0.020)
+    gc.disable()                                                # as touchosc_wire.tree does
+    try:
+        c.frames("patch", 2.0, left=0.020)
+        assert c.tidied == 0
+    finally:
+        gc.enable()
+    c.frames("patch", 2 * FRAME, left=0.020)
+    assert c.tidied == 1
+
+
 def test_on_air_with_no_gap_long_enough_it_waits_until_no_output_is():
     c = Dry()
     c.frames("patch", 30.0, left=0.012)                         # 1.3 x 10 ms, and 2

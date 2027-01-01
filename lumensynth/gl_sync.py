@@ -12,7 +12,8 @@ never answers can only cost what mapping cost before.
 moderngl has no fences (5.x, nor the 6 betas), so their GL functions come through ctypes from
 the context current on the frame thread (functions(), which pixel_upload.py uses too):
 wglGetProcAddress on Windows, eglGetProcAddress or glXGetProcAddressARB on Linux, the OpenGL
-framework on macOS. Where none can be found, fence() gives None and done(None) is True: every
+framework on macOS. They are called without letting go of the interpreter, as moderngl's own are: a
+call takes microseconds, and getting the interpreter back from a busy thread up to 5 ms. Where none can be found, fence() gives None and done(None) is True: every
 readback maps when due, as it did before fences.
 """
 import ctypes
@@ -96,9 +97,9 @@ def functions(protos):
             return None
         gl.wglGetProcAddress.argtypes = (ctypes.c_char_p,)
         gl.wglGetProcAddress.restype = ctypes.c_void_p
-        return _resolve(gl.wglGetProcAddress, ctypes.WINFUNCTYPE, protos)
+        return _resolve(gl.wglGetProcAddress, protos)
     if sys.platform == "darwin":
-        gl = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+        gl = ctypes.PyDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
         return tuple(_typed(getattr(gl, name), *types) for name, types in protos.items())
     egl_name = ctypes.util.find_library("EGL")
     if egl_name:
@@ -107,7 +108,7 @@ def functions(protos):
         if egl.eglGetCurrentContext():
             egl.eglGetProcAddress.argtypes = (ctypes.c_char_p,)
             egl.eglGetProcAddress.restype = ctypes.c_void_p
-            return _resolve(egl.eglGetProcAddress, ctypes.CFUNCTYPE, protos)
+            return _resolve(egl.eglGetProcAddress, protos)
     gl_name = ctypes.util.find_library("GL")
     if not gl_name:
         return None
@@ -117,16 +118,16 @@ def functions(protos):
         return None
     gl.glXGetProcAddressARB.argtypes = (ctypes.c_char_p,)
     gl.glXGetProcAddressARB.restype = ctypes.c_void_p
-    return _resolve(gl.glXGetProcAddressARB, ctypes.CFUNCTYPE, protos)
+    return _resolve(gl.glXGetProcAddressARB, protos)
 
 
-def _resolve(get_proc, functype, protos):
+def _resolve(get_proc, protos):
     out = []
     for name, types in protos.items():
         addr = get_proc(name.encode())
         if not addr:
             return None
-        out.append(functype(*types)(addr))
+        out.append(ctypes.PYFUNCTYPE(*types)(addr))
     return tuple(out)
 
 

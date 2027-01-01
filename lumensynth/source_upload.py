@@ -42,8 +42,7 @@ _PROTOS = {
 
 class Mapping:
     """Maps and unmaps moderngl buffers on the context current when made (the frame thread's); `ok`
-    False where that can't be done. OpenGL is called without letting go of the interpreter: a call
-    takes microseconds, and getting the interpreter back from a busy thread up to 5 ms."""
+    False where that can't be done."""
 
     def __init__(self, functions=None):
         try:
@@ -53,9 +52,7 @@ class Mapping:
             found = None
         self.ok = found is not None
         if self.ok:
-            self._bind, self._map, self._unmap = (
-                ctypes.PYFUNCTYPE(*types)(ctypes.cast(f, ctypes.c_void_p).value)
-                for f, types in zip(found, _PROTOS.values()))
+            self._bind, self._map, self._unmap = found
 
     def map(self, buffer):
         """The memory of `buffer`, to write only, as a flat uint8 array; None where the driver gives none."""

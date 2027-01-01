@@ -79,6 +79,8 @@ class Collector:
             if -left >= HIDDEN * self.took:
                 self.tidy()
         elif now >= self._at:
+            if not gc.isenabled():      # a layout is being read (touchosc_wire.tree), and its many objects would
+                return                  # make this one long, and every gap after it seem too short
             if left < MARGIN * self.took + SPARE:
                 if now < self._look:
                     return
