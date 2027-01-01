@@ -66,6 +66,37 @@ def test_a_folder_of_clips_becomes_hap_with_every_frame_its_color_and_its_transp
     assert again.returncode == 0 and "0 converted" in again.stdout and "3 skipped" in again.stdout, again.stdout + again.stderr
 
 
+def test_a_clip_filmed_upright_stays_upright(tmp_path):
+    flat = tmp_path / "flat.mp4"
+    ffmpeg("-f", "lavfi", "-i", color("0xC83219", "64x32"), "-vf", "drawbox=w=32:c=0x1932C8:t=fill",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-qp", "4", str(flat))
+    ffmpeg("-display_rotation", "90", "-i", str(flat), "-c", "copy", str(tmp_path / "phone.mp4"))     # as a phone writes it
+    flat.unlink()
+    done = convert(tmp_path)
+    assert done.returncode == 0, done.stdout + done.stderr
+    m = opened(tmp_path / "HAP" / "phone.mov")
+    top, bottom = (m.frame(5)[y, 16].astype(int) for y in (8, 56))
+    assert m.size == (32, 64) and abs(top - bottom).max() > 100         # its two halves one above the other
+    m.close()
+
+
+def test_a_whole_drive_is_its_top_folder_wherever_powershell_is(tmp_path):
+    drive = next((d for d in "QRTUVWXYZ" if not os.path.exists(f"{d}:\\")), None)
+    if drive is None:
+        pytest.skip("no free drive letter")
+    (tmp_path / "sub").mkdir()
+    for name in ("top.mp4", "sub/inner.mp4"):
+        ffmpeg("-f", "lavfi", "-i", color("0xC83219", "64x48"), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp_path / name))
+    subprocess.run(["subst", f"{drive}:", str(tmp_path)], check=True)
+    try:
+        done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, f"{drive}:\\"],
+                              capture_output=True, text=True, timeout=100, stdin=subprocess.DEVNULL, cwd=f"{drive}:\\sub")
+    finally:
+        subprocess.run(["subst", f"{drive}:", "/D"], check=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [p.name for p in (tmp_path / "HAP").rglob("*.mov")] == ["top.mov"]
+
+
 def test_a_folder_that_isnt_there_says_so(tmp_path):
     done = convert(tmp_path / "gone")
     assert done.returncode != 0 and "No such folder" in done.stderr
