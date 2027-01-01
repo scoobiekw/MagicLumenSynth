@@ -22,6 +22,7 @@ const mapWizard = (() => {
   let waiting = null;         // a Mapping just added, not in the state yet: {id, until}
   const went = new Map();     // Mapping id ("": no Mapping) -> the step Back, Next or a button went to
   const used = new Set(), closed = new Set();
+  const coming = new Map();                 // one just added, shut before a poll has it (shut): its id, until when it is waited for
   const elsewhere = new Set();    // Mappings whose picture reaches the projector without a window of ours
   const picked = new Map();       // "id/picture" or "id/screen" -> the list's choice
 
@@ -431,13 +432,14 @@ const mapWizard = (() => {
     inst = mapping;
     if (s.patches_opened !== opened) {          // the ids in it may be the last patch's, for other boxes
       opened = s.patches_opened;
-      for (const memory of [went, used, closed, elsewhere, picked]) memory.clear();
+      for (const memory of [went, used, closed, elsewhere, picked, coming]) memory.clear();
       adding = waiting = null;
     }
     if (key() !== at) { at = key(); problem = ""; }
     const ids = new Set(s.instances.map(i => i.id).concat(""));
+    for (const [id, until] of [...coming]) if (ids.has(id) || Date.now() > until) coming.delete(id);
     for (const memory of [went, used, closed, elsewhere])
-      for (const id of [...memory.keys()]) if (!ids.has(id)) memory.delete(id);       // its id goes to the next one added
+      for (const id of [...memory.keys()]) if (!ids.has(id) && !coming.has(id)) memory.delete(id);       // its id goes to the next one added
     if (adding && (!inst || inst.id !== adding)) adding = null;     // another Mapping picked
     if (waiting && (ids.has(waiting.id) || Date.now() > waiting.until)) waiting = null;
     render();
@@ -447,6 +449,7 @@ const mapWizard = (() => {
     root = el("div", "map-wizard");
     return root;
   }
-  const shut = id => { closed.add(id); };  // one added from the Output list for a feed: no guide to a screen (#975)
+  // one added from the Output list for a feed: no guide to a screen (#975). A poll on its way may not have it yet
+  const shut = id => { closed.add(id); coming.set(id, Date.now() + 10000); };
   return {element, update, shut};
 })();

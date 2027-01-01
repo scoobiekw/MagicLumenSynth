@@ -255,9 +255,9 @@ def test_the_window_adds_outputs_changes_their_picture_and_removes_them(app):  #
         page.pick("#mapping .proj-add", f"Over {system}")
         first = until(app, lambda got: len(got) == 1 and got, "the first output").popitem()[0]
         page.wait(f"mappingReport().mapping === '{first}'", "it picked")
-        assert page.wait(f"!!document.querySelector('#mapping li[data-id=\"{first}\"] .proj-picture').value", "its picture")
+        page.wait(f"!!document.querySelector('#mapping li[data-id=\"{first}\"] .proj-picture')?.value", "its row, with its picture")      # picked before its row is drawn
         assert page.row(first)["picture"] == "Stripes"                      # none shown yet: the patch's first
-        assert not page.js("!!document.querySelector('#mapping .wiz-steps')?.offsetParent"), "the guide asks for a screen"
+        page.wait("!document.querySelector('#mapping .wiz-steps')?.offsetParent", "the guide shut: a feed needs no screen")
 
         page.pick(f'#mapping li[data-id="{first}"] .proj-picture', "Dots")
         until(app, lambda _: (("pattern2", "picture"), (first, "picture1")) in wires(app), "its other picture")
@@ -279,6 +279,46 @@ def test_the_window_adds_outputs_changes_their_picture_and_removes_them(app):  #
         page.click(second, ".proj-remove")
         until(app, lambda got: list(got) == [first], "the second removed")
         page.wait("document.querySelectorAll('#mapping .proj-list > li').length === 1", "its row gone")
+
+
+@needs_browser
+def test_a_row_drawn_before_its_output_is_known_has_all_its_controls(app):  # noqa: F811
+    """A poll can bring a new output's line before its instance: its row isn't a Combine's for that."""
+    load(app, wide(mapping("map1", "Left", send_over="nothing"), box("combine1", "Splitter", "combine")))
+    with page_probe.Browser(app.url, gpu=False) as b:
+        page = Window(app, b, 3)
+        page.wait("document.querySelectorAll('#mapping .proj-list > li').length === 2", "the rows")
+        got = page.js("""(() => {
+          const now = STATE, late = id => ({...now.projectors.find(l => l.id === id), id: 'late_' + id});
+          projectorList.update({...now, projectors: [...now.projectors, late('map1'), late('combine1')]});
+          const has = ['late_map1', 'late_combine1'].map(id => document.querySelector(`#mapping li[data-id="${id}"]`))
+            .map(li => [li.querySelectorAll('.proj-tools button').length, !!li.querySelector('.proj-picture')]);
+          projectorList.update(now);
+          return has;
+        })()""")
+        assert got == [[5, True], [0, False]]
+
+
+@needs_browser
+def test_the_guide_stays_shut_for_an_output_the_page_hears_of_late(app):  # noqa: F811
+    """One added for a feed needs no screen; a poll sent before it was added may still come after the answer."""
+    load(app, wide(mapping("map1", "Left", send_over="nothing")))
+    with page_probe.Browser(app.url, gpu=False) as b:
+        page = Window(app, b, 2)
+        page.wait("!!document.querySelector('#mapping .wiz-steps')?.offsetParent", "the guide, for one with no screen")
+        got = page.js("""(() => {
+          const now = STATE, before = {...now, instances: now.instances.filter(i => i.id !== 'map1')}, mine = now.instances.find(i => i.id === 'map1');
+          const open = () => !!document.querySelector('#mapping .wiz-steps')?.offsetParent;
+          mapWizard.update(before, null);
+          mapWizard.shut('map1');
+          mapWizard.update(before, null);               // the late poll
+          mapWizard.update(now, mine);
+          const late = open();
+          mapWizard.update(before, null);               // removed: its id goes to the next one added, which has its guide
+          mapWizard.update(now, mine);
+          return [late, open()];
+        })()""")
+        assert got == [False, True]
 
 
 SCREEN_SIZE = "[...document.querySelectorAll('#mapping .viewport button.screen')].filter(e => !e.hidden && !e.disabled).map(e => e.textContent)[0]"

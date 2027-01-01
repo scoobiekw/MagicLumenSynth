@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import page_probe  # noqa: E402
+from lumensynth import edit_room  # noqa: E402
 from lumensynth.projectors import Monitor  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_projectors import LAPTOP  # noqa: E402
@@ -63,6 +64,7 @@ def app(folder):  # noqa: F811
         app.host.sends.projectors.enabled = True
         app.host.sends.open_sender = Senders()       # sends on any platform (Spout won't open on Linux)
         app.host.sends.unavailable = {}
+        app.host.memory = edit_room.Memory(app.host.ctx, read=lambda: None)     # an edit on air isn't refused for what other tests take
         yield app
 
 

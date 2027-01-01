@@ -22,7 +22,7 @@ WHERE = ("name", "x", "y", "width", "height")   # a stored screen's fields (map_
 
 
 def _line(inst, kind, on, note="", **fields):
-    return {"id": inst.id, "name": inst.name, "kind": kind, "on": on, "partly": False, "window": on,
+    return {"id": inst.id, "name": inst.name, "combine": combine_module.is_combine(inst), "kind": kind, "on": on, "partly": False, "window": on,
             "feed": None, "off": False, "screen": None, "in_window": False,
             "missing": None, "stored": None, "blackout": bool(inst.values.targets["blackout"]), "note": note,
             **fields}
@@ -184,7 +184,7 @@ def lines(instances, projectors, screens):
     """The list, in the patch's order. `instances`: the running graph's (the host locked);
     `projectors`: projectors.Projectors; `screens`: screens.Screens.
 
-    A line: {"id", "name", "kind": "window" | "none", "on": whether all it has is on, "partly":
+    A line: {"id", "name", "combine": whether it is a Combine's, "kind": "window" | "none", "on": whether all it has is on, "partly":
     only some of it, "window": whether its window is asked for, "feed": what else it sends over, or
     None, "off": whether that feed is switched off,
     "screen": the number of the chosen screen, or None, "in_window": whether "In a window" is

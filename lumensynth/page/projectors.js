@@ -174,8 +174,9 @@ const projectorList = (() => {
     out.test_card.title = "Test card: show the test card on its output in place of the picture (its test_card parameter)";
     return out;
   }
-  // a line: on a card, without the name and Blackout, which the card has already
-  function line_of(id, onCard) {
+  // a line: on a card, without the name and Blackout, which the card has already. combine: a Combine's, as the
+  // line itself says: a new output's line can come before its instance does
+  function line_of(id, onCard, combine) {
     const li = el(onCard ? "div" : "li", {className: onCard ? "proj-line proj-card" : "proj-line"}), select = el("select");
     li.dataset.id = id;
     select.onchange = () => {
@@ -188,7 +189,7 @@ const projectorList = (() => {
     li.parts = {name, select, on: shows, onLabel, darkLabel, black, note};
     if (onCard) { li.append(select, onLabel, note); return li; }
     const top = el("div", {className: "proj-row"}), below = el("div", {className: "proj-row proj-tools"});
-    const takes = el("div", {className: "proj-takes dim"}), tools = isCombine(id) ? null : tools_of(id), change = changers(id);
+    const takes = el("div", {className: "proj-takes dim"}), tools = combine ? null : tools_of(id), change = changers(id);
     Object.assign(li.parts, {tools, takes, change});
     top.append(...(tools ? [tools.swatch, name, tools.size] : [name]), onLabel);
     below.append(...(tools ? [tools.solo, tools.hide, tools.lock, tools.edit, tools.test_card] : []), el("span", {className: "gap"}), darkLabel);
@@ -202,7 +203,6 @@ const projectorList = (() => {
     return li;
   }
 
-  const isCombine = id => !state.instances.some(i => i.id === id && i.mapping);
   // the row of an Output that sends the whole picture: its name, a Full Screen's On, where it sends, its picture
   function plain_of(id, hasOn) {
     const li = el("li", {className: "proj-other"}), name = el("span", {className: "proj-name"}), note = el("span", {className: "proj-note"});
@@ -315,7 +315,7 @@ const projectorList = (() => {
     for (const [id, li] of cards) { const l = line(id); if (l) draw(li, l); else cards.delete(id); }
     for (const [id, li] of rows) if (!lines.some(l => l.id === id)) { li.remove(); rows.delete(id); refused.delete(id); }
     lines.forEach((l, i) => {
-      if (!rows.has(l.id)) rows.set(l.id, line_of(l.id, false));
+      if (!rows.has(l.id)) rows.set(l.id, line_of(l.id, false, l.combine));
       const li = rows.get(l.id);
       if (root.children[i] !== li) root.insertBefore(li, root.children[i] || null);     // moved only when it has to
       draw(li, l);
