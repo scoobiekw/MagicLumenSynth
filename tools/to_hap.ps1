@@ -35,7 +35,7 @@ $Out = $Out.Trim('"')
 $Out = $(if ($Out) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out) } else { "$Folder\HAP" }).TrimEnd("\")
 if ($Out -eq $Folder) { throw "The copies can't go in the folder the originals are in: leave -Out off, or name another." }
 
-$clips = @(Get-ChildItem -LiteralPath $Folder -File -Recurse:$Recurse |
+$clips = @(Get-ChildItem -LiteralPath "$Folder\" -File -Recurse:$Recurse |
     Where-Object { $videos -contains $_.Extension.ToLower() -and -not $_.FullName.StartsWith("$Out\", "OrdinalIgnoreCase") } | Sort-Object FullName)
 if (-not $clips) { "No videos in $Folder" + $(if (-not $Recurse) { " (-Recurse looks in its subfolders too)" }); exit 0 }
 $names = @{}                            # clip.mov and clip.mp4 would both be clip.mov: those keep their type in the name
@@ -69,17 +69,18 @@ foreach ($clip in $clips) {
     $webm = $s.tags.alpha_mode -eq "1" -and $s.codec_name -in "vp8", "vp9"
     $decoder = @(if ($webm) { "-c:v", $(if ($s.codec_name -eq "vp9") { "libvpx-vp9" } else { "libvpx" }) })
     $alpha = $webm -or $s.pix_fmt -match "^(yuva|rgba|argb|bgra|abgr|gbrap|ya\d)"
-    # HAP's blocks are 4 x 4 pixels: another size is stretched up to the next multiple of 4
+    # HAP's blocks are 4 x 4 pixels: another size is stretched up to the next multiple of 4. The scale below
+    # goes by the size it is given, as ffmpeg has by then turned a clip that was filmed upright
     $w, $h = ([Math]::Ceiling($s.width / 4) * 4), ([Math]::Ceiling($s.height / 4) * 4)
     # HD video that doesn't name its color matrix is BT.709; ffmpeg would take it for BT.601
     $matrix = if ($s.color_space -in $null, "unknown" -and $s.height -ge 720) { ":in_color_matrix=bt709" }
     $kind = if ($alpha) { "HAP Alpha" } else { "HAP" }
     "[$n/$($clips.Count)] $shown - $($s.width)x$($s.height) $($s.codec_name) to $kind" +
-        $(if ($w -ne $s.width -or $h -ne $s.height) { ", stretched to ${w}x$h (HAP needs multiples of 4)" })
+        $(if ($w -ne $s.width -or $h -ne $s.height) { ", its sides stretched to multiples of 4, which HAP needs" })
     [void][IO.Directory]::CreateDirectory($dir)
     try {
         & $ffmpeg -nostdin -y -v error -stats @decoder -i $clip.FullName -map 0:v:0 -map "0:a?" -c:a pcm_s16le -fps_mode passthrough `
-            -vf "scale=${w}:${h}:flags=bicubic+accurate_rnd+full_chroma_int$matrix,format=rgba" `
+            -vf "scale=ceil(iw/4)*4:ceil(ih/4)*4:flags=bicubic+accurate_rnd+full_chroma_int$matrix,format=rgba" `
             -c:v hap -format $(if ($alpha) { "hap_alpha" } else { "hap" }) -chunks 4 -f mov $part
         if ($LASTEXITCODE -eq 0) {
             Move-Item -LiteralPath $part -Destination $to -Force
