@@ -525,6 +525,9 @@ opens it (in the browser it says where it is), and **Help > About** names it. Wh
 hasn't finished a frame for 5 s (a freeze), the log gets every thread's stack, once, and a line when
 frames resume (`lumensynth/stall.py`). Each late frame, with what made it late, is a line in
 `logs\late-frames.log` (`lumensynth/frame_log.py`; 4 MB, four older files kept), and each run ends with a summary.
+Each Full Screen writes a line every 10 s to `logs\present.log` (`lumensynth/present_log.py`): how many
+refreshes of its display each frame stayed up, and how many frames were uneven, which is a hitch on the
+display that no late frame explains.
 
 ### Files
 

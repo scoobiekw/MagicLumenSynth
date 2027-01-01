@@ -41,6 +41,7 @@ from PIL import Image
 from . import compiled
 from . import ffgl
 from . import logfile
+from . import present_log
 from . import process_end
 from . import settings
 from . import window
@@ -112,6 +113,7 @@ def main(argv=None):
         ap.error(f"--size must be WIDTHxHEIGHT, not {args.size!r}")
     if not args.out:                            # a run, not one frame: stderr and logs/lumensynth.log (#347)
         logfile.setup(settings.config_dir())
+        present_log.setup(settings.config_dir())
         logging.getLogger("lumensynth").info("MagicLumenSynth %s starting: %s", APP_VERSION, " ".join(argv))
     if args.out or args.headless:
         return run_headless(args, size)
