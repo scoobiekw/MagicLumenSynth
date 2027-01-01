@@ -21,10 +21,12 @@ Adapted from Magic Moire Studio's live_output.py and the host prototype's Spout 
 imported).
 """
 import ctypes
+import math
 import sys
 import threading
 import time
 from fractions import Fraction
+from socket import gethostname
 
 import numpy as np
 
@@ -36,7 +38,25 @@ from .screens import Screens
 
 GL_TEXTURE_2D = 0x0DE1
 GL_COPY_READ_BUFFER, GL_MAP_READ_BIT = 0x8F36, 0x0001
+# The widest and tallest frame a system carries, px, and why (scoobiekw/MagicLumenSynth#970). NDI's
+# documentation gives no limit, and Syphon shares an OpenGL texture, so neither is listed. OMT's is
+# its codec's (libvmx: VMX_MAX_WIDTH, VMX_MAX_HEIGHT), which makes no encoder for a larger frame.
+FRAME_LIMITS = {
+    "spout": ((16384, 16384), "a Direct3D 11 texture, which it shares, is at most 16384 px a side"),
+    "omt": ((7680, 4320), "its codec takes at most 7680 × 4320 px"),
+}
+
 SYSTEMS = {"spout": "Spout", "syphon": "Syphon", "ndi": "NDI", "omt": "OMT"}
+# What a Viewport Out can send over (#976): the choices of its `send_over` (manifest.py's
+# "choices_from"). "host" is this computer's own system, Spout or Syphon, so a patch made on one
+# sends on the other. A choice is kept by its place over OSC and MIDI: a system added here (SDI,
+# #983) goes on the end, and in SYSTEMS.
+FEEDS = ("nothing", "host", "ndi", "omt")
+
+
+def feed_labels(system):
+    """{a choice of FEEDS: its name on the page}, on a host whose own system is `system`."""
+    return {**{choice: SYSTEMS.get(choice) for choice in FEEDS}, "nothing": "Nothing", "host": SYSTEMS[system]}
 
 
 def video_system(platform=None):
@@ -392,28 +412,48 @@ class PackedSender:
 class NdiSender(PackedSender):
     """Sends the frame as an NDI source named `name` (receivers list it as "COMPUTER (name)"),
     full NDI (PackedSender: UYVA, the colour form NDI prefers, keeping the alpha). The stream says
-    its size, colour form and frame rate, which can't change while it is open."""
+    its size, colour form and frame rate, which can't change while it is open. NDI gives a name to
+    one sender a computer: while another program has it, `error` says so and the stream is tried
+    again every RETRY seconds, so it opens once the name is free."""
     label = "NDI Out"
+    RETRY = 1.0             # seconds between tries at a name that is taken
+    LONGEST = 253           # bytes in "COMPUTER (name)": NDI opens no longer one (6.3 crashes on it)
 
     def __init__(self, name, frame_rate=FPS):
         try:
             ndi_runtime.load()
+            from cyndilib.audio_frame import AudioSendFrame
             from cyndilib.sender import Sender
             from cyndilib.video_frame import VideoSendFrame
             from cyndilib.wrapper.ndi_structs import FourCC
         except (ImportError, OSError) as e:
             raise Unavailable(ndi_runtime.missing(e, "NDI Out")) from e
         self._sender_class, self._frame_class, self._fourcc = Sender, VideoSendFrame, FourCC
+        self._audio_class = AudioSendFrame
+        self._retry_at = 0.0            # time.monotonic() before which a taken name isn't tried again
         super().__init__(name, frame_rate)
 
     def _open(self, w, h, rate):
+        if len(f"{gethostname().partition('.')[0]} ({self.name})".encode()) > self.LONGEST:
+            raise ValueError("the sender name is too long for NDI: give this Output a shorter one")
+        taken = (f"another program on this computer already sends as NDI {self.name!r}: "
+                 "give this Output another sender name")
+        if time.monotonic() < self._retry_at:
+            raise RuntimeError(taken)
         frame = self._frame_class()
         frame.set_resolution(w, h)
         frame.set_frame_rate(Fraction(rate))
         frame.set_fourcc(getattr(self._fourcc, ndi_layout(w, h)[0]))
         sender = self._sender_class(self.name, clock_video=False)
         sender.set_video_frame(frame)
-        sender.open()
+        # Never sent. When NDI makes no sender, cyndilib 0.1.4 clears up both frames without looking
+        # whether there is an audio one, and with none that is an access violation: the app is gone.
+        sender.set_audio_frame(self._audio_class())
+        try:
+            sender.open()
+        except MemoryError as e:        # how cyndilib says NDI made no sender: the name is taken
+            self._retry_at = time.monotonic() + self.RETRY
+            raise RuntimeError(taken) from e
         self.sender = sender
 
     def _write(self, data, w, h, rate):
@@ -602,6 +642,11 @@ class Sends:
                 pass
         return None
 
+    def feed(self, choice):
+        """The system a Viewport Out's `send_over` choice (FEEDS) sends over here, or None for
+        nothing."""
+        return None if choice == "nothing" else self.system if choice == "host" else choice
+
     def open(self, system, name, owner, waiting=None):
         """Keep `owner`'s sender, or reserve its name, without sending: the warm-up, off air, or
         `waiting` for what its status says (an Output with nothing wired in: "a picture"). A
@@ -611,8 +656,18 @@ class Sends:
             self.status[owner]["waiting"] = waiting
 
     def send(self, system, name, texture, owner):
-        """Send `texture` (RGBA8, sRGB, straight alpha, bottom-up) as `owner`'s frame."""
-        sender = self._sender(system, name, owner)
+        """Send `texture` (RGBA8, sRGB, straight alpha, bottom-up) as `owner`'s frame. One too big
+        for `system` (FRAME_LIMITS) isn't sent, and the status says why."""
+        (most_w, most_h), why = FRAME_LIMITS.get(system, ((math.inf, math.inf), ""))
+        w, h = texture.size
+        fits = w <= most_w and h <= most_h
+        sender = self._sender(system, name, owner, make=fits)
+        if not fits:
+            if sender is not None:
+                self._release((system, name))       # not left showing the last frame that fit
+            status = self.status[owner]
+            status["error"] = status["error"] or f"{SYSTEMS[system]} can't send {w} × {h}: {why}"
+            return
         if sender is None:
             return
         if hasattr(sender, "frame_rate"):      # an NDI stream says the host's rate

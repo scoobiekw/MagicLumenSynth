@@ -130,8 +130,8 @@ def test_a_key_another_action_of_the_scope_has_asks_to_move_it():
     # Move: it leaves Duplicate, which keeps its other keys (none here)
     assert edit({}, "add", action="graph_group", binding="Mod+D", move=True) == {
         "graph_group": ["Mod+G", "Mod+D"], "graph_duplicate": []}
-    # Ctrl+Z in the Mapping scope isn't the node graph's: no prompt
-    assert edit({}, "add", action="map_row", binding="Mod+D") == {"map_row": ["R", "Mod+D"]}
+    # a node graph's key in the Mapping scope isn't the node graph's: no prompt
+    assert edit({}, "add", action="map_row", binding="Mod+G") == {"map_row": ["R", "Mod+G"]}
     # Global and Performing keys both act page-wide (Global first): one key can't be both
     with pytest.raises(keys.Taken) as taken:
         edit({}, "add", action="tap_tempo", binding="Mod+S")
@@ -209,7 +209,7 @@ def rows():
 def test_the_page_groups_every_action_by_scope_with_its_keys_as_this_platform_names_them():
     model = keys.page(mac=False)
     assert model["profile"] == "LumenSynth"
-    assert [g["name"] for g in model["groups"]] == ["Global", "Performing", "Node graph", "Mapping", "Canvas"]
+    assert [g["name"] for g in model["groups"]] == ["Global", "Performing", "Node graph", "Outputs"]
     assert sum(len(g["actions"]) for g in model["groups"]) == len(keys.ACTIONS)
     r = rows()
     assert [k["shown"] for k in r["save_as"]["keys"]] == ["Ctrl+Shift+S"]
@@ -221,7 +221,7 @@ def test_the_page_groups_every_action_by_scope_with_its_keys_as_this_platform_na
 
 def test_a_pane_key_over_a_global_or_performing_key_is_a_grey_note_not_a_conflict():
     r = rows()
-    assert "In Mapping, T is" in " ".join(r["tap_tempo"]["notes"])
+    assert "In Outputs, T is" in " ".join(r["tap_tempo"]["notes"])
     assert "over Performing's Tap tempo" in " ".join(r["map_test_card"]["notes"])
     assert not any(row["conflicts"] or row["lost"] for row in r.values())    # the Profile has none
 
@@ -264,6 +264,25 @@ def test_settings_keep_only_the_changes_from_the_profile(tmp_path):
 class Glfw:
     PRESS, MOD_SHIFT, MOD_CONTROL, MOD_ALT, MOD_SUPER = 1, 1, 2, 4, 8
     KEY_B, KEY_D, KEY_F9 = 66, 68, 298
+
+
+def test_the_canvas_views_saved_keys_become_the_outputs_windows(tmp_path):
+    """Its Scope went with the pane (scoobiekw/MagicLumenSynth#974): a change someone made there holds in the
+    one window, unless the window has its own for that, or something else there has the key."""
+    def read(changes):
+        settings.write_json(os.path.join(str(tmp_path), settings.KEYS), {"profile": "LumenSynth", "changes": changes})
+        got = settings.read_keys(str(tmp_path))["changes"]
+        assert keys.import_doc({"kind": keys.FILE_KIND, "format": keys.FILE_FORMAT, "changes": changes})["changes"] == got      # a keys file too
+        return got
+
+    assert read({"canvas_fit": ["G"], "canvas_undo": [], "graph_fit": ["F6"]}) == {
+        "map_fit": ["G"], "map_undo": [], "graph_fit": ["F6"]}
+    assert read({"canvas_fit": ["G"], "map_fit": ["H"]}) == {"map_fit": ["H"]}
+    assert read({"canvas_fit": ["T"]}) == {}                            # T is the test card's there
+    assert read({"canvas_fit": ["G"], "map_test_card": ["G"]}) == {"map_test_card": ["G"]}
+    assert read({"canvas_fit": ["T"], "map_test_card": ["Y"]}) == {"map_fit": ["T"], "map_test_card": ["Y"]}
+    for damaged in ("G", ["not a key+"], [3], None, {"a": 1}):
+        assert read({"canvas_fit": damaged, "canvas_gone": ["G"]}) == {}
 
 
 def test_a_change_reaches_a_pane_window_and_a_full_screen_window_without_restarting(tmp_path):

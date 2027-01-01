@@ -192,7 +192,8 @@ def test_a_corner_pulled_past_its_tile_never_spills_onto_the_next_projector(host
 
 
 def test_the_edit_overlay_stays_in_its_tile(host):
-    host.load_patch(combined(sources=((0, 0, 0), (0, 0, 0))))
+    fitted = {"surfaces": [{"id": "surface1"}], "fit": True}                # outlines are a fitted one's (#973)
+    host.load_patch(combined(sources=((0, 0, 0), (0, 0, 0)), mapping={1: fitted}))
     host.apply_control_message("/lumensynth/map1/edit", [1])
     f = frame(host)
     assert f[:TH, :TW, :3].max() > 100                      # map1's outline and handles
@@ -308,7 +309,7 @@ def test_the_view_menu_offers_a_projector_window_for_a_combine():
     ctx = {"projector_outputs": [{"id": "comb", "name": "Wall", "screen": None}],
            "projector_screens": [{"n": 1, **UHD._asdict()}]}
     view = menu.build("main", ctx)["menus"][2]["items"]
-    pw = next(i for i in view if i.get("label") == "Projector window")
+    pw = next(i for i in view if i.get("label") == "Output on a screen")
     wall = next(i for i in pw["items"] if i.get("label") == "Wall")
     assert wall["items"][0]["args"]["id"] == "comb"
 

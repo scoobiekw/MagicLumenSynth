@@ -35,7 +35,7 @@ HTTP API (JSON in and out):
                               what MIDI learn takes ("midi_learn": midimap.learnable), the panes
                               ("layout": their ids, the optional ones, names, a Viewer pane's
                               prefix and the default layout: layout.py), the Router's buses
-                              ("router"), the Mapping pane's nudge steps ("mapping") and
+                              ("router"), the Outputs window's nudge steps ("mapping") and
                               labels for choices such as quantize and follows ("choice_labels"),
                               the app's version, settings folder and log folder (Help > About),
                               the first-run note ("first_run": first_run.note, None once dismissed) and the
@@ -101,7 +101,15 @@ HTTP API (JSON in and out):
                               Outputs' names, "locked", "why"} (Host.edit_lock), and
                               "edit_refused": why the node graph can't be edited now even
                               unlocked, or "" (Host.edit_refused), and "gpu_apps": the note about
-                              programs holding a lot of graphics memory, or "" (gpu_apps.py)
+                              programs holding a lot of graphics memory, or "" (gpu_apps.py),
+                              and for the Outputs window's wizard (#963) "projector_screens":
+                              [{"n", "name", "x", "y", "width", "height", "app": the app's own
+                              window is on it}] as Identify numbers them, "projector_error":
+                              why there are no projector windows here, or null,
+                              "projectors": the pane's list of the patch's projectors
+                              (Host.projector_list, #967), "other_outputs": the Outputs that
+                              send the whole picture (Host.other_outputs, #975), and
+                              "patches_opened": how many patches have been opened (Host)
   GET  /api/state?since=<token>   the page's poll (page_state.py, #508): what changed in the state
                               since the poll that gave `token` (none, or another app's: everything):
                               {"since": the next token, "full", "parts": {top-level key: value},
@@ -114,10 +122,14 @@ HTTP API (JSON in and out):
                               first Output): that Output at full resolution, read back for
                               FULL_PREVIEW_HOLD seconds after its page last asked; X-Frame: the
                               frame it shows (404 until there is one, and for what isn't an Output)
-  POST /api/control           {"address", "args"}: Host.apply_control_message, as OSC does (so
+  POST /api/control           {"address", "args", "hand"? (the Outputs window's eye: refused for a
+                              locked surface)}: Host.apply_control_message, as OSC does (so
                               feedback follows); answers {"ok", "frame"}: the change is in every
                               frame after `frame`
   POST /api/canvas            {"width", "height"}: run the patch at that canvas; {"ok", "frame"}
+  GET  /api/canvas/cost       ?width=5760&height=1080: what a canvas of that size takes in graphics
+                              memory (Host.canvas_cost), for the canvas dialog; {"ok", "says",
+                              "warning"}
   GET  /api/canvas/wizard     ?aspect=3:1&feed=projectors&across=3&down=1&projector=1920x1080&overlap=240
                               (or feed=controller&input=3840x2160): the Canvas wizard
                               (App.canvas_wizard): the canvas to draw for that surface and feed
@@ -140,14 +152,29 @@ HTTP API (JSON in and out):
                               The running patch is still kept as last_patch.json (settings.py)
   POST /api/full_screen/check {"display"}: {"ok", "name", "ui"}: the display a Full Screen's
                               display names, and whether the app's own window is on it
-  POST /api/edit              {"edits": [...]}: live edits to the running patch (edits.py), applied
+  POST /api/edit              {"edits": [...], "outputs"?}: live edits to the running patch (edits.py), applied
                               together between frames (Host.apply_edits); {"ok", "frame", "added":
                               the ids of the instances it added} (the frame: in every frame after
                               it) or {"ok": false, "error"}: nothing changed. A batch that gives
                               a box a position pins the boxes without one where they are drawn
                               (node_graph.pins), so they don't move below it.
                               [{"op": "undo"}] or [{"op": "redo"}]: the node graph's Undo and Redo
-                              (graph_history.py; state's "history" names their steps)
+                              (graph_history.py; state's "history" names their steps). "outputs":
+                              true on one made in the Outputs window: a step of that window's Undo,
+                              [{"op": "outputs_undo"}] and [{"op": "outputs_redo"}] (outputs_undo.py),
+                              whose answer adds "stepped": {"ids": the Viewport Outs changed, "what":
+                              the node graph's step taken, "passed": one that couldn't be}
+  POST /api/output/add        {"picture": [instance, output], "over": "screen" or one of
+                              sends.FEEDS, "screen": {"name", "x", "y", "width", "height"} for a
+                              screen, {} for a window}: + Add output (new_output.py, #975): a Viewport
+                              Out, wired and placed, one Undo -> {"ok", "id", "frame"}
+  POST /api/output/place      {"id": a Full Screen's}: Place on canvas, a Viewport Out in its place
+                              on the same display (new_output.place_edits), one Undo ->
+                              {"ok", "id", "frame"}
+  POST /api/map_pointer       {"id", "at": [x, y] or null}: the Outputs window's mouse over that
+                              Mapping's Output view, as shares of its output, for edit mode to
+                              draw on the wall (Host.map_pointer, #962); null: gone. Taken at
+                              the start of the next frame: {"ok"}
   POST /api/edit_lock         {"locked"}: lock editing on air, or unlock it until the Outputs have
                               gone off air (edit_lock.py): {"ok", "edit_lock"}. While it is locked,
                               whatever would rebuild the running patch is refused: such an edit,
@@ -174,11 +201,11 @@ HTTP API (JSON in and out):
                               (Host.clear_blend) -> {"ok", "frame", "mappings"}
   GET  /api/scan/coverage.png ?projectors=<key>,<key>: their coverage (Host.coverage_view)
   GET  /api/scan/markers.png  the printed corner markers' page (scan.marker_sheet)
-  GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: the Canvas view's Overlap
+  GET  /api/canvas/overlap.png ?picture=<instance id>&v=<stamp>: All outputs' Overlap
                               picture of that input picture (Host.overlap; picture empty: the
                               surfaces taking nothing), grey: each pixel's value 64 × how many
                               Mappings show it (255: 4 or more); hide=<id>,<id>: Mappings left out (the
-                              Canvas view's hidden ones, #465); v, the page's stamp of the regions it shades, is not read
+                              window's hidden ones, #465); v, the page's stamp of the regions it shades, is not read
   POST /api/mapping           a Mapping's mapping files (mapping.py, .lsmap in the settings folder's
                               mappings folder): {"action": "list"} -> {"ok", "names"}; {"action":
                               "save" | "load", "instance", "name"} -> {"ok", "name", "frame"};
@@ -298,12 +325,13 @@ HTTP API (JSON in and out):
                               following the last Preview show it; {"ok"} or {"ok": false, "error"}
   POST /api/select            {"instance", "show"?}: a box selected in a node graph (App.select): the last
                               Preview too, and the Parameters pane's tab shows (a Mapping's:
-                              the Mapping pane's; a Matrix's: the Matrix pane's; "show": false,
-                              as a click in the Canvas view sends: no tab changes); state's
+                              the Outputs window's; a Matrix's: the Matrix pane's; "show": false,
+                              as a click in that window sends: no tab changes); state's
                               "selection" ({"instance", "n"}) tells every window, whose Parameters
                               pane shows that box alone; "instance": null, none selected
-  GET  /api/viewers           a WebSocket: the Viewer panes' pictures (viewer_feed.py has its
-                              messages); the panes a page shows go in Host.watch, so they run
+  GET  /api/viewers           a WebSocket: the Viewer panes' pictures and the Outputs window's
+                              (viewer_feed.py has its messages); what a page shows goes in
+                              Host.watch, so it runs
   GET  /api/update            the update check (updater.Updater.status): what it found, whether
                               one has finished ("checked") and "check_on_start"
   POST /api/gpu_apps/dismiss  {}: hide state's "gpu_apps" note until the app starts again; {"ok"}
@@ -339,7 +367,8 @@ HTTP API (JSON in and out):
                               "qrs": an SVG of each URL's QR code} (App.controller_status) or
                               null before frames run; "now_playing": {"on", "port", "code"} (settings.read_now_playing:
                               the read-only page, #905), "now_playing_default", "now_playing_serving": {"running",
-                              "port", "error", "urls", "viewers", "qrs"} (App.now_playing_status) or null; "touchosc_rig":
+                              "port", "error", "urls", "viewers", "qrs", "timers": [{"name", "urls", "qrs"}], each Countdown's
+                              stage timer} (App.now_playing_status) or null; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
@@ -449,6 +478,8 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import now_playing
+from . import outputs_undo
 from . import page_source
 from . import page_state
 from . import patch as patch_file
@@ -567,6 +598,7 @@ from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
 from .now_playing import Reader
 from .now_playing_page import NowPlayingPage
+from .now_playing_page import timer_url
 from .old_names import Names
 from .osc import ADDRESS_HELP
 from .osc import OSC_PORT
@@ -578,6 +610,8 @@ from .preview import Previews
 from .ptz import PtzService
 from .receives import SYSTEMS as RECEIVE_SYSTEMS
 from .sends import SYSTEMS
+from .sends import feed_labels
+from .sends import video_system
 from .served_layout import ServedLayout
 from .services import FullScreenService
 from .services import NdiService
@@ -595,6 +629,7 @@ from .version import APP_VERSION
 from .viewer_feed import GpuReadback
 from .viewer_feed import ViewerFeed
 from .viewer_feed import accept_key
+from .viewer_feed import mapping_pictures
 from .viewers import FOLLOWS_LABELS
 from .viewers import is_viewer
 from .web_controller import PORT as CONTROLLER_PORT
@@ -620,7 +655,7 @@ PASTE_COMPILE_WAIT = 120        # seconds Paste Shadertoy shader waits for a pas
 FULL_PREVIEW_HOLD = 2.0         # seconds an Output's full preview is read after its page last asked
 FULL_KEY = "full:"              # the previews' key of an Output's full preview: "full:<id>"
 CANVAS_SIZES = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160], [1080, 1920]]   # Edit > Canvas size; any
-                                # other, 1 to MAX_CANVAS a side, under Custom… (host.canvas_size)
+                                # other, up to what the card draws a side, under Custom… (App.max_canvas)
 CONTROL_ADDRESSES = {           # the control addresses the page sends to (the Host's)
     "param": PARAM_ADDRESS, "tap": TAP, "beats_per_bar": BEATS_PER_BAR, "quantize": QUANTIZE_ADDRESS, "clock_priority": CLOCK_PRIORITY,
     "restart_on_bar": RESTART_ON_BAR,                                 # <1|0> (#529)
@@ -687,6 +722,8 @@ def parameter(p, value, values=None):
            **({"multiline": True} if p.multiline else {})}
     span = values.range(p) if values is not None and p.type == "float" else p.range
     if values is not None:
+        if p.follows:
+            out["following"] = p.id not in values.overrides     # never set here: it is the host's
         out["modulatable"] = values.modulatable(p)
         mod = values.mods.get(p.id)
         if mod is not None:
@@ -775,7 +812,8 @@ class _Server(ThreadingHTTPServer):
 
 # Posts that change nothing a poll's slow parts are built from (page_state.py): a control message tells
 # the host's listeners itself (Host.revision), and the rest only ask (some every half second).
-ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy"})
+ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy",
+                          "/api/map_pointer"})
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
 
 
@@ -1192,11 +1230,16 @@ class App:
         return [o for o, until in list(self._full_until.items()) if until > now]
 
     def _viewers(self, host, readback, n):
-        """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows and
-        the Outputs in a full preview), and the Viewer feed asks for the pictures that are due
-        (it sends them before the next frame is drawn: before_frame)."""
-        host.watch(list(self.viewer_feed.shown()) + self._full_shown() + self.controller_feed.watched())
-        self.viewer_feed.request(readback, host.graph, host.viewers(), n)
+        """Every frame: what the window shows runs (Host.watch: the Viewer panes a page shows, the
+        Mappings whose pane shows a picture and the Outputs in a full preview), and the Viewer feed
+        asks for the pictures that are due (it sends them before the next frame is drawn:
+        before_frame)."""
+        shown = self.viewer_feed.shown()
+        with host.lock:
+            maps = mapping_pictures(shown, host.graph.instances if host.graph is not None else {})
+        host.watch([k for k in shown if k not in maps] + [m["mapping"] for m in maps.values() if m["shows"]]
+                   + self._full_shown() + self.controller_feed.watched())
+        self.viewer_feed.request(readback, host.graph, {**host.viewers(), **maps}, n)
 
     def _preview_sizes(self, host):
         """{key: (instance id, box)} of the previews to read back now: the thumbnails due and the
@@ -1238,7 +1281,7 @@ class App:
     # ------------------------------------------------------------ what the page asks
     def config(self):
         return {"title": TITLE, "host_error": self.host_error, "canvas_sizes": CANVAS_SIZES,
-                "max_canvas": MAX_CANVAS, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
+                "max_canvas": self.max_canvas, "stage_white_range": list(STAGE_WHITE_RANGE), "stage_white_default": STAGE_WHITE, "max_beats_per_bar": MAX_BEATS_PER_BAR,
                 "quantizes": QUANTIZE_SHORT,                          # the global Quantize's, {value: name}
                 "control": CONTROL_ADDRESSES, "addresses": ADDRESS_HELP, "preview_fps": PREVIEW_FPS,
                 "keys": keys.table(),       # the Global keys work before the menu loads (the menu keeps it fresh)
@@ -1258,11 +1301,15 @@ class App:
                            "names": dict(layout.PANE_NAMES), "default": layout.default(layout.panes_for([]))},
                 "router": {"buses": list(BUSES), "names": dict(BUS_NAMES)},
                 "bypass": BYPASS.id,            # the host's Bypass parameter, switched from a card's header (#397)
-                "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Mapping pane's arrow keys,
+                "mapping": {"nudge": dict(mapping_module.NUDGE),       # the Outputs window's arrow keys,
+                            "pointer_hold": mapping_module.POINTER_HOLD,  # how long its mouse stays on the wall,
                             "mesh_most": mesh_module.MOST,            # and its mesh's rows and columns,
-                            "palette": list(mapping_module.PALETTE)},  # the Mapping colours (#461) the Canvas view offers
+                            "snap_lines": list(mapping_module.SNAP_LINES),   # where its drags snap (#960),
+                            "palette": list(mapping_module.PALETTE),   # the Viewport Out colors (#461) the Output list offers,
+                            "feeds": {k: v for k, v in feed_labels(video_system()).items() if k != "nothing"}},   # and what a new one sends over
                 "clock_names": dict(CLOCK_NAMES),
-                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS},
+                "choice_labels": {**QUANTIZE_LABELS, **FOLLOWS_LABELS, **history_module.LABELS, **COUNTDOWN_LABELS,
+                                  **feed_labels(video_system())},
                 "graph_box": dict(node_graph.BOX), "graph_tidy_tip": node_graph.TIDY_TIP,   # the node graph's boxes
                 "version": APP_VERSION, "settings_folder": os.path.abspath(self.folder),
                 "log_folder": logfile.folder(self.folder),      # Help > Show the log folder (#347)
@@ -1553,11 +1600,16 @@ class App:
         if graph is None:                               # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
                     "interface": dict(self.interface), "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches)}
+        selection = dict(self.selection)        # read before the boxes, so the one it names is among them
         kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
         try:
-            return self._state(host, kept)
+            return self._state(host, kept, selection)
+        except ValueError:
+            if host.graph is graph:
+                raise
         finally:
             kept.end()
+        return self.state(kept)         # an instance was removed as it was being read: read what is there now
 
     def poll_state(self, since=None):
         """GET /api/state?since=<token>: what changed in the state since the poll that gave the
@@ -1568,7 +1620,7 @@ class App:
             self._deltas.update(self.state(self._kept))
             return self._deltas.since(since)
 
-    def _state(self, host, kept):
+    def _state(self, host, kept, selection):
         """state()'s work with a host. Slow parts (kept.slow, kept.listed) are what tells the
         host's listeners, or a page's post, when it changes; everything else is read now."""
         status, patch = host.status(), kept.slow("patch", host.patch)
@@ -1601,7 +1653,8 @@ class App:
                                  inst.manifest.triggers) else {}),          # its Take or Auto armed (#395, #167)
                               "bypassed": bool(inst is not None and host.graph.bypassed(inst)),
                               "output": status["outputs"].get(raw["id"]),
-                              "sends_over": SYSTEMS[inst.send.system or host.sends.system] if is_output and not full_screen else None,
+                              "sends_over": SYSTEMS.get(inst.send.system_over(inst, inst.values.targets))
+                                            if is_output and not full_screen else None,
                               **({"names_output": "output", "outputs": [{"name": o, "label": name} for o, name in outputs]}
                                  if inst and is_viewer(inst) else {}),
                               **({"full_screen": True, "names_display": "display",
@@ -1649,9 +1702,14 @@ class App:
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
-                "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
+                "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": selection,
                 "thumbs_paused": self.thumbs_paused,
                 "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
+                "projector_screens": [dict(s, app=s["name"] in host.sends.projectors.app_screens)
+                                      for s in host.sends.projectors.screen_list()],
+                "projectors": host.projector_list(),
+                "other_outputs": host.other_outputs(),
+                "projector_error": host.sends.projectors.why_not(), "patches_opened": host.patches_opened,
                 "graph": kept.slow("graph", lambda: node_graph.describe(host, kept)),
                 "history": host.history(), "copied": host.copied(), "perform": kept.slow("perform", host.perform),
                 "cues": host.cues(),
@@ -1692,7 +1750,7 @@ class App:
                     for p, value in zip(manifest.parameters, values)]
         if v.mods or manifest.plugin is not None or memory:
             return rows()           # a modulated value moves every frame; a plugin renames its own; memory in use
-        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges)), rows)
+        return kept.memo(("params", inst.id), (manifest, values, dict(v.ranges), set(v.overrides)), rows)
 
     def viewer_state(self, host):
         """The patch's Viewers as the page shows them: [{"id", "name", "follows", "follows_label"
@@ -2065,8 +2123,8 @@ class App:
     @needs_host
     def select(self, host, instance_id, show=True):
         """A box selected in a node graph: it becomes the last Preview, the Parameters pane's tab
-        (a Mapping's: the Mapping pane's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
-        pane stays hidden; show False, a Mapping picked in the Canvas view, which shares that
+        (a Mapping's: the Outputs window's, which edits it; a Matrix's: the Matrix pane's) shows if it is in a tab group (a hidden
+        pane stays hidden; show False, a Mapping picked in the Outputs window, whose
         tab group (#463): every tab stays as it is), and every window's page sees
         the selection ("selection" in state: n counts them) and scrolls its Parameters pane to it.
         A Group's box (groups.py): its first output's instance becomes the last Preview, and the
@@ -2105,13 +2163,28 @@ class App:
         return answer
 
     @needs_host
-    def control(self, host, address, args):
-        ok = host.apply_control_message(str(address), list(args))
+    def control(self, host, address, args, hand=False):
+        ok = host.apply_control_message(str(address), list(args), hand=hand)
         return {"ok": ok, "frame": self.frame}  # read after: the change is in every frame after this one
+
+    @property
+    def max_canvas(self):
+        """The most px a side a canvas may be: what the host's card draws (MAX_CANVAS: no host)."""
+        return MAX_CANVAS if self.host is None else self.host.max_canvas
+
+    @needs_host
+    def canvas_cost(self, host, width, height):
+        """GET /api/canvas/cost, for the canvas dialog as a size is typed: {"ok", "says",
+        "warning"} (Host.canvas_cost), or {"ok": false, "error"} for what isn't a canvas."""
+        try:
+            size = canvas_size(width, height, host.max_canvas)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, **host.canvas_cost(size)}
 
     def set_canvas(self, width, height):
         try:
-            w, h = canvas_size(width, height)
+            w, h = canvas_size(width, height, self.max_canvas)
         except ValueError as e:
             return {"ok": False, "error": str(e)}
 
@@ -2144,15 +2217,16 @@ class App:
         "native", "bars" (a controller's, canvas_wizard.input_fit)} or None, "recommend"
         (canvas_wizard.recommend), "outputs": [{"id", "name", "kind", "size", "region", "scale" now
         and "scale_set" at the canvas recommended: [across, down], or None but for a Mapping}],
-        "rate_setting"} or {"ok": false, "error"}. The frame rate is File > Settings' (Automatic:
-        the fastest it offers), its headroom Settings' too."""
+        "rate_setting", "warning": why the patch's pictures may not fit the card's free memory at the
+        canvas its Set button sets (Host.canvas_cost), or None} or {"ok": false, "error"}. The frame
+        rate is File > Settings' (Automatic: the fastest it offers), its headroom Settings' too."""
         wiz = canvas_wizard_module
 
         def px(text, what):
             parts = str(text or "").lower().replace("×", "x").split("x")
             if len(parts) != 2:
                 raise ValueError(f"{what} is W x H in px, such as 1920x1080, not {text!r}")
-            return canvas_size(*parts)
+            return canvas_size(*parts, most=max(MAX_CANVAS, host.max_canvas))     # (an input isn't a canvas)
         if host.graph is None:
             return {"ok": False, "error": "no patch is open"}
         try:
@@ -2187,12 +2261,12 @@ class App:
         now = time.monotonic()
         earlier = [(size, ms) for size, (ms, at_ids, when) in self.cost_at.items()
                    if at_ids == ids and size != canvas and now - when < COST_KEPT]
-        plan = wiz.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES, shape, MAX_CANVAS,
+        plan = wiz.plan(cost["gpu_ms"], cost["cpu_ms"], canvas, target, doc["headroom"], RATES, shape, host.max_canvas,
                         earlier)
         plan.update(canvas=list(canvas), gpu_error=cost["gpu_error"])
         surface = None
         if feed is not None:
-            surface = wiz.native(plan["aspect"], feed, MAX_CANVAS)
+            surface = wiz.native(plan["aspect"], feed, host.max_canvas)
             feed = {"kind": kind, "size": list(feed), "native": surface,
                     "bars": wiz.input_fit(surface, feed)["bars"] if kind == "controller" else None}
         rec = wiz.recommend(plan, surface)
@@ -2204,14 +2278,18 @@ class App:
                 if rec["size"]:
                     o["scale_set"] = list(wiz.mapping_scale(o["size"], o["region"], rec["size"]))
             outputs.append(o)
-        return {"ok": True, "plan": plan, "feed": feed, "recommend": rec, "outputs": outputs, "rate_setting": self.setting()}
+        # what Set sets: the canvas recommended, or with no GPU time to go by the surface's own px
+        to_set = rec["size"] or (surface if not plan["measured"] and plan["gpu_error"] else None)
+        warning = host.canvas_cost(tuple(to_set))["warning"] if to_set else None
+        return {"ok": True, "plan": plan, "feed": feed, "recommend": rec, "outputs": outputs, "rate_setting": self.setting(),
+                "warning": warning}
 
     @needs_host
     def mapping(self, host, body):
         """A Mapping's mapping files (POST /api/mapping): {"action": "list"} -> {"ok", "names"};
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
-        "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, for
-        the projector windows (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
+        "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, with
+        the names of the outputs there (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
         helper's "ids", "columns", "rows", "overlap" or "overlap_px", and "footprints" and "align"
         (Host.blend_plan) ->
         {"ok", "plan"}."""
@@ -2303,7 +2381,7 @@ class App:
 
     def overlap_png(self, picture, hide=""):
         """The PNG of an input picture's Overlap picture (GET /api/canvas/overlap.png), or None (no
-        such picture), leaving out the Mappings in `hide` ("a,b": the Canvas view's hidden ones): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
+        such picture), leaving out the Mappings in `hide` ("a,b": the Outputs window's hidden ones): grey, a pixel's value OVERLAP_STEP × how many Mappings show it
         (Host.overlap), at most 255 (4 or more), so a web view's colour conversion of the image,
         which can move a value by a step or two, can't turn one count into another."""
         host = self.host
@@ -2463,38 +2541,35 @@ class App:
         Settings > TouchOSC's colours, arranged by the patch's Layout document as the served
         layout is (layout_tree.exported, #838): (bytes,
         {"laid_out", "left_out", "pages", "controls", "notes"}, file name),
-        or None without a Host."""
+        or None without a Host or a patch."""
         host = self.host
         if host is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-
-        def generated():
-            patch = host.patch()
-            return (*touchosc_export.xml_for_patch(patch, dict(host.graph.instances), title, palette, host.saved_patch()),
-                    controller_layout.of(patch))
-        xml, info, section = host.read(generated)
-        data, info = layout_tree.exported(xml, info, section, palette, Locked(host))    # off the lock, as the served layout is arranged
+        taken = touchosc_export.snapshot(host)
+        if taken is None:
+            return None
+        patch, instances, saved = taken
+        xml, info = touchosc_export.xml_for_patch(patch, instances, title, palette, saved)     # off the lock, as the served layout's
+        data, info = layout_tree.exported(xml, info, controller_layout.of(patch), palette, Locked(host))
         if settings.read_osc_names(self.folder)["use_0_3"]:
             data = touchosc_export.packed(Names.of(host).xml(zlib.decompress(data).decode("utf-8")))
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
         """The layout served to TouchOSC (touchosc_serve.py): touchosc_layout's, as its XML; None
-        without a patch."""
+        without a patch. Made off the Host's lock, so frames run meanwhile (#894)."""
         host = self.host
         if host is None or host.graph is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-
-        def layout():
-            if host.graph is None:          # closed since
-                return None
-            return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title, palette,
-                                                 host.saved_patch(), thumbs=True)[0]   # TouchOSC gets no THUMB
-        return host.read(layout)
+        taken = touchosc_export.snapshot(host)
+        if taken is None:                   # closed since
+            return None
+        patch, instances, saved = taken
+        return touchosc_export.xml_for_patch(patch, instances, title, palette, saved, thumbs=True)[0]   # TouchOSC gets no THUMB
 
     def editing_refused(self):
         """Why a web controller page can't edit the layout now (the builder, ADR 0016), or "":
@@ -2631,12 +2706,19 @@ class App:
 
     def now_playing_status(self):
         """File > Settings > Now playing page: NowPlayingPage.status with "qrs", an SVG of each
-        link's QR code, or None before frames run."""
+        link's QR code, and "timers", the same for each Countdown's stage timer: [{"name", "urls",
+        "qrs"}], none while it isn't serving. None before frames run."""
         page = self.now_playing_page
         if page is None:
             return None
         out = page.status()
-        out["qrs"] = [qr.svg(url) for url in out["urls"]]
+        out["qrs"], out["timers"] = [qr.svg(url) for url in out["urls"]], []
+        for t in now_playing.timers(self.host.graph if self.host is not None else None) if out["urls"] else ():
+            urls = [timer_url(url, t["id"]) for url in out["urls"]]
+            try:
+                out["timers"].append({"name": t["name"], "urls": urls, "qrs": [qr.svg(url) for url in urls]})
+            except ValueError:              # an id too long for a QR code: the page's own link still opens it
+                log.info("no QR code for the stage timer of %s: its link is too long", t["name"])
         return out
 
     def new_now_playing_code(self):
@@ -2688,7 +2770,7 @@ class App:
         except KeyError:
             return []
 
-    def edit(self, edits):
+    def edit(self, edits, outputs=False):
         if not isinstance(edits, list):
             return {"ok": False, "error": "edits are a list"}
 
@@ -2698,15 +2780,38 @@ class App:
         def apply():
             before = set(ids())
             if node_graph.positions(edits):     # a box given a position: the boxes without one stay put (#436)
-                self.host.edit(lambda patch: node_graph.pins(self.host) + edits)
+                self.host.edit(lambda patch: node_graph.pins(self.host) + edits, outputs=outputs)
             else:
-                self.host.apply_edits(edits)
-            return self.frame, [i for i in ids() if i not in before]
+                self.host.apply_edits(edits, outputs=outputs)
+            stepped = self.host.outputs_stepped if outputs_undo.op_of(edits) is not None else None
+            return self.frame, [i for i in ids() if i not in before], stepped
         ok, result = self.on_frame_thread(apply)
         if not ok:
             return {"ok": False, "error": result}
-        frame, added = result
-        return {"ok": True, "frame": frame, "added": added}     # added: the page selects a new box (#436)
+        frame, added, stepped = result          # added: the page selects a new box (#436)
+        return {"ok": True, "frame": frame, "added": added, **({} if stepped is None else {"stepped": stepped})}
+
+    @needs_host
+    def add_output(self, host, body):
+        """POST /api/output/add (#975)."""
+        ok, result = self.on_frame_thread(lambda: (host.add_output(body.get("picture"), body.get("over"), body.get("screen")), self.frame))
+        return {"ok": True, "id": result[0], "frame": result[1]} if ok else {"ok": False, "error": result}
+
+    @needs_host
+    def place_full_screen(self, host, instance_id):
+        """POST /api/output/place."""
+        ok, result = self.on_frame_thread(lambda: (host.place_full_screen(instance_id), self.frame))
+        return {"ok": True, "id": result[0], "frame": result[1]} if ok else {"ok": False, "error": result}
+
+    @needs_host
+    def map_pointer(self, host, instance_id, at):
+        """POST /api/map_pointer (#962). Taken between frames, so it never fights a frame for the
+        host's lock, and a page that sends one at a time sends no more than one a frame."""
+        try:
+            host.at_next_frame(lambda: host.map_pointer(str(instance_id), at))
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
 
     @needs_host
     def lock_edits(self, host, locked):
@@ -3049,6 +3154,9 @@ def _handler(app):
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.shaders(q.get("q", [""])[0], q.get("hidden", [""])[0] == "1",
                                               q.get("last", [""])[0] == "1", q.get("broken", [""])[0] == "1"))
+            if path == "/api/canvas/cost":
+                q = urllib.parse.parse_qs(query)
+                return self._json(app.canvas_cost(q.get("width", [""])[0], q.get("height", [""])[0]))
             if path == "/api/canvas/wizard":
                 q = urllib.parse.parse_qs(query)
                 return self._json(app.canvas_wizard({k: v[0] for k, v in q.items()}))
@@ -3110,7 +3218,8 @@ def _handler(app):
         def _post(self, path, body):
             if path == "/api/control":
                 args = body.get("args", [])
-                return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args]))
+                return self._json(app.control(body.get("address", ""), args if isinstance(args, list) else [args],
+                                              body.get("hand") is True))
             if path == "/api/canvas":
                 return self._json(app.set_canvas(body.get("width"), body.get("height")))
             if path == "/api/last_preview":
@@ -3127,7 +3236,13 @@ def _handler(app):
             if path == "/api/patch/new":
                 return self._json(app.new_patch())
             if path == "/api/edit":
-                return self._json(app.edit(body.get("edits")))
+                return self._json(app.edit(body.get("edits"), outputs=body.get("outputs") is True))
+            if path == "/api/output/add":
+                return self._json(app.add_output(body))
+            if path == "/api/output/place":
+                return self._json(app.place_full_screen(body.get("id", "")))
+            if path == "/api/map_pointer":
+                return self._json(app.map_pointer(body.get("id", ""), body.get("at")))
             if path == "/api/edit_lock":
                 return self._json(app.lock_edits(body.get("locked") is not False))
             if path == "/api/shader":

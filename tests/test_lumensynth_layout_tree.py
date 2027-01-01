@@ -585,9 +585,9 @@ def test_a_layout_that_cant_be_read_or_written_exports_the_generators_file_too(r
     assert data == made and info == {**plain, "notes": ["The patch's controller layout can't be shown: a node of type 42 isn't known here"]}
 
 
-def test_the_app_arranges_the_export_off_the_hosts_lock(tmp_path, monkeypatch):
-    """Only the generating reads the Host: arranging a layout takes as long again, and no frame
-    lands while the Host is held."""
+def test_the_app_makes_and_arranges_the_export_off_the_hosts_lock(tmp_path, monkeypatch):
+    """Only copying the patch holds the Host (#894): making a layout and arranging it each take
+    long, and no frame lands while the Host is held."""
     app = InProcess(str(tmp_path), None, draw=False, advertise=False)
     held, seen = [], {}
     section = {"version": 1, "pages": [{"id": "p", "title": "P", "menu": "inputs", "ownership": "edited"}]}
@@ -599,6 +599,10 @@ def test_the_app_arranges_the_export_off_the_hosts_lock(tmp_path, monkeypatch):
         finally:
             held.pop()
 
+    def patch():
+        seen["copied"] = bool(held)
+        return {"instances": [], controller_layout.FIELD: section}
+
     def xml_for_patch(patch, instances, title, palette=None, saved=None):
         seen["generated"] = bool(held)
         return "<lexml/>", {"left_out": []}
@@ -608,10 +612,9 @@ def test_the_app_arranges_the_export_off_the_hosts_lock(tmp_path, monkeypatch):
         return b"file", {**info, "notes": []}
     monkeypatch.setattr(touchosc_export, "xml_for_patch", xml_for_patch)
     monkeypatch.setattr(layout_tree, "exported", exported)
-    app.host = SimpleNamespace(read=read, patch=lambda: {"instances": [], controller_layout.FIELD: section},
-                               saved_patch=lambda: None, graph=SimpleNamespace(instances={}))
+    app.host = SimpleNamespace(read=read, patch=patch, saved_patch=lambda: None, graph=SimpleNamespace(instances={}))
     assert app.touchosc_layout() == (b"file", {"left_out": [], "notes": []}, "MagicLumenSynth.tosc")
-    assert seen == {"generated": True, "arranged": False, "section": section}
+    assert seen == {"copied": True, "generated": False, "arranged": False, "section": section}
 
 
 def a_move(fresh):

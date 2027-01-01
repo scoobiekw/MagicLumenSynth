@@ -170,30 +170,34 @@ def seen(graph):
     return {iid for iid, _ in sent(graph)}
 
 
-def sent(graph):
+def sent(graph, without=()):
     """seen, with the way there: {(instance id, output port; None for an Output's own): {input port:
     the (instance id, output port) wire it takes its picture from this frame}} of everything an
-    Output sends (now_playing.py walks it for where a Media shows)."""
+    Output sends (now_playing.py walks it for where a Media shows). The Routers `without` (ids) are
+    taken to show nothing: what is missing then is on air only through them (Graph.retaken)."""
     found = {}
     todo = [(iid, None) for iid in _outputs(graph)]
     while todo:
         key = todo.pop()
         if key in found or key[0] not in graph.instances:
             continue
-        found[key] = feeds = _feeds(graph, graph.instances[key[0]], key[1])
+        found[key] = feeds = _feeds(graph, graph.instances[key[0]], key[1], without)
         todo += [w for w in feeds.values() if w not in found]
     return found
 
 
-def _feeds(graph, inst, port):
+def _feeds(graph, inst, port, without=()):
     """{input port: the (instance id, output port) wire} inst's output `port` (None: every output)
-    takes its picture from this frame: _reads, by port."""
+    takes its picture from this frame: _reads, by port. None for a Router of `without`, but for a
+    bypassed one: that shows its main input whatever it selects."""
     if viewers.is_viewer(inst):
         return {}
     if graph.passes_through(inst):
         main = inst.manifest.main_input
         return {main: tuple(inst.wires[main])} if main in inst.wires else {}
     if routers.of(inst) is not None:
+        if inst.id in without:
+            return {}
         chosen = graph.selected(inst)
         shown = set(chosen.values()) if port is None else {chosen.get(port)}
         inputs = inst.manifest.input_ids

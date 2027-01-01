@@ -21,19 +21,19 @@ the node graph by File > Shader manager…), the OSC monitor ("monitor", MagicLu
 latest OSC messages and mapped MIDI and controller controls, messages.ControlMonitor; the same,
 shown below the node graph by View > OSC monitor), Now playing ("now_playing", MagicLumenSynth#905:
 the running Media and their time remaining, now_playing.py; the same, shown below the parameters by
-View > Now playing), the cue list ("cues", cues.py; the same, by View > Cues), the Mapping editor ("mapping", #66: only in a patch with a Mapping; it joins beside
+View > Now playing), the cue list ("cues", cues.py; the same, by View > Cues), the Outputs window ("mapping", #66: only in a patch with a Viewport Out; it joins beside
 the parameters, both kept at least their minimum width (MIN_WIDTH, at the window's WINDOW_WIDTH) by
 taking room from the rest of their row, or as their tab with no room there: MagicLumenSynth#409), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
-the parameters, and follows the selected Matrix as the Mapping pane follows the selected Mapping),
-the Canvas view ("canvas", MagicLumenSynth#463, docs/adr/0011: every Mapping's input regions over
-one picture; only in a patch with a Mapping, it joins the Mapping pane's tab group behind it, or
-hidden with it while that is hidden),
+the parameters, and follows the selected Matrix as Outputs follows the selected Viewport Out),
 the Perform view ("perform", MagicLumenSynth#403: perform.py; only once a parameter is picked for
 it, joining left of the parameters) and one per Viewer ("viewer:<instance id>"). A layout saved before the node graph
 gets its pane at the bottom of the main window; one saved with the old main view ("view", which
 Viewers replaced) opens without it, as with any pane that is gone. The Looks pane ("looks") is
 retired into the Group library's (MagicLumenSynth#246): a layout or a change naming it means
-"groups" (RETIRED), so saved layouts and bundled patches open with the Group library there.
+"groups" (RETIRED), so saved layouts and bundled patches open with the Group library there. So is
+the Canvas view ("canvas"), into the Outputs window that shows what it did (MagicLumenSynth#974):
+a layout with either has the one window in its place, and one with both where Outputs was, unless
+only the Canvas view was shown.
 
 A tab group has two panes or more (one left is a plain pane). A hidden pane is in no window: its
 record says where it was (its window and where that was on screen, the pane it was beside and on
@@ -51,25 +51,23 @@ import math
 
 MAIN = "main"
 FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing", "cues")
-OPTIONAL = ("mapping", "canvas", "matrix", "perform")    # panes only some patches have (the Mapping editor and the
-                                                # Canvas view, the Matrix grid, the Perform view once a parameter is
-                                                # picked for it, MagicLumenSynth#403)
+OPTIONAL = ("mapping", "matrix", "perform")     # panes only some patches have (the Outputs window, the Matrix grid,
+                                                # the Perform view once a parameter is picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
-              "mapping": "Mapping", "canvas": "Canvas", "matrix": "Matrix", "perform": "Perform",
+              "mapping": "Outputs", "matrix": "Matrix", "perform": "Perform",
               "shaders": "Shader manager", "monitor": "OSC monitor", "now_playing": "Now playing", "cues": "Cues"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right"),
                  "monitor": ("graph", "bottom"), "now_playing": ("parameters", "bottom"), "cues": ("parameters", "bottom")}    # a layout gains these hidden, shown beside
-RETIRED = {"looks": "groups"}       # a pane id that is gone: {old: the pane that took its place}
+RETIRED = {"looks": "groups", "canvas": "mapping"}      # a pane id that is gone: {old: the pane that took its place}
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom"), "perform": ("parameters", "left")}     # a layout gains these beside that pane, where it shows
-JOINS_BEHIND = {"canvas": "mapping"}    # a layout gains these as a tab behind that pane (hidden with it, if it is)
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"
 DIRECTIONS = ("row", "column")
 SIDES = {"left": ("row", 0), "right": ("row", 1), "top": ("column", 0), "bottom": ("column", 1)}
 MIN_SHARE = 0.02                    # a pane keeps at least this share of its split
 WINDOW_WIDTH = 1400                 # the main window's width as it opens (window.py), in pixels: what a pane
                                     # joining beside another is fitted to (MagicLumenSynth#409)
-MIN_WIDTH = {"parameters": 300, "mapping": 320, "canvas": 320}     # a pane narrower than this (pixels) is too narrow to use
+MIN_WIDTH = {"parameters": 300, "mapping": 320}     # a pane narrower than this (pixels) is too narrow to use
 DEFAULT_MIN_WIDTH = 160                             # ... for one not named there
 OPS = ("move", "tab", "untab", "activate", "hide", "show", "hide_window", "show_window", "window", "dock",
        "close_window", "resize", "bounds", "reset")
@@ -80,9 +78,9 @@ class LayoutError(ValueError):
 
 
 def panes_for(viewer_ids, mapping=False, matrix=False, perform=False):
-    """The panes a patch with these Viewers has (and the Mapping editor and the Canvas view, for one with a Mapping;
+    """The panes a patch with these Viewers has (and the Outputs window, for one with a Viewport Out;
     the Matrix grid, for one with a Matrix; the Perform view, for one with parameters picked for it)."""
-    return (list(FIXED) + (["mapping", "canvas"] if mapping else []) + (["matrix"] if matrix else [])
+    return (list(FIXED) + (["mapping"] if mapping else []) + (["matrix"] if matrix else [])
             + (["perform"] if perform else [])
             + [VIEWER_PANE_PREFIX + v for v in viewer_ids])
 
@@ -223,7 +221,7 @@ def normalize(layout, panes):
     if not isinstance(layout, dict) or not isinstance(layout.get("windows"), list):
         return default(panes)
     for old, new in RETIRED.items():
-        layout = _rename_pane(layout, old, new)
+        layout = _retire(layout, old, new)
     known, placed, windows, seen = set(panes), set(), [], set()
     raw = [w for w in layout["windows"] if isinstance(w, dict) and isinstance(w.get("id"), str)]
     raw.sort(key=lambda w: w["id"] != MAIN)              # the main window first, its panes kept first
@@ -248,14 +246,6 @@ def normalize(layout, panes):
         if p not in placed and p in STARTS_HIDDEN:     # a layout without it: shown from Window
             near, side = STARTS_HIDDEN[p]
             hidden.append({"pane": p, "window": MAIN, "near": near, "side": side})
-            placed.add(p)
-        elif p not in placed and p in JOINS_BEHIND and _find_any({"windows": windows}, JOINS_BEHIND[p]):
-            _join_tabs({"windows": windows}, p, JOINS_BEHIND[p], show=False)
-            placed.add(p)
-        elif p not in placed and p in JOINS_BEHIND and any(h["pane"] == JOINS_BEHIND[p] for h in hidden):
-            near = next(h for h in hidden if h["pane"] == JOINS_BEHIND[p])
-            hidden.append({"pane": p, "tab": near["pane"],      # shown before it: where it was
-                           **{k: near[k] for k in ("window", "near", "side", "bounds") if k in near}})
             placed.add(p)
         elif p not in placed and p in JOINS_BESIDE and _find_any({"windows": windows}, JOINS_BESIDE[p][0]):
             _join_beside({"windows": windows}, p, *JOINS_BESIDE[p])
@@ -465,14 +455,12 @@ def _tab(layout, pane, to):
     _join_tabs(layout, pane, to)
 
 
-def _join_tabs(layout, pane, to, show=True):
-    """Put a pane (in no window now) into another's tab group, showing it (or, show False, keeping
-    the tab the group shows)."""
+def _join_tabs(layout, pane, to):
+    """Put a pane (in no window now) into another's tab group, showing it."""
     w = _find_any(layout, to)
     path = list(_find(w["root"], to))
     leaf = _at(w["root"], path)
-    active = pane if show else leaf.get("active", to)
-    w["root"] = _replace(w["root"], path, _tabs(_panes(leaf) + [pane], active))
+    w["root"] = _replace(w["root"], path, _tabs(_panes(leaf) + [pane], pane))
 
 
 def _untab(layout, pane):
@@ -727,6 +715,44 @@ def rename(layout, old, new):
     if not isinstance(layout, dict):
         return layout
     return _rename_pane(layout, VIEWER_PANE_PREFIX + old, VIEWER_PANE_PREFIX + new)
+
+
+def _retire(layout, old, new):
+    """The layout (a copy) with pane `old`, which is gone, as `new`. With both in it, `new` is where it
+    was itself, showing if either tab of one group did, unless only `old` was in a window."""
+    out = copy.deepcopy(layout)
+    shown = [p for w in out["windows"] if isinstance(w, dict) for p in _named(w.get("root"))]
+    away = [h for h in out["hidden"] if isinstance(h, dict)] if isinstance(out.get("hidden"), list) else []
+    gone = new if old in shown and new not in shown else old        # whose place isn't the one kept, with both there
+    for w in out["windows"]:
+        if isinstance(w, dict) and new in shown:
+            w["root"] = _drop_name(w.get("root"), old, new)
+    if new in shown or any(h.get("pane") == new for h in away):
+        out["hidden"] = [h for h in away if h.get("pane") != gone]
+    return _rename_pane(out, old, new)
+
+
+def _named(node):
+    """The panes a saved node names, whatever else is wrong with it."""
+    if not isinstance(node, dict):
+        return []
+    if "pane" in node:
+        return [node["pane"]]
+    if isinstance(node.get("tabs"), list):
+        return list(node["tabs"])
+    return [p for c in node.get("children") or [] for p in _named(c)] if isinstance(node.get("children"), list) else []
+
+
+def _drop_name(node, old, new):
+    """The saved node with `old` a pane _clean() drops, for `new` to stay where it is."""
+    if not isinstance(node, dict):
+        return node
+    if isinstance(node.get("tabs"), list):
+        left = [p for p in node["tabs"] if p != old]
+        return {**node, "tabs": left, "active": new if node.get("active") == old and new in left else node.get("active")}
+    if isinstance(node.get("children"), list):
+        return {**node, "children": [_drop_name(c, old, new) for c in node["children"]]}
+    return _pane(None) if node.get("pane") == old else node
 
 
 def _rename_pane(layout, old, new):

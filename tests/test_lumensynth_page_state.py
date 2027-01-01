@@ -335,6 +335,27 @@ def test_a_parameter_set_from_the_page_reaches_every_window(app, no_net):
     assert "graph" not in main.last["parts"]
 
 
+def test_a_box_added_and_selected_as_a_poll_is_read_is_named_only_once_it_is_listed(app, no_net, monkeypatch):
+    """The page follows a selection once: named in a state without its box, it was lost (#963)."""
+    was, added = app.outputs, []
+
+    def outputs(host):                                      # read after the boxes are, before the rest
+        if not added:
+            added.append(app.edit([{"op": "add_instance", "instance": {"module": "pattern", "id": "late1"}}]))
+            assert app.select("late1")["ok"]
+        return was(host)
+    page = Page(app)
+    monkeypatch.setattr(app, "outputs", outputs)
+    try:
+        for _ in range(2):
+            page.poll()
+            named, listed = page.state["selection"]["instance"], [i["id"] for i in page.state["instances"]]
+            assert named != "late1" or "late1" in listed
+        assert added[0]["ok"] and named == "late1"
+    finally:
+        assert app.edit([{"op": "remove_instance", "id": "late1"}])["ok"]
+
+
 def test_a_parameter_set_over_osc_reaches_the_page(app, no_net):
     page = Page(app)
     check(app, page)

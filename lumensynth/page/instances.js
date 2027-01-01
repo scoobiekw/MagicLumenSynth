@@ -50,7 +50,7 @@ function shortLabelField(id) {
 async function coverOk(display) {
   const r = await api("/api/full_screen/check", {display});
   return !r.ui || confirm(`${r.name} is the display MagicLumenSynth's window is on: Full Screen will cover it.\n\n`
-                          + "Ctrl+Shift+D switches Full Screen off again.\n\nCover it?");
+                          + "Ctrl+Shift+D switches every projector off again.\n\nCover it?");
 }
 // A pick (select.pick) beside a text field: a blank first entry, then `options`.
 // A text field's suggestions (its datalist) and the pick beside it, `kind` ("sources", "fonts",

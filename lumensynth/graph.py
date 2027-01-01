@@ -183,6 +183,7 @@ from . import on_air
 from . import routers
 from .clock import ClockReading
 from .gl_pool import Pool
+from .gl_pool import texture_bytes
 from .manifest import BYPASS
 from .manifest import HALF_SIZE
 from .manifest import HISTORY_PRECISION
@@ -645,11 +646,14 @@ class Graph:
         self.drawn = {}         # instance id -> the number of its pass's last draw (what reads it holds on it)
         self.aired = set()      # those an Output sends (on_air.seen), set before a frame's passes: the tally (#396)
         self.sent = {}          # and the way there (on_air.sent): a new dict each frame, so any thread may read it
+        self.retaken = set()    # the Bus routers a Take cut to the input they were on (the Host's, each frame)
+        self.recut = set()      # those on air only through one of them: it cut from them, and back to them
         self.lit = set()        # those on air or previewed, the warm-up aside: the rest's tally is idle
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
         self.map_selected = {}  # Mapping id -> the surface its editor has selected (the Host's)
         self.map_marks = {}     # Mapping id -> its editor's selected points, {"points", "keystone"} (the Host's)
+        self.map_pointer = None     # the Outputs window's mouse on a wall, a mapping.Pointer (the Host's)
         self.scan_patterns = {}     # Mapping id -> the scan.Pattern a camera-mapping scan shows on it (the Host's)
         self.history_budget = history.DEFAULT_BUDGET     # bytes the histories may take (the Host's)
         self.frame = 0          # frames run (history.Ring.begin tells one from the next)
@@ -969,6 +973,25 @@ class Graph:
                   if isinstance(s, SendService) and s.texture is not None]
         return [(tuple(t.size), t.dtype) for t in found]
 
+    def canvas_bytes(self, size):
+        """About what this patch's own pictures would take on a canvas of `size`, in bytes: each
+        instance's wires that are read (every module's: a patch load draws them all), the copies
+        its feedback wires carry, its pass targets, and the frame each Output of the canvas's size
+        encodes. Not the histories (History budget holds those) nor a Mapping's or Combine's own
+        frame, whose size is its own."""
+        total = 0
+        for inst in self.instances.values():
+            at = half_size(size) if self.halved(inst) else tuple(size)
+            for port in inst.manifest.outputs:
+                if (inst.id, port.id) in self.watched:
+                    dtype = self._dtype(port.kind)
+                    total += texture_bytes(size, dtype) + (texture_bytes(at, dtype) if at != tuple(size) else 0)
+            total += sum(texture_bytes(*shape) for shape in target_shapes(inst.manifest, at))
+            total += sum(texture_bytes(size, "f1") for s in inst.services
+                         if isinstance(s, SendService) and s.canvas_sized)
+        return total + sum(texture_bytes(size, self._dtype(self.instances[iid].outputs[port].kind))
+                           for iid, port in self.previous)
+
 
     def adopt(self, instances):
         """Take `instances` ({id: Instance}, built from the same patch as this graph's, as
@@ -998,6 +1021,7 @@ class Graph:
             # what an Output sends: the page's tally (#396), and a Media's off_air as it ticks (#904)
             sent = on_air.sent(self)
             self.sent, self.aired = sent, {iid for iid, _ in sent}
+            self.recut = (self.aired - {iid for iid, _ in on_air.sent(self, self.retaken)}) if self.retaken else set()
             if everything:
                 active = kept = set(self.instances)
                 read = None                     # every output is drawn

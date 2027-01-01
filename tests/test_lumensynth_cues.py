@@ -448,6 +448,24 @@ def test_a_router_button_starts_the_cue_on_that_input_and_the_list_runs_on_from_
     assert host.cues()["current"] == 1 and value(host, "r1", "program") == 1       # and so does a Take
 
 
+@pytest.mark.parametrize("restart", [True, False])
+def test_a_take_to_the_running_cues_own_input_starts_it_again_only_with_restart_same_and_it_still_runs_on(host, clips, restart):
+    patch = rig(cues=[{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}])
+    patch["instances"][3]["params"].update(quantize="immediate", restart_same=restart)
+    show(host, clips, patch, off_air="stop")
+    decoded(host, "m1")
+    assert pressed(host, 1) == 1
+    step(host, 20)
+    before = host.cues()["remaining"]
+    tell(host, "/lumensynth/r1/preview", 1)
+    tell(host, "/lumensynth/r1/take")
+    step(host, 1)
+    assert host.cues()["current"] == 1
+    assert host.cues()["remaining"] == pytest.approx(INTRO / 10 if restart else before - FRAME, abs=1.5 * FRAME)
+    step(host, 5 * INTRO)
+    assert host.cues()["current"] == 2                                    # and its loop follows it as before
+
+
 def test_a_go_replaces_a_cut_still_waiting_for_its_bar(host, clips):
     show(host, clips)
     tell(host, "/lumensynth/r1/program", 3)             # the rig's quantize: the next bar

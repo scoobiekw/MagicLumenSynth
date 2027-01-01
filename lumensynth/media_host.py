@@ -21,7 +21,9 @@ only the upload waits until it runs) it:
   both hold it there, with the frame it will show decoded, until it is back on air: that first
   frame shows the held place. They never change `playing`, but for a `once` that played to its
   end by itself: "stop" sets it playing again, to play from its start. Not with `follow` on,
-  nor for an audio file;
+  nor for an audio file. A Take of a Bus router with restart_same on that has the clip on
+  Program and Preview both cuts from it to itself (Graph.recut): "stop" plays it from its start,
+  on that frame, and "pause" and "continue" carry on;
 - with `follow` on, plays where the show's Transport (transport.py, graph.show) says instead:
   each frame its play head is placed where it would be had it played from its start since
   `start_at` seconds of the show (media.Transport.place: with `speed`, `sync`, `loop`, `in` and
@@ -144,11 +146,13 @@ class MediaService:
                 outside = None if elapsed >= 0 and not past else "ended" if past == (show.rate >= 0) else "waiting"
                 self._publish(m, t, t.playing, params, show.rate, outside=outside, bypassed=self.graph.bypassed(inst))
             return
-        held = self._hold(inst, params)
-        if held == "stop" and self._held != "stop":
+        choice = self._choice(params)
+        held = choice if inst.id not in self.graph.aired else None
+        again = choice == "stop" and not self._held and inst.id in self.graph.recut     # on air, cut to again
+        if held == "stop" and self._held != "stop" or again:
             t.restart()
             playing, self._ended = playing or self._ended, False
-        if held or self._held:              # back on air, its first frame shows the held place
+        if held or self._held or again:     # back on air, its first frame shows the held place
             dt = 0.0
         self._held = held
         if playing and not t.playing and t.loop == "once" and t.measures()["remaining"] == 0:
@@ -164,11 +168,10 @@ class MediaService:
             if held and m.frames:           # the frame it comes back on air with, ready for the cut
                 self.player.want(m.index_at(t.position), t.heading())
 
-    def _hold(self, inst, params):
-        """The off_air choice holding the play head this frame (HOLDS), or None."""
-        if params["off_air"] not in HOLDS or inst.id in self.graph.aired:
-            return None
-        return None if self.media is not None and self.media.kind == "audio" else params["off_air"]
+    def _choice(self, params):
+        """The off_air choice that holds the play head while it is off air (HOLDS), or None: it plays on."""
+        audio_file = self.media is not None and self.media.kind == "audio"
+        return params["off_air"] if params["off_air"] in HOLDS and not audio_file else None
 
     @staticmethod
     def _turn(inst, way):

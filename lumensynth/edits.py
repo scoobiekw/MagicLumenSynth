@@ -36,15 +36,18 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
         "short_label"; "" or null: none, so it is its name shortened. Compiles nothing; a step of
         the node graph's Undo, as a rename is. /lumensynth/<instance>/short_label <text> too
     {"op": "map", "id": "mapping1", "mapping": {...}}, and map_points, map_add, map_remove,
-    map_order, map_surface, map_cycle, map_mask: a Mapping's surfaces and masks (mapping.py has their forms), kept
+    map_order, map_surface, map_cycle, map_mask, map_fit: a Mapping's surfaces and masks (mapping.py has their forms), kept
     in its "mapping" field. Compile nothing.
     {"op": "color", "id": "mapping1", "color": "#5aaaff"}: a Mapping's colour (mapping.py,
         #461), kept in its "colour" field. Compiles nothing; a step of the node graph's Undo, as a
         rename is. Every batch ends with mapping.with_colours, so a Mapping added (or pasted, or
         a Group's) without a colour gets the first one free.
     {"op": "lock", "id": "mapping1", "locked": true}: a Mapping's Lock (#465, docs/adr/0011), kept
-        as "locked": true (false: the field left out). Only the Canvas view respects it. Compiles
-        nothing; a step of the node graph's Undo, as colour is. A Mapping added (a copy, a
+        as "locked": true (false: the field left out). The Outputs window's edits
+        ({"hand": true}, mapping.py) respect it. With "part": "keystone" it is the keystone's own
+        lock instead ("keystone_locked"), which the pane's edits respect. Compiles
+        nothing; a step of the node graph's Undo, as colour is, and of the Mapping's own
+        (mapping.History). A Mapping added (a copy, a
         Group's) starts unlocked.
     {"op": "combine", "id": "combine1", "combine": {"tiles": [[x, y, w, h], ...]}}: a Combine's
         custom tiles (combine.py), kept in its "combine" field, as is its projector window's
@@ -168,6 +171,18 @@ def readable(iid):
     return f"{words} {m.group(2)}".strip() if words else iid
 
 
+# modules whose new boxes are named for the module, not for its id's words: the Mapping module shows
+# as Viewport Out (#971), while its id, and so its boxes' ids and OSC addresses, stay "mapping"
+SHOWN = {mapping.MODULE: "Viewport Out"}
+
+
+def default_name(iid, module):
+    """What a new box with no name of its own is called: its id's words (readable), or for a module
+    in SHOWN, with an id of its own numbering, that name and the number: "mapping2" -> "Viewport Out 2"."""
+    own = re.fullmatch(re.escape(str(module)) + r"(\d*)", str(iid), re.IGNORECASE)
+    return f"{SHOWN[module]} {own.group(1)}".strip() if own and module in SHOWN else readable(str(iid))
+
+
 def renumber(instances, taken):
     """{id: new id} for instances joining a patch (a Look's): <module><n>, the first n free of
     the instances `taken` and of those numbered before them."""
@@ -199,7 +214,7 @@ def _add(patch, inst, base_name=None):
         base = base_name(inst) if base_name else None
         iid, module = str(inst["id"]), inst["module"]
         number = iid[len(module):] if iid.lower().startswith(module.lower()) else re.match(r"^.*?(\d*)$", iid).group(1)
-        inst["name"] = f"{base} {number}".strip() if base else readable(str(inst["id"]))
+        inst["name"] = f"{base} {number}".strip() if base else default_name(iid, module)
     low = str(inst["id"]).lower()
     if any(str(i.get("id", "")).lower() == low for i in patch["instances"]):
         raise ManifestError(f"there is already an instance {inst['id']!r}")
@@ -211,6 +226,7 @@ def _add(patch, inst, base_name=None):
         inst.pop(mapping.COLOUR, None)          # a copy of a Mapping: with_colours gives it one free
     if inst["module"] == mapping.MODULE:
         inst.pop(mapping.LOCKED, None)          # a new Mapping (a copy too) starts unlocked (#465)
+        inst.pop(mapping.KEYSTONE_LOCKED, None)
     patch["instances"].append(inst)
     return inst
 
@@ -291,7 +307,7 @@ def apply(patch, edits, main_ports=None, base_name=None):
         elif op in mapping.COLOUR_OPS:
             inst = _own(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a color")
+                raise ManifestError(f"{inst['id']} isn't a Viewport Out: only a Viewport Out has a color")
             try:
                 inst[mapping.COLOUR] = mapping.colour(edit.get("color", edit.get("colour")))
             except mapping.MappingError as e:
@@ -299,13 +315,17 @@ def apply(patch, edits, main_ports=None, base_name=None):
         elif op == mapping.LOCK_OP:
             inst = _own(patch, edit.get("id"))
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{inst['id']} isn't a Mapping: only a Mapping has a lock")
+                raise ManifestError(f"{inst['id']} isn't a Viewport Out: only a Viewport Out has a lock")
             if not isinstance(edit.get("locked"), bool):
                 raise ManifestError(f"a lock edit has locked true or false, not {edit.get('locked')!r}")
+            part = edit.get("part")
+            if part not in (None, mapping.KEYSTONE):
+                raise ManifestError(f"a lock edit's part is {mapping.KEYSTONE!r} or left out, not {part!r}")
+            field = mapping.KEYSTONE_LOCKED if part else mapping.LOCKED
             if edit["locked"]:
-                inst[mapping.LOCKED] = True
+                inst[field] = True
             else:
-                inst.pop(mapping.LOCKED, None)
+                inst.pop(field, None)
         elif op == NAME:
             iid = _find(patch, edit.get("id"))
             name = edit.get("name")
@@ -335,12 +355,13 @@ def apply(patch, edits, main_ports=None, base_name=None):
                 _show(patch, iid, port)
         elif op == LABEL:
             _label(_own(patch, edit.get("id")), edit)
-        elif op == mapping.MAP_SCREEN and instance(patch, edit.get("id")).get("module") == combine.MODULE:
+        elif op in (mapping.MAP_SCREEN, mapping.MAP_ON) and instance(patch, edit.get("id")).get("module") == combine.MODULE:
             inst = _own(patch, edit.get("id"))          # a Combine's projector window: as a Mapping's
             try:
                 screen = edit.get("screen")
-                inst[combine.FIELD] = combine.with_screen(
-                    inst.get(combine.FIELD), None if screen is None else mapping._screen(screen))
+                inst[combine.FIELD] = (combine.with_on(inst.get(combine.FIELD), mapping.switch(edit)) if op == mapping.MAP_ON
+                                       else combine.with_screen(inst.get(combine.FIELD),
+                                                                None if screen is None else mapping._screen(screen)))
             except (mapping.MappingError, combine.CombineError) as e:
                 raise ManifestError(f"{inst['id']}: {e}") from None
         elif op in combine.OPS:
@@ -355,9 +376,11 @@ def apply(patch, edits, main_ports=None, base_name=None):
             inst = _own(patch, edit.get("id"))
             iid = inst["id"]
             if inst.get("module") != mapping.MODULE:
-                raise ManifestError(f"{iid} isn't a Mapping")
+                raise ManifestError(f"{iid} isn't a Viewport Out")
             try:
-                inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit)
+                inst[mapping.FIELD] = mapping.apply(inst.get(mapping.FIELD), edit,
+                                                    locked=inst.get(mapping.LOCKED) is True,
+                                                    picture=patch.get("canvas"))
             except mapping.MappingError as e:
                 raise ManifestError(f"{iid}: {e}") from None
         elif op == ORDER_OP:

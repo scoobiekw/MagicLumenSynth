@@ -138,7 +138,7 @@ The next cue waits at its first frame, so the change comes with no gap. **Back**
 
 The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go, Back and each cue can be learned to a MIDI button of its own, which stays with its cue when you move it, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset`, `/goto <n>` (the nth cue) and `/start <id>`.
 
-**From the Bus router's buttons.** Cutting the Bus router's **Program** to an input that a cue plays starts that cue, and the list runs on from there. So the button of a Group such as Logo, in the app or on the web controller, launches its intro, and the loop follows. Pressing the button that is already lit starts its cue if none on that input is running, and leaves a running one alone. If several cues play the same input, it starts the first.
+**From the Bus router's buttons.** Cutting the Bus router's **Program** to an input that a cue plays starts that cue, and the list runs on from there. So the button of a Group such as Logo, in the app or on the web controller, launches its intro, and the loop follows. Pressing the button that is already lit starts its cue if none on that input is running, and leaves a running one alone. With the Bus router's **Restart Same** on, a **Take** with that input on both Program and Preview starts the running cue again. If several cues play the same input, it starts the first.
 
 **Go and Back on the web controller.** No layout has them until you add them. Open **Window > Layout editor**, go to the page you want them on and press **Library**. Under **The show**, open **Cue list** and click **Go** or **Back**, then drag it into place. Do this before the show: you can't edit while an Output is on a display ([The Layout Editor](web-controller.md#the-layout-editor)). There is no page that shows the list yet.
 
@@ -161,6 +161,15 @@ To let others in the production read it on their own phones or computers:
 They can only read it. The link has a code of its own, which can't open or play the web controller. **New code** stops the
 links given out so far. The page is on port 9111 unless you change it there. If it loses the connection it says so, and after
 15 seconds shows no times rather than wrong ones. A phone's screen may sleep: set its auto-lock to stay on.
+
+### A countdown for someone on stage
+
+With a **Countdown** in the patch, **File > Settings > Now playing page** also shows a QR code that opens its **Stage timer**
+straight away, and the page itself has a link to it: the time left, filling the screen, over the
+time of day. It turns amber for the last 30 seconds and red for the last 10, then shows the Countdown's message. Turn the
+device on its side for the largest digits. If the network drops it says so and counts on by itself. On a tablet or phone it
+opens with how to keep the screen from going dark (on an iPad, **Settings > Display & Brightness > Auto-Lock > Never**), beside
+or below the time, until you press **OK**.
 
 ## Movement: Modulators
 

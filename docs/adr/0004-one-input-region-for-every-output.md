@@ -2,6 +2,7 @@
 
 Status: accepted (2026-12-10). Context: `docs/media-server.md`, section 3, "Outputs smaller than
 the canvas"; the Mapping spec, #64.
+Amended by 0019 (2026-12-29): only Viewport Out (the Mapping) has one.
 
 ## Context
 

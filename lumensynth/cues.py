@@ -230,7 +230,8 @@ class CueList:
     def launched(self, cues, cuts, deck):
         """The place of the cue the operator's `cuts` start ([(Bus router id, the input it had, the
         input it was cut to)], this frame's), or None: the first cue on that input, unless the cut
-        changed nothing and one of that input's is running."""
+        changed nothing and one of that input's is running (a Take to the same input with the Bus
+        router's restart_same on says it had another: host.CUT_AGAIN)."""
         to, at = None, self.place(cues)
         for router, was, now in cuts:
             on = [n for n, c in enumerate(cues) if plays(c) and deck.on(c["media"], router, now)]

@@ -49,7 +49,7 @@ CANVAS_WIZARD_TIP = ("Set up for a projection surface: its shape and what feeds 
 PANE_WINDOW_MENUS = ("view", "window")      # what a pane window's menu bar has
 ACTIONS = ("patch_new", "patch_open", "open_file", "save", "save_as", "download", "touchosc_patch", "quit",
            "graph_undo", "graph_redo", "edit_lock", "delete_selected", "rename_selected", "copy_narrowed_ranges", "graph_copy", "graph_paste", "graph_paste_inputs", "graph_duplicate", "graph_group", "graph_ungroup", "canvas", "canvas_wizard", "canvas_custom", "stage_white", "graph_fit", "graph_find", "graph_tidy", "midi_learn", "midi_input", "osc_input", "dmx_input",
-           "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "projector", "projector_identify",
+           "controller", "layout_editor", "full_preview", "full_preview_close", "fullscreen", "mapping_full", "projector", "projector_identify",
            "pane_to_window", "layout_reset", "interface_size",
            "close_window", "focus_window", "show_pane", "show_window", "hide_window",
            "osc_help", "shortcuts", "settings", "import_shaders", "group_import", "group_export", "presets_import", "presets_export", "check_updates", "check_updates_on_start", "log_folder", "about")
@@ -100,7 +100,7 @@ def full_preview_items(outputs, screens):
 
 
 def projector_items(outputs, screens):
-    """Projector window's submenu: per Output that has one (a Mapping or a Combine), each screen (checked: the one its window is on),
+    """Output on a screen's submenu: per Output that has one (a Mapping or a Combine), each screen (checked: the one its window is on),
     an ordinary window, and Close; then Identify, which numbers the screens as listed here."""
     monitors = [Monitor(s["name"], s["x"], s["y"], s["width"], s["height"]) for s in screens]
     items = []
@@ -232,10 +232,13 @@ def _view(window, ctx):
     return [_item("Full preview", items=full_preview_items(ctx.get("outputs") or [], ctx.get("screens") or []),
                   enabled=bool(ctx.get("outputs")),
                   title=None if ctx.get("outputs") else "The patch has no Outputs"),
-            _item("Projector window", items=projector_items(mappings, ctx.get("projector_screens") or []),
+            _item("Output on a screen", items=projector_items(mappings, ctx.get("projector_screens") or []),
                   enabled=bool(mappings) and not ctx.get("projector_error"),
                   title=(ctx.get("projector_error") or None) if mappings
-                  else "The patch has no Mappings: add one (Outputs) to show it on a projector"),
+                  else "The patch has no Viewport Out: add one (under Outputs) to put it on a screen"),
+            # checked: the page's own (each window fills itself), with or without a Mapping (#964)
+            _item("Outputs", "mapping_full", checked=False,
+                  title="The Outputs window fills the whole window; again, or Esc: back to the panes"),
             _item("Fullscreen", "fullscreen", app_window=True),
             SEPARATOR,
             _item("Fit node graph", "graph_fit", title="Every box in view"),

@@ -55,7 +55,6 @@ from .clock import QUANTIZE
 from .feedback import Throttle
 from .feedback import Worker
 from .feedback import changed
-from .host import MAX_CANVAS
 from .messages import PREFIX
 from .old_names import Names
 from .osc import build_message
@@ -190,7 +189,7 @@ def namespace(host, libs, breathe=False):
                                       "UNIT": ["K"], "CLIPMODE": ["both"],
                                       "DESCRIPTION": "The Stage white: the venue's white light"}
         flat[top + "/canvas"] = {"FULL_PATH": top + "/canvas", "TYPE": "ii", "ACCESS": READ_WRITE,
-                                 "VALUE": [int(v) for v in host.size], "RANGE": [{"MIN": 1, "MAX": MAX_CANVAS}] * 2,
+                                 "VALUE": [int(v) for v in host.size], "RANGE": [{"MIN": 1, "MAX": host.max_canvas}] * 2,
                                  "UNIT": ["px", "px"], "CLIPMODE": ["none", "none"],
                                  "DESCRIPTION": "The canvas the patch runs at: width and height"}
         graph = host.graph

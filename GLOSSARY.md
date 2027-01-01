@@ -341,35 +341,47 @@ An Audio In's last few seconds of samples, left and right, at its device's rate,
 _Avoid_: audio buffer, recording
 
 **Output**:
-One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out and OMT Out send it as an NDI or Open Media Transport source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Mapping or a Combine: then that module's own size. An Output's sender name is what receivers list it as (NDI and OMT show it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
+One of the host's modules that sends a picture from a patch to other visual software; a patch can have several. Video Out sends over the platform's video system (Spout on Windows, Syphon on macOS), NDI Out and OMT Out send it as an NDI or Open Media Transport source on either, and Full Screen shows it on a display. It sends the canvas size, except when wired straight from a Viewport Out or a Combine: then that module's own size. A frame larger than what carries it takes (16384 px a side over Spout, 7680 × 4320 over OMT) isn't sent, and the Output says why. An Output's sender name is what receivers list it as (NDI and OMT show it as "COMPUTER (name)"); two Outputs can share a name only over different systems.
 _Avoid_: sender, sink, destination
 
 **Blackout**:
-The host's master switch that fades every Output's picture to opaque black over a number of beats of the master clock (File > Settings; 0 cuts), and back on a second press (scoobiekw/MagicLumenSynth#433). It acts where the Outputs encode their frames, so the patch, its previews and the Viewers keep running. Ctrl+Shift+B, `/lumensynth/blackout` and the TouchOSC layout's button toggle it; the header shows a badge while it is on or fading. It is never kept in the patch. A Mapping's or a Combine's own `blackout` parameter is that Output's alone, and is kept.
+The host's master switch that fades every Output's picture to opaque black over a number of beats of the master clock (File > Settings; 0 cuts), and back on a second press (scoobiekw/MagicLumenSynth#433). It acts where the Outputs encode their frames, so the patch, its previews and the Viewers keep running. Ctrl+Shift+B (also with a projector window or a Full Screen in front), `/lumensynth/blackout` and the TouchOSC layout's button toggle it; the header shows a badge while it is on or fading. It is never kept in the patch. A Viewport Out's or a Combine's own `blackout` parameter is that Output's alone, and is kept.
 _Avoid_: kill, master fade
 
-**Mapping**:
-An Output that places parts of its input pictures onto a projector's output, at the projector's own resolution (#64). One Mapping drives one projector.
-_Avoid_: mapper, warp output
+**Viewport Out**:
+An Output that takes parts of its input pictures, each its **viewport**, and places them on an output of its own size (#64): a projector, an LED wall processor or a screen, and its **feed**, both at once. One Viewport Out is one output. Use it for part of the canvas, and Full Screen, Video Out, NDI Out or OMT Out for all of it (docs/adr/0019). It was called the Mapping until scoobiekw/MagicLumenSynth#971, and what is saved and addressed still is: its module id (`mapping`), so a box's id and OSC address (`mapping1`), the `map_*` edits, the default sender name. Its surfaces and masks together are its **mapping** (the patch's `mapping` field, a `.lsmap` mapping file), and fitting a picture to a surface with them is **projection mapping**.
+_Avoid_: Mapping (the box), mapper, warp output, projector output
+
+**Feed**, **Send over**:
+What a Viewport Out sends to other software or the network beside a screen (#976): its **Send over** (`send_over`) picks this computer's own system (Spout or Syphon; kept as `host`, so a patch made on one sends on the other), NDI, OMT or nothing, under its sender name. Absent from a patch it is the computer's own; the Outputs window's guide starts one it adds for a screen on nothing. The choices are `sends.FEEDS`, so another system is added there. A Viewport Out's **On** covers its **Projector window** and its feed (the `map_on` edit; `feed: false` in its mapping while off).
+_Avoid_: protocol, output type, sender (that is its name)
 
 **Surface**:
-One region of a Mapping's input placed, warped, on its output; later surfaces draw over earlier ones. Each has its own `opacity` and `visible` parameters, `<surface id>_opacity` and `<surface id>_visible`.
+One region of a Viewport Out's input placed, warped, on its output; later surfaces draw over earlier ones. Each has its own `opacity` and `visible` parameters, `<surface id>_opacity` and `<surface id>_visible`.
 _Avoid_: slice, layer, quad
 
-**Input region**:
-The part of an input picture a surface (and, later, any Output) shows: four corners, frame-relative.
-_Avoid_: crop, input selection
+**Padlock**:
+A surface's `locked` field, saved in the patch (#957): the Outputs window's hands can't change that surface (drag, nudge, typed value, Delete, its eye), while OSC, MIDI, the keystone, camera mapping, the blend helper, and mapping files still can, and Undo takes those back. Turning a padlock, the **Viewport Out**'s lock or **Lock keystone** on or off is a step of the Viewport Out's Undo. The **Viewport Out**'s own lock (#465) holds every surface and mask there the same way, its viewports in **All outputs** too, but not its **Keystone**, which has a lock of its own.
+_Avoid_: freeze, protect
+
+**Fit to a surface**:
+A Viewport Out's switch (`fit` in its mapping, #973): whether its picture is fitted to the thing it lands on. On, its surfaces, masks, keystone, blend map, black level, blend check and outlines are all drawn. Off, its first surface alone is drawn straight over the whole output, black past the picture's edge (`mapping.drawn()` is the one place that says so), and the Outputs window offers none of the rest; nothing stored is cleared. A new Viewport Out starts with it off.
+_Avoid_: warp mode, projector mode, straight mode
+
+**Viewport**:
+The part of the picture an output shows: a Viewport Out surface's four corners, frame-relative (`regions.py`; a surface's `from`). The Outputs window shows and sets it as X, Y, W and H in canvas px, typed or dragged (#972, #974): an edge moves alone, and a corner keeps it in the shape of its output unless **Lock shape** is off or Shift is held. **Fill canvas** makes it the largest part of the canvas in that shape, so the output has no black bars and nothing is stretched; an output larger than the canvas starts so. Only Viewport Out has one (docs/adr/0019). A **1:1** viewport is one canvas pixel to one output pixel: kept as the surface's `pixels` [x, y], its top-left in canvas px, from which the viewport is worked out in one place (`mapping.placed()`) from the output's size and the picture's, so it stays on its pixels as either changes, and they are copied, not sampled. Only a surface drawn filling its output straight can be 1:1, as every one is with **Fit to a surface** off; resizing it, bending it or the blend helper turns that off.
+_Avoid_: input region (its name until #971), slice, crop (a Geometry's); pixel-perfect, native (for 1:1)
 
 **Corner pin**:
 A surface's four corners on the output, mapped with a true perspective (homography), so flat faces stay flat.
 _Avoid_: quad warp; keystone (that is the whole output's)
 
 **Keystone**:
-A perspective correction of a whole Mapping's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back. The frame is kept in the Mapping's mapping, so the patch, Swap and mapping files keep it (#314).
+A perspective correction of a whole Viewport Out's output: drag the four corners of its keystone frame (at first the output's corners) and every surface's corner pin and every mask point moves by the same homography (#305). It changes the surfaces themselves, so there is no second layer to keep in step; Ctrl+Z undoes it, and Reset frame only puts the frame back. The frame is kept in the Viewport Out's mapping, so the patch, Swap and mapping files keep it (#314). The **Viewport Out**'s lock leaves it free; **Lock keystone** (`keystone_locked`, kept on the box in the patch) stops the pane's hands moving it, not OSC or a controller.
 _Avoid_: output pin, master pin
 
 **Mesh warp**:
-A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69).
+A grid of rows x columns points inside a surface's corner pin, kept in the pin's own unit square so moving a corner carries it; flat (folding at the points) or smooth (curving through them) (#69). Its rows and columns are evenly spaced in the picture until one is added or removed by hand on the Outputs window's stage (#961).
 _Avoid_: grid warp, bezier warp
 
 **Bend**:
@@ -381,43 +393,43 @@ Corners of different surfaces joined so they move together; snapping only puts a
 _Avoid_: link, glue
 
 **Soft edge**:
-A surface edge feathered to blend with an overlapping projector: a share of its input region (`soft`: left, right, top, bottom) across which the picture fades out through the Mapping's **blend curve** (`blend_power`, `blend_luminance`, `blend_gamma` and a gamma per channel), so two projectors' opposite soft edges add up to even light (#70).
+A surface edge feathered to blend with an overlapping projector: a share of its viewport (`soft`: left, right, top, bottom) across which the picture fades out through the Viewport Out's **blend curve** (`blend_power`, `blend_luminance`, `blend_gamma` and a gamma per channel), so two projectors' opposite soft edges add up to even light (#70).
 _Avoid_: edge blend (for one edge), feather (that is a mask's)
 
 **Black level**:
-A Mapping's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a gray band.
+A Viewport Out's `black_level`: light added outside its soft edges, so the overlap's two projectors' black doesn't show as a gray band.
 _Avoid_: black compensation, pedestal
 
 **Blend check**:
-A Mapping's `blend_check`: a flat white, gray or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or gray should look even across the overlap; black shows only **Black level**.
+A Viewport Out's `blend_check`: a flat white, gray or black drawn through its surfaces' soft edges in place of the picture, so an overlap shows on the wall without content in the way (#304). White or gray should look even across the overlap; black shows only **Black level**.
 _Avoid_: white mode, solid edge
 
 **Blend map**:
-A Mapping's weight per output pixel, 0 to 1, made from a **Scan set** for overlaps that **soft edges** can't describe: three projectors over one point, or a share that overlaps only part of a neighbor's side (#365). Each projector's weight is its distance to the edge of its part, over the sum of every projector's distances at that point (Raskar et al.), so the weights at one point add up to 1. It dims the picture through the same **blend curve** as a soft edge, and **Black level** stays off where it dims. It is kept in the mapping (`blend_map`, a 16-bit gray PNG), so mapping files carry it.
+A Viewport Out's weight per output pixel, 0 to 1, made from a **Scan set** for overlaps that **soft edges** can't describe: three projectors over one point, or a share that overlaps only part of a neighbor's side (#365). Each projector's weight is its distance to the edge of its part, over the sum of every projector's distances at that point (Raskar et al.), so the weights at one point add up to 1. It dims the picture through the same **blend curve** as a soft edge, and **Black level** stays off where it dims. It is kept in the mapping (`blend_map`, a 16-bit gray PNG), so mapping files carry it.
 _Avoid_: blend mask, alpha map, weight map
 
 **Blend helper**:
-The Mapping pane's tool that sets several Mappings' input regions and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Mapping's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Mappings of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
+The Outputs window's tool that sets several Viewport Outs' viewports and soft edges for a row or grid of projectors with a given overlap, in projector px across and down (default 15 % of a projector). Before you apply it, it previews each Viewport Out's part of the canvas and says when an overlap would stretch the picture: **Fit overlap** and **Fit canvas** keep its shape. Unmatched projectors (Viewport Outs of different sizes) in a row or column each get a part sized by their own px, or by their picture's size on the wall when you give it (**On the wall**, in cm say), so every one keeps square pixels (#352).
 _Avoid_: blend wizard, auto blend (that is camera calibration's)
 
-**Canvas view**:
-The pane that shows one input picture (the one most surfaces take, unless another is picked) with every Mapping's input regions drawn over it, each Mapping outlined in its own **Mapping color**, its **Overlaps** shaded and its gaps left dim, beside a list of the patch's Mappings (#290). It reads and edits the Mapping instances themselves: there is no module behind it, and each projector keeps its own Mapping (docs/adr/0011). The Mapping pane stays the place to edit one Mapping closely, and the two follow the same selection.
-_Avoid_: combined mapper, stage view, advanced output
+**All outputs**:
+What the **Outputs** window opens with (#974): one input picture (the one most surfaces take, unless another is picked) with every Viewport Out's viewports drawn over it, each outlined in its own **Viewport Out color**, their **Overlaps** shaded and the gaps left dim (#290). It reads and edits the Viewport Out instances themselves: there is no module behind it, and each output keeps its own Viewport Out (docs/adr/0011). A double-click on a viewport, or on a row of the **Output list**, opens that one; its **All outputs** button and Esc step back out.
+_Avoid_: Canvas view, Canvas pane (a pane of its own until #974), combined mapper, stage view, advanced output
 
-**Mapping color**:
-A Mapping's own color (`colour`, an instance field kept in the patch, like a box's `position`), which the **Canvas view** and the coverage view of a **Scan set** draw it in. A new Mapping gets the first color of the palette no other Mapping has. Mapping files don't carry it: it is the patch's, not the calibration's.
-_Avoid_: tint, label color
+**Viewport Out color**:
+A Viewport Out's own color (`colour`, an instance field kept in the patch, like a box's `position`), which **All outputs** and the coverage view of a **Scan set** draw it in. A new Viewport Out gets the first color of the palette no other Viewport Out has. Mapping files don't carry it: it is the patch's, not the calibration's.
+_Avoid_: tint, label color, Mapping color (its name until #971)
 
 **Overlap**:
-Part of an input picture that surfaces of two or more Mappings both show, where their **Soft edges** should meet so the projectors' light adds up to even. The **Canvas view** shades each one; where no Mapping shows the picture is a gap.
+Part of an input picture that surfaces of two or more Viewport Outs both show, where their **Soft edges** should meet so the projectors' light adds up to even. **All outputs** shades each one; where no Viewport Out shows the picture is a gap.
 _Avoid_: blend zone, blend area, coverage (a field's, see **Coverage**)
 
 **Overlap picture**:
-The host's picture of an input picture, at reduced size, saying per pixel how many Mappings show it and which: what the **Canvas view** shades **Overlaps** and gaps from. It is worked out per pixel, not by intersecting rectangles, so any region shape (later, a 3D model's UV outline) and, later, masks can count in it.
+The host's picture of an input picture, at reduced size, saying per pixel how many Viewport Outs show it and which: what **All outputs** shades **Overlaps** and gaps from. It is worked out per pixel, not by intersecting rectangles, so any region shape (later, a 3D model's UV outline) and, later, masks can count in it.
 _Avoid_: coverage map, coverage (a field's)
 
 **Scan**:
-Projecting calibration patterns (white, black, Gray code and its inverses) from one Mapping and capturing them from one camera view, to find which projector pixel lights each camera pixel (#309, #341). Its result is a **Correspondence map**.
+Projecting calibration patterns (white, black, Gray code and its inverses) from one Viewport Out and capturing them from one camera view, to find which projector pixel lights each camera pixel (#309, #341). Its result is a **Correspondence map**.
 _Avoid_: calibration (that is the whole process), capture (a single frame)
 
 **Correspondence map**:
@@ -425,36 +437,52 @@ A **Scan**'s result: for each camera pixel, the projector column and row it saw,
 _Avoid_: lookup table, pixel map
 
 **Scan set**:
-Several projectors scanned in turn with one camera that stays put (#363). Each projector shows the patterns while the others are black. A projector here is a Mapping, or one surface's part of a Mapping's output (a splitter's tile). A first pass flashes each one white to find the ones the camera sees. Their **Correspondence maps** share the camera picture, so where two or more decoded is an overlap, and where none did is a gap. With "Faster" ticked (#366), projectors whose light doesn't overlap on the camera picture show the patterns at the same time, in passes (a row takes two: odd, then even); each camera pixel goes to the projector whose white flash lit it.
+Several projectors scanned in turn with one camera that stays put (#363). Each projector shows the patterns while the others are black. A projector here is a Viewport Out, or one surface's part of a Viewport Out's output (a splitter's tile). A first pass flashes each one white to find the ones the camera sees. Their **Correspondence maps** share the camera picture, so where two or more decoded is an overlap, and where none did is a gap. With "Faster" ticked (#366), projectors whose light doesn't overlap on the camera picture show the patterns at the same time, in passes (a row takes two: odd, then even); each camera pixel goes to the projector whose white flash lit it.
 _Avoid_: multi-scan, batch scan
 
 **Target**:
-In camera mapping, a quad on a **Scan set**'s camera picture that one picture should fill, shared by the projectors that light it (#364). Each projector gets a surface for it: the largest rectangle of the picture that the projector covers (its input region), aimed at its part of the target, with soft edges where neighbors overlap.
+In camera mapping, a quad on a **Scan set**'s camera picture that one picture should fill, shared by the projectors that light it (#364). Each projector gets a surface for it: the largest rectangle of the picture that the projector covers (its viewport), aimed at its part of the target, with soft edges where neighbors overlap.
 _Avoid_: screen (that is a display, or the real surface), zone
 
 **Mask**:
-A shape on a Mapping's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
+A shape on a Viewport Out's output, after the warp, that blacks out its inside (or, inverted, keeps only its inside), with a feather, an on/off and rounded (bezier) points (#71). Moving a surface never moves a mask. What it leaves of each pixel is the mask's own coverage, not a field's **Coverage**.
 _Avoid_: matte, cut-out
 
 **Projector window**:
-A borderless window showing a Mapping or a **Combine** full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67).
+A borderless window showing a Viewport Out or a **Combine** full screen on a screen of its own, found again by position and size, then size, then name; with none of those connected it opens as an ordinary window (#67). An LED processor or any other screen gets one too, so what the app shows says "its window", and **View > Output on a screen** opens it (#974); the code keeps this name (`projectors.py`).
 _Avoid_: output window, Full Screen (that is the Full Screen Output's window)
 
+**Output list**:
+The list beside the Outputs window's picture (#967, `projector_list.py`, `page/projectors.js`), a row for each Viewport Out and **Combine**, whether its **Projector window** is open, closed or not yet on a screen. A Viewport Out's row also has its **Viewport Out color**, its lock, **Edit mode** and the test card, and in **All outputs** solo and hide, which change that view alone and aren't saved. Its screen menu, On and blackout change the Output's own settings, so they work while editing is locked. A Viewport Out's On covers its window and its **feed**, and shows a dash while only one of them is on; a Combine's is its window. Its picture menu, its ✕ and **+ Add output** (`new_output.py`, #975) rebuild the patch, so the edit lock holds them. After these rows comes one for each Output that sends the whole picture (Video Out, NDI Out, OMT Out, Full Screen), with where it sends, a Full Screen's own On, and its **Place on canvas**, which puts a Viewport Out in its place on the same screen so that what it shows can be placed (`new_output.place_edits`). A row says when its picture is on a screen through a Full Screen. The screen menu and on/off of a row are on the module's card in Parameters too. **Ctrl+Shift+D** (`/lumensynth/fullscreen/toggle`) switches off every projector window that is on and every Full Screen, and the next press the same ones back on.
+_Avoid_: projector list (its name until #971)
+
+**Outputs** (the window):
+The pane (View > Outputs) where outputs are placed and fitted, on one stage: **All outputs**, every viewport over the picture, or one output open, with its surfaces, viewports and corner pins. The **Output list** stands beside either, and the picked output's settings on the other side (#974, docs/adr/0019). Its Undo takes back what was done in it, newest first, on any output (#977).
+_Avoid_: Mapping pane, mapping editor (its names until #971), Canvas pane (part of it since #974)
+
 **Combine**:
-An Output that tiles several Mappings into one output for a splitter or wall controller, whose outputs are locked together where a GPU's are not (#197): input n is tile n, laid out as a grid (`columns` × `rows`, left to right then top to bottom; the default 2 × 2 over 3840 × 2160 is a UHD to 4 × 1080 wall controller) or as custom rectangles. Each Mapping is drawn at its own size into its tile, so its blackout, test card and edit overlay stay in its tile and nothing it does spills onto the next projector. Its `identify` shows each tile's number and what feeds it.
+An Output that tiles several Viewport Outs into one output for a splitter or wall controller, whose outputs are locked together where a GPU's are not (#197): input n is tile n, laid out as a grid (`columns` × `rows`, left to right then top to bottom; the default 2 × 2 over 3840 × 2160 is a UHD to 4 × 1080 wall controller) or as custom rectangles. Each Viewport Out is drawn at its own size into its tile, so its blackout, test card and edit overlay stay in its tile and nothing it does spills onto the next projector. Its `identify` shows each tile's number and what feeds it.
 _Avoid_: mosaic, splitter (the hardware), multiview
 
 **Tile**:
 One rectangle of a **Combine**'s output: what one output of the splitter shows, so one projector.
-_Avoid_: region (a Mapping's input region), quadrant
+_Avoid_: region (a Viewport Out's viewport), quadrant
 
 **Edit mode**:
-A Mapping's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Mapping pane highlighted, so you align by watching the wall (#68).
+A Viewport Out's `edit` toggle: every surface's outline and corner handles drawn into its own output, the surface selected in the Outputs window highlighted, and a round pointer where the mouse is over its Output view, or over its viewport in **All outputs** (#962, #974), so you align by watching the wall (#68).
 _Avoid_: overlay mode, calibration mode
 
 **Test card**:
-A Mapping's `test_card` toggle: a grid, circles, color bars and the Mapping's name and output size, shown on its output in place of the picture, masks still applied (#68, #71).
+A Viewport Out's `test_card` toggle: a grid, circles, color bars and the Viewport Out's name and output size, shown on its output in place of the picture, masks still applied (#68, #71). Each surface shows the whole card through its corners and mesh, at full strength, so it follows a corner as it is dragged; the output's own edge shows faintly round them.
 _Avoid_: test pattern, test image
+
+**Test grid**:
+A source module for setting up several projectors: test patterns at the canvas's size, one at a time by its `pattern`: the grid, color bars, a gray ramp (eleven steps, rising across the top half and falling across the bottom), full red, green or blue, or a two-color checkerboard for LED walls, its tiles `tile_width` x `tile_height` canvas px (176 x 176 unless changed) counted from the top left corner, with lines and, by its `labels`, a name on each: `A1` (column letter, row number), `1.1` (column, row) or none. The grid is true squares on a flat background (`squares` of them down the canvas's height), heavier lines through the center, a border at the canvas's edge and, with `circles` on, circles a canvas height across (one in the middle and more side by side out to both edges, cut off where the canvas ends); its `lines` fades to 0 to leave the background alone for judging the blend. It is wired into Viewport Outs like any picture, so it goes through their viewports, soft edges, blend maps and corners, and blended projectors show one continuous pattern. Unlike a **Test card**, it covers the whole canvas rather than one Viewport Out's surfaces, and it is a module in the patch, not a toggle on a Viewport Out.
+_Avoid_: test card (the Viewport Out's), alignment grid
+
+**Projector wizard**:
+The Outputs window's steps that put a Viewport Out on a projector (Picture, Screen, Aim, Fit, Done), called the guide in the pane: its **Guide** button opens it (#963, `page/mapwizard.js`). The step comes from the patch's state, so closing it loses nothing.
+_Avoid_: setup wizard, blend wizard
 
 **Composition**:
 The picture a patch sends to its Outputs.
@@ -471,6 +499,10 @@ _Avoid_: web remote, browser controller
 **Now playing**:
 The list of the running Media with their total run time and time remaining (`now_playing.py`, MagicLumenSynth#905): those on air first, then those playing on off air. It shows in the Now playing pane (View > Now playing) and on the **Now playing page**, which others in the production open on their own devices (TCP 9111, `now_playing_page.py`; File > Settings > Now playing page). The page can only be read: it has a server and a code of its own, and takes no controller's place. Its lines are Media; people may call them clips, but a **Clip** is a span on a Show.
 _Avoid_: clip list, cue list, viewer page (a **Viewer** is a module)
+
+**Stage timer**:
+A read-only page for someone on stage (`page/timer.html`): one Countdown's time left, filling the screen, over the time of day. It opens from the Now playing page, on the same server and code, and sends no picture: the device draws the digits and counts on by itself if the network drops.
+_Avoid_: countdown (the module), clock
 
 **Controller window**:
 The Web controller's page in a window on the computer the app runs on (**Window > Controller**, MagicLumenSynth#906; a tab when the app is in a browser), to play with the mouse or a touch screen. It only plays: the host refuses its edits whatever Allow editing says. Served to this computer alone while the web controller is off, and takes no tablet's place, as the layout editor's window.
@@ -546,15 +578,19 @@ What a module is on a frame. On air: its picture reaches an Output, so it runs e
 _Avoid_: active, live, enabled
 
 **Edit lock**:
-What keeps anything from rebuilding the running patch while an Output is on air for someone: a Full Screen or projector showing, or an NDI or OMT Output with a receiver. It engages by itself; editing is unlocked by hand, above the node graph or in the Edit menu, until the Outputs have gone off air. Adding, removing and wiring modules, their Undo, another patch, the canvas size and a Quality that changes how wires are kept wait for it. Values, moving and naming boxes, and cues (a Swap, or a patch loaded over OSC) don't. The controller layout's Allow editing is another matter.
-_Avoid_: freeze, protect, show mode (the PC's), a Mapping's lock (its surfaces')
+What keeps anything from rebuilding the running patch while an Output is on air for someone: a Full Screen or projector showing, or an NDI or OMT Output or **feed** with a receiver. It engages by itself; editing is unlocked by hand, above the node graph or in the Edit menu, until the Outputs have gone off air. Adding, removing and wiring modules, their Undo, another patch, the canvas size and a Quality that changes how wires are kept wait for it. Values, moving and naming boxes, and cues (a Swap, or a patch loaded over OSC) don't. The controller layout's Allow editing is another matter.
+_Avoid_: freeze, protect, show mode (the PC's), a Viewport Out's lock (its surfaces')
 
 **Quality**:
 File > Settings' level, Low, Medium or High: how exactly frames are drawn against how fast. It sets how picture wires are kept (16- or 32-bit) and, at Low, how often previews run.
 _Avoid_: performance mode, LOD, resolution, Draft/Show, preset (one module's settings); a module has no quality of its own
 
+**Canvas**:
+The size a patch is drawn at, width by height, kept in the patch (Edit > Canvas size): every picture wire is that size. It is at most what the graphics card can draw a side (its `GL_MAX_TEXTURE_SIZE`: `Host.max_canvas`), so a patch made for a card that draws a larger one doesn't open here.
+_Avoid_: resolution, render size, frame size (an Output's frame may be its Viewport Out's own)
+
 **Canvas wizard**:
-File > Canvas wizard… and Edit > Canvas size > Canvas wizard… (scoobiekw/MagicLumenSynth#591, `canvas_wizard.py`): three steps for setting up a projection surface. It asks the surface's shape (any ratio) and what feeds it (blended projectors: how many across and down, each one's px and the overlap; or one wall controller or processor input), measures what a frame costs this computer now (the GPU's time in the modules' passes and the frame thread's CPU time), and gives the canvas to set: the surface's own px in the feed when the frame rate and headroom in File > Settings allow it, else the largest canvas of its shape that they do, which the outputs scale up. The canvas sets only the GPU's share: when the CPU's alone is over, no canvas keeps the rate, and it says which rate the patch keeps. `docs/canvas-wizard.md` has the measurements.
+File > Canvas wizard… and Edit > Canvas size > Canvas wizard… (scoobiekw/MagicLumenSynth#591, `canvas_wizard.py`): three steps for setting up a projection surface. It asks the surface's shape (any ratio) and what feeds it (blended projectors: how many across and down, each one's px and the overlap; or one wall controller or processor input), measures what a frame costs this computer now (the GPU's time in the modules' passes and the frame thread's CPU time), and gives the canvas to set: the surface's own px in the feed when the frame rate and headroom in File > Settings allow it, else the largest canvas of its shape that they do, which the outputs scale up. It warns, as the canvas dialog does, where the patch's pictures at that size may not fit the card's free memory. The canvas sets only the GPU's share: when the CPU's alone is over, no canvas keeps the rate, and it says which rate the patch keeps. `docs/canvas-wizard.md` has the measurements.
 _Avoid_: render fit, resolution calculator, auto-resolution, dynamic resolution (nothing changes by itself)
 
 **Interface size**:
@@ -571,11 +607,11 @@ _Avoid_: bypassed (the performer's switch), idle (not on air or previewed), hold
 
 **Crop**:
 A Geometry's cut of a share from each side of the picture coming into it (**crop left**, **right**, **top**, **bottom**, 0 to 1), made before its mirror, tiles, flips and moves, so it travels with the picture. The cut moves the picture's edges: what is left stays where it was, and Geometry's **edge** says what is past the new ones (black: clear, so a Compositor's layer below shows). With **edge** zoom the frame is kept inside what is left instead: its middle in the frame's middle, enlarged until it fills it. Left and right that add up to 1, or top and bottom, leave nothing (scoobiekw/MagicLumenSynth#984).
-_Avoid_: trim, mask (a Shape mask's, or an Output's), input region (a Mapping surface's part of the picture)
+_Avoid_: trim, mask (a Shape mask's, or an Output's), viewport (a Viewport Out surface's part of the picture)
 
 **Key**:
-An Effect that makes part of its picture transparent: by a screen's color (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Mapping puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
-_Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Mapping's), chroma key (one of its kinds)
+An Effect that makes part of its picture transparent: by a screen's color (a chroma key), by brightness (a luma key), or by what differs from a Clean plate (a difference key). It sends the keyed picture and its Matte on; the Mixer, Compositor or Viewport Out puts them over something else. It keys with the same definitions as the Tracker, so the same settings key the same pixels.
+_Avoid_: keyer (it composites nothing), mask (the Tracker's output, and a Viewport Out's), chroma key (one of its kinds)
 
 **Luma key**:
 An Effect that keys by brightness alone, with few settings: black, white or both made transparent (two toggles), a **Threshold** (how near black, or white, is keyed out wholly) and a **Softness** (how much further is partly kept). It reads black as the Key does, by the picture's brightness over black, and white by the pixel's own color, so a white picture that was cropped, turned, scaled or faded is keyed out whole, with no gray line at its edge. It is the simple case of the Key's luma key, for a source laid over others (the performance instrument's A1, A2, B1 and B2).
@@ -583,7 +619,7 @@ _Avoid_: luma keyer, black key
 
 **Shape mask**:
 An Effect that shows a second picture, its **Fill**, inside a shape: a logo or a still with transparent parts, wired into its main input. The Fill goes in the shape's **light parts** (by a **Threshold** and a **Softness**, read as the Luma key reads them), its **dark parts** or the **whole shape**, and never outside it. **Shading** is how much of the light parts' own brightness the Fill keeps, so gray stays darker than white; it dims and never tints. **Rest** says whether the parts that aren't filled stay as they are or are clear. It is one box for what a Luma key and two Compositors do.
-_Avoid_: mask alone (a Mapping's, the Tracker's output, and a blend mode), stencil, cookie cutter, matte (the gray picture a Key sends)
+_Avoid_: mask alone (a Viewport Out's, the Tracker's output, and a blend mode), stencil, cookie cutter, matte (the gray picture a Key sends)
 
 **Matte**:
 A gray picture saying how much of each pixel a Key keeps: white is kept, black keyed out. The Key's `matte` output is its picture's alpha (before its Mix).
@@ -595,7 +631,7 @@ _Avoid_: echo, ghosts (Copies), feedback loop (the wires)
 
 **Edges**:
 An Effect that draws clean lines along its picture's edges: by **Sobel** (lines on both sides of an edge), **DoG** (a difference of Gaussians: thinner lines on the dark side), **Flow DoG** (DoG steered along the way each edge runs: unbroken, inky lines) or **Canny** (one-pixel lines, weak edges kept where they join strong ones), or, from a phase or coordinates wire, along that wire's exact **Contours**. **Paint** first flattens the picture into painterly patches (an anisotropic Kuwahara filter), so texture draws no lines. The lines take one color, the picture's own, or a hue from which way the edge faces, over transparent, black, the picture or the painted picture. **Vivid** raises the picture's own colors to full brightness, and **Glow** lights a halo round the lines in their color, like neon (in the picture output only). Its `lines` output is the lines alone (white, alpha the line), its `strength` output how strong each edge is (gray, after Steady), which it keeps as a History of one frame for **Steady**. Its `outline` output is a coordinates wire: each pixel's distance to the nearest line (x) and that line's direction (y), so a Pattern can draw stripes parallel to every outline. Its `distance` output is that distance as a gray picture, for a field.
-_Avoid_: edge detect, outline (a Mapping's), sketch
+_Avoid_: edge detect, outline (a Viewport Out's), sketch
 
 **Steady**:
 An Edges' anti-shimmer: each edge's strength eases in and out over time, the same at any frame rate, so live video's noise averages away before the threshold, and a line holds down to a lower threshold where its edge was strong last frame (hysteresis). 0 is off.
@@ -619,11 +655,11 @@ _Avoid_: feedback (the Effect), decay (a Feedback's)
 
 **Drop shadow**:
 An Effect that casts a shadow from its picture's alpha and draws the picture over it, so text or a logo reads over a busy picture behind. The shadow takes a color and an **opacity**, falls a **distance** (frame heights) towards an **angle** (0 right, 90 down; a Modulator swings it round in time with the tempo), is grown by **Spread** (round, as a disc grows a shape: a bolder outline round thin lines) and then softened by **Blur** (a Gaussian). **Shadow only** sends the shadow alone, to composite elsewhere. It needs a picture with transparent parts (text, a logo, a Key's output): an opaque one hides its shadow.
-_Avoid_: glow (a shadow is under the picture, not lit), outline (Edges', or a Mapping's), offset (a Feedback's)
+_Avoid_: glow (a shadow is under the picture, not lit), outline (Edges', or a Viewport Out's), offset (a Feedback's)
 
 **Displace**:
 An Effect that pushes its picture about by a field, where Geometry, Twirl and Kaleidoscope move the whole frame by a formula: each pixel has a **push** of its own, how far the picture moves there in frame heights (+x right, +y down), with **Amount** how far it reaches. **Push** says where it comes from: **Own slopes** (the picture's own brightness, so bright shapes magnify what is in them, as drops of glass), **Map's slopes** (the brightness of the picture wired into its **Map** input, so a Thin film, a Pattern or a generator becomes glass the picture is seen through; a field there pushes by the slopes of its value) or **Map as the push** (a coordinates wire's x and y are the push itself, weighted by its coverage: a Flow's `flow` drags the picture the way it moves). On slopes the push goes down the slope, as glass moves what is under it (each pixel shows the picture from nearer the bright part), and never further than Amount; **Turn** turns it, clockwise, so at 90° it runs along the contours, a swirl, and at 180° a bright shape shrinks what is in it. **Split** pushes red less and blue more, so edges part into colors, and **Relief** lights the slopes from the top left with a highlight, a wet or metal surface. A field into Amount pushes only where it is bright.
-_Avoid_: displacement map, distort, refract, warp (a Mapping's mesh), offset (a Feedback's)
+_Avoid_: displacement map, distort, refract, warp (a Viewport Out's mesh), offset (a Feedback's)
 
 **Blur**:
 An Effect that softens its picture by a Gaussian blur, cheap enough to leave in a chain: it runs at half size, and at **Amount** 0 it is at rest, so it costs nothing (scoobiekw/MagicLumenSynth#589). Amount 1 reaches about 4% of the frame's height, most of the change near the top, as Resolume's Kaleido FX Fast Blur, which it stands in for after the performance instrument's Kaleidoscopes.
@@ -643,7 +679,7 @@ _Avoid_: aquarelle, paint (Edges' Paint), posterize (Color's), paper texture (th
 
 **Psychedelic**:
 An Effect that melts its picture and turns its colors, a liquid light show's look on any picture. **Melt** is how far, at most, each pixel shows the picture from somewhere else, in frame heights (+x right, +y down): the push is layers of sine waves bent by each other, **Waves** of them to a frame height, moving at the **Flow** and looping once a cycle, and each instance's seed gives it waves of its own. **Split** pushes red less and blue more, as a Displace's, so edges part into colors. **Rainbow** turns the picture's hues round the color circle, by **Bands** turns from its black to its white, which draws rainbow contours along its shading, and the **Cycle** keeps them turning; **Vivid** makes the colors stronger. The turn keeps each color's sum of red, green and blue, so grey stays grey and black stays black. A field into Melt melts only where it is bright. Where a Displace pushes by a map and a Color's Hue shift turns every hue alike, this needs no map and turns each brightness its own way. With Melt, Rainbow and Vivid at 0 the picture is as it came.
-_Avoid_: trippy, acid, warp (a Mapping's mesh), fringe (one cycle of a pattern: the control is Split), solarize (a Color map's Cycles), hue shift (Color's)
+_Avoid_: trippy, acid, warp (a Viewport Out's mesh), fringe (one cycle of a pattern: the control is Split), solarize (a Color map's Cycles), hue shift (Color's)
 
 **Spike**:
 A Kaleidoscope's Spike X and Spike Y (radial shape): they bend the rings round its center into straight-sided shapes, a star (X) or a polygon (Y), a point or a side to each segment; 0 is round. They stand in for Resolume's Kaleido FX Spike X and Y (scoobiekw/MagicLumenSynth#589).
@@ -746,7 +782,7 @@ Formerly a saved chain on a Bus router input: see **Group** and **Swap**. Saved 
 _Avoid_: in new text, for a saved chain: say Group (in the Group library)
 
 **Take**:
-Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
+Swapping a Bus router's Program and Preview, as a hard cut; with the same input on both it changes nothing, unless its Restart Same is on: then it cuts from that input to itself, so a clip on air only through it that stops off air plays from its start again; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:
@@ -792,7 +828,7 @@ One key, with its modifiers, that runs an Action, such as Ctrl+S for Save. `Mod`
 _Avoid_: shortcut, accelerator, hotkey, keymap (a Profile)
 
 **Scope**:
-Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Mapping**, **Canvas**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
+Where an Action's Key bindings work: **Global** (any focus, even while typing), **Performing** (anywhere but while typing, in a dialog or with a menu open), or one pane while the focus is inside it (**Node graph**, **Outputs**). A pane's binding may reuse a Global or Performing key and wins while it has the focus; inside one Scope a key does one thing.
 _Avoid_: context, mode, layer
 
 **Fixed key**:
@@ -808,7 +844,7 @@ Two Actions on one key in one Scope that the performer didn't make on the Keys p
 _Avoid_: clash, collision
 
 **Mouse navigation**:
-Four choices, each from a short list, for how the node graph answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
+Four choices, each from a short list, for how the node graph (and the Outputs window's stage) answers the mouse: what a drag on the background does (select or pan), which drag pans, what the wheel does, and which modifier adds to a selection and which removes. Part of a Profile, set on the Keys page; gestures are not bound one by one.
 _Avoid_: mouse bindings, gestures (in general)
 
 **Cheat sheet**:

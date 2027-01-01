@@ -131,10 +131,10 @@ class Browser:
     """A headless Edge or Chrome showing `url` at width x height, driven over the DevTools protocol.
     A context manager: it closes the browser and removes its throwaway profile."""
 
-    def __init__(self, url, size=(1920, 1080), browser=None, timeout=60, gpu=True):
+    def __init__(self, url, size=(1920, 1080), browser=None, timeout=60, gpu=True, webgl=True):
         """gpu False: the browser draws without the GPU, for a count that needs no frames (a test
-        beside others on one GPU)."""
-        self.url, self.size, self.timeout, self.gpu = url, size, timeout, gpu
+        beside others on one GPU). webgl False: its pages get no WebGL, as on CI's Linux, which has no GPU."""
+        self.url, self.size, self.timeout, self.gpu, self.webgl = url, size, timeout, gpu, webgl
         self.path = browser or find_browser()
         if not self.path:
             raise ProbeError("no Edge or Chrome to run headless")
@@ -184,7 +184,7 @@ class Browser:
              f"--window-size={self.size[0]},{self.size[1]}", "--no-first-run", "--no-default-browser-check",
              "--disable-extensions", "--disable-background-timer-throttling",
              "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
-             *linux, *([] if self.gpu else ["--disable-gpu"]), self.url],
+             *linux, *([] if self.gpu else ["--disable-gpu"]), *([] if self.webgl else ["--disable-3d-apis"]), self.url],
             stdout=self.log, stderr=subprocess.STDOUT)
         active = os.path.join(self.profile, "DevToolsActivePort")
         end = time.monotonic() + self.timeout
@@ -332,6 +332,21 @@ def settle(page, instances, timeout=120, still=1.0):
         time.sleep(0.25)
 
 
+def open_output(page, iid="map1", seconds=20):
+    """The Outputs window on Viewport Out `iid`'s own view, as a double-click on it in All outputs, which a
+    page opens with (scoobiekw/MagicLumenSynth#974)."""
+    end = time.monotonic() + seconds
+    while not page.evaluate("typeof mappingReport === 'function' && mappingReport().mapping !== null"):
+        if time.monotonic() > end:
+            raise ProbeError(f"the Outputs window showed no output in {seconds:g} s")
+        time.sleep(0.05)
+    page.evaluate(f"mappingPane.open({json.dumps(iid)})")
+    while not page.evaluate(f"(STATE.selection || {{}}).instance === {json.dumps(iid)}"):     # the host has the pick too
+        if time.monotonic() > end:
+            raise ProbeError(f"{iid} was never picked")
+        time.sleep(0.05)
+
+
 def redraw(page):
     """What render(STATE) writes to the page when nothing changed: it draws once, then counts the
     DOM mutations (a MutationObserver's records) of a second draw of the same state. Also the
@@ -401,7 +416,7 @@ def layout_reads(page):
 # calls) and its panels' update methods. A name the page doesn't have is left out.
 PARTS = ["buildInstances", "updateGroupPanels", "updateMidiLearn", "renderClock", "renderLink", "renderFps",
          "dimIdle", "showTally", "interfaceSize", "mouseNavigation", "blackoutBadge"]
-PANELS = ["groupLibraryPanel", "dmxPanel", "oscMonitorPanel", "audioPanel", "mappingPane", "canvasPane",
+PANELS = ["groupLibraryPanel", "dmxPanel", "oscMonitorPanel", "audioPanel", "mappingPane", "projectorList",
           "matrixPane", "performPane", "viewerPanes", "graphPane", "tiles"]
 
 

@@ -22,7 +22,7 @@ Videohub, Lightware LW2/LW3) switches the projectors' source from Primary to Bac
 | Patches | A saved graph with its Layout (ADR 0008); the Groups library (what Looks became) as files in the settings folder | `patch.py`, `store.py`, `group_library.py`, `looks.py` |
 | Media | Clips by path; a relative path is also looked for in the bundled patches folder | `media.py`, `media_host.py`, `missing.py` |
 | Shaders | One folder per kind under the Shaders folder (ADR 0005); File > Scan and Import copies them in | `shader_folders.py`, `shader_import.py` |
-| Outputs | Mapping, Combine, Full Screen, NDI Out, Video Out: one projector per Mapping | `mapping.py`, `combine.py`, `projectors.py` |
+| Outputs | Viewport Out, Combine, Full Screen, NDI Out, Video Out: one projector per Viewport Out | `mapping.py`, `combine.py`, `projectors.py` |
 
 Nothing exists yet for: a role (Primary or Backup), a peer link, patch-level change events
 (only parameter values stream), an inventory of the files a patch uses, a file transfer, or a

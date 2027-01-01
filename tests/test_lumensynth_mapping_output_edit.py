@@ -5,7 +5,8 @@ A Mapping's `edit` toggle draws every surface's outline (its corner pin, `to`) a
 each corner into its own output, so they show wherever the output goes (its send and its
 projector window); the surface the editor pane has selected (the `map_select` edit) is drawn in
 another colour, over the others. `test_card` draws a test card (grid, circles, colour bars, the
-Mapping's name and output size) in place of the picture, under the edit overlay. Both are
+Mapping's name and output size) in place of the picture, whole on every surface and so through its
+corners, under the edit overlay. Both are
 ordinary parameters: OSC and MIDI learn reach them.
 
 Worked example: a 120 x 120 output with one surface pinned onto the middle, corners at 0.25 and
@@ -182,6 +183,44 @@ def test_the_test_card_shows_the_output_size(host):
     short = card(host, width=120, height=120)           # "120 x 120"
     long = card(host, width=1200, height=120)           # "1200 x 120": a digit more, same lettering
     assert plate(long) > plate(short)
+
+
+@pytest.mark.parametrize("test_card", [False, True])
+def test_a_corner_moved_shows_on_the_output_at_once_test_card_or_not(host, test_card):
+    """The guide fits the corners with the card on: a card that stayed still said nothing of the drag."""
+    host.load_patch(mapped(inputs=(("swatch", {"r": 1.0}),), test_card=test_card))
+    before = frame(host)
+    for n, at in ((1, (0.25, 0.25)), (2, (0.75, 0.25)), (3, (0.75, 0.75)), (4, (0.25, 0.75))):
+        host.apply_edits([{"op": "map_points", "id": "map1", "surface": "surface1", "which": "to", "points": [[n, *at]]}])
+        after = frame(host)
+        assert not np.array_equal(after, before), f"corner {n}"
+        before = after
+    assert not lit(after, 12, 60) and not lit(after, 60, 108)       # outside the surface
+    assert lit(after, 32, 60) or not test_card                      # the card's own edge, inside it
+
+
+def test_the_whole_test_card_shows_on_each_surface_whatever_part_of_the_picture_it_takes(host):
+    part = {"from": [[0, 0], [0.3, 0], [0.3, 1], [0, 1]], "soft": [0.4, 0.4, 0, 0]}
+    host.load_patch(mapped(surfaces({"to": LEFT, **part}, {"to": RIGHT, **part}), inputs=(BLACK,), test_card=True))
+    f = frame(host)
+    for half in (f[:, :60], f[:, 60:]):
+        for colour in ("red", "green", "blue", "yellow", "magenta", "cyan"):     # its color bars, no soft edge dimming them
+            assert where(half, colour) is not None, colour
+
+
+def test_the_outputs_own_edge_shows_faintly_round_the_test_card(host):
+    """What the projector covers, for aiming it, wherever the corners are."""
+    host.load_patch(mapped(surfaces({"to": MIDDLE}), inputs=(BLACK,), test_card=True))
+    f = frame(host)
+    assert (f[..., 3] == 255).all()
+    edge, ground = int(f[0, 60, :3].max()), int(f[12, 60, :3].max())
+    assert ground < edge < 200
+
+
+def test_with_no_surface_the_test_card_fills_the_output(host):
+    whole = card(host)
+    host.apply_edits([{"op": "map_remove", "id": "map1", "surface": "surface1"}])
+    assert np.array_equal(frame(host), whole)
 
 
 def test_edit_mode_draws_over_the_test_card(host):

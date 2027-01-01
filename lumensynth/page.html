@@ -91,6 +91,8 @@
   dialog .paste-error { font-family: monospace; white-space: pre-wrap; }
   dialog .canvas-custom label { display: block; margin: 6px 0; } dialog .canvas-custom input { width: 7em; }
   dialog .canvas-custom .dim { color: var(--dim); font-size: 12px; }
+  dialog .canvas-custom p { max-width: 34em; } dialog .canvas-custom p:empty { display: none; }
+  dialog .canvas-custom .warn, dialog .canvas-fit .warn { color: var(--warn); }
   dialog .canvas-fit { max-width: 640px; } dialog .canvas-fit p { margin: 6px 0; }
   dialog .canvas-fit label { margin-right: 14px; } dialog .canvas-fit input { width: 7em; }
   dialog .canvas-fit input[type=radio] { width: auto; margin: 0 6px 0 0; }
@@ -467,61 +469,84 @@
   #graph .wire.selected { stroke-width: 4; }
   #graph .wire.target { stroke-width: 5; }
   #graph .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
-  /* the Canvas view (#463) */
-  #canvas { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
-  #canvas .hint, #canvas .dim { color: var(--dim); font-size: 11px; }
-  #canvas .canvas-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
-  #canvas .canvas-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
-                          background: #0e1013; overflow: hidden; }
-  #canvas .canvas-frame { position: relative; background: #000; outline: 1px solid #343a43; }
-  #canvas .canvas-frame img, #canvas .canvas-frame canvas.shade { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #canvas .canvas-frame canvas.shade { pointer-events: none; }
-  #canvas .canvas-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
-  #canvas .canvas-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; }
-  #canvas .region { fill-opacity: .06; stroke-width: 1.5; cursor: pointer; }
-  #canvas .region.selected { fill-opacity: .2; stroke-width: 3; }
-  #canvas svg text { font-size: 11px; text-anchor: middle; dominant-baseline: central; pointer-events: none;
-                     paint-order: stroke; stroke: #000; stroke-width: 3px; }
-  #canvas svg text.selected { font-weight: 600; }
-  #canvas .canvas-list { list-style: none; margin: 0; padding: 0; width: 200px; flex: none; overflow-y: auto; }
-  #canvas .canvas-body.narrow { flex-direction: column; }
-  #canvas .canvas-body.narrow .canvas-list { width: auto; max-height: 30%; }
-  #canvas .canvas-list li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
-  #canvas .canvas-list li:hover { background: #ffffff0d; }
-  #canvas .canvas-list li.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
-  #canvas .canvas-list .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 0; padding: 0; cursor: pointer; }
-  #canvas .canvas-list li { flex-wrap: wrap; }
-  #canvas .canvas-list li.off .name { color: var(--dim); text-decoration: line-through; }   /* hidden, or another solo */
-  #canvas .canvas-list .palette { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; padding: 2px 0 2px 18px; }
-  #canvas .canvas-list .palette[hidden] { display: none; }
-  #canvas .canvas-list .palette .swatch { width: 16px; height: 16px; }
-  #canvas .canvas-list .palette .swatch.current { outline: 2px solid var(--text, #fff); outline-offset: 1px; }
-  #canvas .canvas-list .controls { display: flex; gap: 2px; width: 100%; padding-left: 18px; }
-  #canvas .canvas-list .controls .gap { flex: 1; }
-  #canvas .canvas-list .controls button { min-width: 22px; padding: 0 4px; }
-  #canvas .canvas-list .controls button.on { border-color: var(--accent); color: var(--accent); }   /* as the Mapping pane's */
-  #canvas .region.locked { stroke-dasharray: 6 4; cursor: default; }
-  #canvas .region.selected:not(.locked) { cursor: move; }
-  #canvas .handle { fill: #000; stroke-width: 2; cursor: crosshair; }
-  #canvas .canvas-stage:focus { outline: none; }
-  #canvas .canvas-list .takes { width: 100%; padding-left: 18px; font-style: italic; }   /* "takes Bus 2" (#467) */
-  #canvas .picture-pick { align-self: flex-start; max-width: 100%; }
-  #canvas .picture-pick[hidden] { display: none; }
-  #canvas .canvas-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* the Mapping editor (#66) */
+  .viewport { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }    /* a surface's (#972) */
+  .viewport label { display: flex; gap: 3px; align-items: center; color: var(--dim); font-size: 11px; }
+  .viewport input[type=number] { width: 5.2em; min-width: 0; }
+  /* the Outputs window (#66, #974) */
   #mapping { display: flex; flex-direction: column; height: 100%; gap: 6px; padding: 6px; }
+  #mapping [hidden] { display: none !important; }          /* a row's display would win over the attribute */
+  #mapping.map-all .one-only, #mapping:not(.map-all) .all-only { display: none !important; }   /* All outputs, or one open */
+  #mapping .viewport label:nth-child(-n+4) { flex: 0 0 calc(50% - 3px); }    /* X Y, then W H */
+  #mapping .viewport .why { flex-basis: 100%; }
   #mapping .map-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  #mapping .map-head .name { font-weight: 600; }
+  #mapping .map-top .sep { width: 1px; align-self: stretch; margin: 0 4px; background: var(--line); }
+  #mapping .map-top .gap { flex: 1; }
+  #mapping select.on { border-color: var(--accent); color: var(--accent); }
+  #mapping .map-head .map-pick { font-weight: 600; max-width: 100%; }
+  #mapping .map-where { display: flex; flex-direction: column; gap: 1px; font-size: 11px; }   /* where you are (#956) */
+  #mapping .map-where .map-wall { font-size: 12px; font-weight: 600; }
+  #mapping .map-where .map-wall.live { color: var(--warn); }
+  #mapping .map-frame svg .other { opacity: .4; }          /* what a drag doesn't move (#956) */
   #mapping .map-head .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }   /* its Mapping colour (#461) */
-  #mapping .map-head button.on { border-color: var(--accent); color: var(--accent); }
+  #mapping :is(.map-head, .map-side) button.on { border-color: var(--accent); color: var(--accent); }
   #mapping .dim, #mapping .hint { color: var(--dim); font-size: 11px; }
-  #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; }
-  #mapping .map-stage { flex: 1; min-width: 0; min-height: 120px; display: flex; align-items: center; justify-content: center;
-                        background: #0e1013; outline: none; overflow: hidden; }
-  #mapping .map-stage:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
-  #mapping .map-frame { position: relative; background: #000; outline: 1px solid #343a43; }
+  /* the layout (#964): surfaces and masks left, the stage, the picked one's settings right, hints below */
+  #mapping .map-body { flex: 1; min-height: 0; display: flex; gap: 8px; position: relative; }
+  #mapping .map-middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; position: relative; }
+  #mapping .map-left, #mapping .map-side { display: flex; flex-direction: column; gap: 5px; overflow: auto; padding: 6px;
+                                           background: #181b20; border: 1px solid var(--line); border-radius: 4px; }
+  #mapping .map-left { flex: 0 0 264px; }      /* a row's name whole: "Viewport Out 12" */
+  #mapping .map-side { flex: 0 0 224px; }
+  #mapping .map-left > *, #mapping .map-side > * { flex-shrink: 0; }
+  #mapping .map-screen.live { color: var(--warn); }
+  #mapping .map-out { display: flex; flex-direction: column; gap: 5px; padding-bottom: 4px; }      /* the picked output's own */
+  #mapping .map-outname { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping .map-out + .map-sidehead { border-top: 1px solid var(--line); padding-top: 4px; }
+  #mapping .map-listhead h3 { margin: 0; }
+  #mapping .map-sidehead { display: flex; gap: 6px; align-items: center; }
+  #mapping .map-title { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping input.map-title { background: none; border-color: transparent; border-bottom-color: #343a43; }
+  #mapping input.map-title:hover:not(:disabled), #mapping input.map-title:focus { border-color: #343a43; background: #0f1114; }
+  #mapping .map-sidehead button { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping details.map-sect { border-top: 1px solid var(--line); padding-top: 3px; }
+  #mapping details.map-sect > summary { cursor: pointer; font-weight: 600; user-select: none; }
+  #mapping .map-sectbody { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
+  #mapping .map-foot { flex: none; display: flex; min-width: 0; padding: 0 2px; white-space: nowrap; }
+  #mapping .map-foot > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #mapping .map-foot .bad:not(:empty) + .hint { display: none; }     /* what went wrong, in the hint's place */
+  #mapping .map-nomapping { display: none; }
+  #mapping .map-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+  #mapping .map-caption { display: none; font-size: 11px; color: var(--dim); }
+  #mapping.map-both .map-caption { display: block; }
+  #mapping.map-both .map-view.active .map-caption { color: var(--accent); }
+  #mapping.map-both .map-stage { min-height: 56px; }
+  #mapping.map-empty .map-caption { display: none; }
+  #mapping.map-empty .map-nomapping { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center;
+                                      padding: 20px; text-align: center; color: var(--dim); }
+  /* the Output list stays: it adds one, and has the Outputs that send the whole picture (#975) */
+  #mapping.map-empty .map-left > :not(.map-listhead, .proj-state, .proj-list),
+  #mapping.map-empty :is(.map-side, .map-frame, .map-scroll, .map-cam, .hint),
+  #mapping.map-empty .map-top > :not(.map-fill, .map-undo) { display: none !important; }
+  #mapping .map-stage { flex: 1; min-width: 0; min-height: 120px; position: relative; background: #0e1013; outline: none;
+                        overflow: hidden; user-select: none; touch-action: none; }   /* its view moves over it (#955) */
+  #mapping .map-stage:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }   /* over a zoomed frame too */
+  #mapping .map-stage.panning, #mapping .map-stage.panning * { cursor: grabbing; }
+  /* the node graph's scrollbars, on a darker track: these lie over a picture, which may be white */
+  #mapping .map-scroll { position: absolute; z-index: 1; background: #0e1013e6; }
+  #mapping .map-scroll.h { left: 0; right: 10px; bottom: 0; height: 10px; }
+  #mapping .map-scroll.v { top: 0; bottom: 10px; right: 0; width: 10px; }
+  #mapping .map-scroll .thumb { position: absolute; inset: 2px; border-radius: 3px; background: #6b7280; }
+  #mapping .map-scroll .thumb:hover, #mapping .map-scroll .thumb.held { background: #9ca3af; }
+  #mapping .map-frame { position: absolute; background: #000; outline: 1px solid #343a43; }
+  #mapping .map-stage.over, #mapping .map-stage.over * { cursor: var(--over); }      /* what a press would move (hover) */
+  #mapping .map-frame canvas.shade { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #mapping:not(.map-all) canvas.shade { display: none; }
+  #mapping .region { fill-opacity: .06; stroke-width: 1.5; }
+  #mapping .region.selected { fill-opacity: .2; stroke-width: 3; }
+  #mapping .region.locked { stroke-dasharray: 6 4; }
+  #mapping .vhandle { fill: #000; stroke: var(--accent); stroke-width: 2; }
   #mapping .map-frame .clip { position: absolute; inset: 0; overflow: hidden; }
-  #mapping .map-frame img { position: absolute; max-width: none; }
+  #mapping .map-frame img, #mapping .map-frame canvas { position: absolute; max-width: none; }
   #mapping .map-frame .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--dim); }
   #mapping .map-frame svg { position: absolute; left: 0; top: 0; overflow: visible; user-select: none; touch-action: none; }
   #mapping .surf { fill: #7fb4ff0d; stroke: var(--dim); stroke-width: 1.5; cursor: move; }
@@ -532,7 +557,10 @@
   #mapping .camnum { text-anchor: middle; dominant-baseline: central; fill: var(--accent); font-size: 13px; font-weight: 600; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping .map-cam a { color: var(--accent); }
   #mapping .map-projs { display: inline-flex; flex-wrap: wrap; gap: 8px; }
-  #mapping svg text { fill: var(--text); font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
+  #mapping svg text:not(.label) { fill: var(--text); }
+  #mapping svg text.label { text-anchor: middle; dominant-baseline: central; }
+  #mapping svg text.label.selected { font-weight: 600; }
+  #mapping svg text { font-size: 11px; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 3px; }
   #mapping svg text.corner { fill: var(--accent); }
   #mapping .meshline { fill: none; stroke: #7fb4ff73; stroke-width: 1; pointer-events: none; }
   #mapping .mhandle { fill: #0b0c0e; stroke: var(--accent); stroke-width: 1.2; cursor: pointer; }
@@ -549,6 +577,7 @@
   #mapping .blend-says { font-size: 11px; color: var(--dim); }
   #mapping .blend-says.warn { color: var(--warn); }
   #mapping .boxsel { fill: #7fb4ff22; stroke: var(--accent); stroke-dasharray: 4 3; pointer-events: none; }
+  #mapping :is(.snapline, .snapring) { fill: none; stroke: #ff5fd2; stroke-width: 1.5; pointer-events: none; }   /* what a drag snapped to (#960) */
   /* masks (#71): output space only */
   #mapping .maskshape { fill: #ff6a6a14; stroke: #ff8a7a; stroke-width: 1.5; stroke-dasharray: 6 3; cursor: move; }
   #mapping .maskshape.invert { fill: none; stroke-dasharray: 2 3; }
@@ -560,13 +589,30 @@
   #mapping .drawing { fill: #ff6a6a14; stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 3 3; pointer-events: none; }
   #mapping .drawing-pt { fill: var(--warn); pointer-events: none; }
   #mapping .map-list input[type=checkbox] { margin: 0; }
-  #mapping .map-side { flex: 0 0 236px; overflow: auto; display: flex; flex-direction: column; gap: 5px; }
-  #mapping .map-side h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
+  #mapping h3 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 0; font-weight: 600; }
   #mapping .map-list { list-style: none; margin: 0; padding: 2px 0; border: 1px solid var(--line); border-radius: 4px; max-height: 40%; overflow: auto; }
   #mapping .map-list li { display: flex; gap: 6px; padding: 2px 6px; cursor: pointer; }
   #mapping .map-list li.current { background: #22262d; color: var(--accent); }
   #mapping .map-list li.over { outline: 1px dashed var(--accent); }
-  #mapping .map-list .in { margin-left: auto; color: var(--dim); font-size: 11px; }
+  #mapping .map-list .in { margin-left: auto; color: var(--dim); font-size: 11px; white-space: nowrap; }
+  /* the surface list keeps its height, so what is below it scrolls (#953); each row: eye, handles switch, padlock */
+  #mapping .map-surfaces { flex: none; max-height: max(55%, 8.5em); }
+  #mapping .map-list:empty { display: none; }
+  #mapping .map-surfaces li { align-items: center; gap: 2px; padding: 1px 4px; }
+  #mapping .map-surfaces .name { margin-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mapping .map-surfaces li.off .name { color: #666; }
+  #mapping .map-surfaces input.rename { flex: 1; min-width: 0; margin-left: 4px; padding: 0 2px; }   /* (#959) */
+  #mapping .map-surfaces button { flex: none; background: none; border: 1px solid transparent; padding: 1px 2px; line-height: 0; color: var(--text); }
+  #mapping .map-surfaces button:hover:not(:disabled) { border-color: var(--accent); }
+  #mapping .map-surfaces button.off, #mapping .map-surfaces li.off .row-handles { color: #666; }
+  #mapping .map-surfaces button.row-lock:not(.off) { color: #e6d36a; }
+  #mapping .map-surfaces button:disabled { cursor: default; opacity: .45; }
+  #mapping .map-surfaces svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+  #mapping .map-surfaces svg .pt, #mapping .map-surfaces svg .shut { fill: currentColor; }
+  #mapping .map-surfaces svg .pt { stroke: none; }
+  #mapping .map-locknote[hidden] { display: none; }
+  #mapping .surf.locked, #mapping .maskshape.locked { pointer-events: none; stroke-dasharray: 6 3; }
+  #mapping .handle.held { opacity: .35; pointer-events: none; }
   #mapping .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   #mapping label { color: var(--dim); display: flex; gap: 4px; align-items: center; }
   #mapping .map-fields { display: flex; flex-direction: column; gap: 4px; }
@@ -577,11 +623,39 @@
   #mapping .bad { color: var(--bad); font-size: 12px; }
   #mapping .bad:empty { display: none; }
   #mapping { container-type: size; }
-  @container (max-width: 620px) {         /* a narrow pane: the side panel under the view */
-    #mapping .map-body { flex-direction: column; }
-    #mapping .map-stage { flex: 1 1 55%; }
-    #mapping .map-side { flex: 1 1 45%; }
+  #mapping .map-top .map-fold { display: none; }
+  @container (max-width: 759px) {         /* a narrow pane: the side columns fold away, each over the stage when asked */
+    #mapping .map-left, #mapping .map-side { display: none; }
+    #mapping .map-top .map-fold { display: inline-block; }
+    #mapping .map-top :is(.sep, .gap, .dim) { display: none; }      /* fewer rows, so more picture */
+    #mapping .map-top .map-fill { order: -1; }                       /* the way to all of it, first */
+    #mapping .map-top { gap: 4px; }
+    #mapping .map-top .map-pick { flex: 1 1 110px; min-width: 0; }   /* beside it, not on a row of its own */
+    #mapping.map-both .map-view:not(.active) { display: none; }      /* Both: no room for two, the one worked on */
+    #mapping.show-left .map-left, #mapping.show-right .map-side { display: flex; position: absolute; z-index: 2; top: 0; bottom: 0;
+                                                                  box-shadow: 0 0 16px #000c; }
+    #mapping:not(.map-all):is(.show-left, .show-right) :is(.map-where, .map-wizard) { display: none; }  /* more height for the column */
+    #mapping.show-left .map-left { left: 0; width: 264px; }
+    #mapping.show-right .map-side { right: 0; width: 224px; }
+    /* All outputs: the picked one's settings above the stage, the list below it */
+    #mapping.map-all .map-body { flex-direction: column; gap: 6px; }
+    #mapping.map-all :is(.map-left, .map-side) { display: flex; position: static; width: auto; box-shadow: none; }
+    #mapping.map-all .map-side { order: -1; flex: 0 1 auto; max-height: 30%; }
+    #mapping.map-all .map-left { order: 1; flex: 0 1 auto; max-height: 35%; }
+    #mapping.map-all .map-middle { min-height: 120px; }
+    #mapping.map-all .viewport label:nth-child(n) { flex: 0 0 auto; }
+    #mapping.map-all .viewport .why { min-height: 1.3em; line-height: 1.3; }       /* its line kept, so the stage below doesn't jump */
   }
+  /* the Outputs window filling the window (#964): nothing else in sight but a Blackout's badge; the menu bar
+     while a menu is open (Alt, F10) */
+  #solo { display: none; flex: 1; min-width: 0; min-height: 0; }
+  body.mapping-full #solo { display: flex; }
+  body.mapping-full :is(#tiles, footer, .banner:not(#hostError, #sessionError)) { display: none; }
+  #solo > #mapping { flex: 1; min-width: 0; overflow: auto; border: 0; border-radius: 0; }    /* a short window: scrolls */
+  #solo > #mapping > h2 { display: none; }
+  body.mapping-full header { position: fixed; z-index: 30; top: -200px; left: 0; right: 0; background: var(--bg); }
+  body.mapping-full:has(#menubar .top.open) header { top: 0; }
+  body.mapping-full #blackoutBadge:not([hidden]) { position: fixed; z-index: 30; right: 12px; bottom: 30px; }
   #now_playing .np-share { display: block; margin: 0 0 6px auto; }
   /* The cue list (cues.py): Go large enough to find in the dark; the running cue lit, the next one marked */
   #cues { container-type: inline-size; }
@@ -602,6 +676,8 @@
   #cues .cue-row .problem:empty { display: none; }
 </style>
 <link rel="stylesheet" href="page/now_playing.css">
+<link rel="stylesheet" href="page/mapwizard.css">
+<link rel="stylesheet" href="page/projectors.css">
 </head>
 <body>
 <header>
@@ -628,6 +704,7 @@
 <div class="banner" id="firstRun"></div>
 <div class="banner" id="addressNote"></div>
 <div id="tiles"></div>
+<div id="solo"></div>                      <!-- a pane filling the window (the Outputs window's, #964) -->
 <footer><span id="learning"></span><span id="status"></span><span id="fps"></span></footer>
 <div id="parked">                         <!-- panes this window doesn't show (#76: tiles) -->
     <div class="box" id="clock">
@@ -661,8 +738,12 @@
 <script src="page/group_library.js"></script>
 <script src="page/shader_manager.js"></script>
 <script src="page/viewers.js"></script>
+<script src="page/boxes.js"></script>
 <script src="page/canvas.js"></script>
+<script src="page/mapwizard.js"></script>
+<script src="page/projectors.js"></script>
 <script src="page/mapping.js"></script>
+<script src="page/mappointer.js"></script>
 <script src="page/tiles.js"></script>
 <script src="page/graph.js"></script>
 </body>

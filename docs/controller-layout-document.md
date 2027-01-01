@@ -513,7 +513,7 @@ A page left in edit mode keeps the turn, so a page refused because another has i
 drops back to playing. Nothing is lost by it: every edit is the patch's as it is made.
 
 On air, here, is an Output the app can tell is watched: a Full Screen
-or a Mapping's projector showing on a display, or an NDI or OMT Output with a receiver. An Output
+or a Viewport Out's projector showing on a display, or an NDI or OMT Output with a receiver. An Output
 over Spout or Syphon sends whether or not anything receives it (a Full Screen with no display
 does too), so it doesn't count: for a show that goes out that way, Allow editing going off by itself is the
 guard. The layout editor's window on this computer doesn't need the setting, so there only an Output on air stops it.

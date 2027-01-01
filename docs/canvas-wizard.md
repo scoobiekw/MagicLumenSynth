@@ -24,7 +24,10 @@ the surface at its full resolution, it draws a smaller canvas and the Outputs sc
         overlaps light 5280 × 1080, of which a 3:1 surface is 3240 × 1080;
       - the canvas to set. If the computer can draw the surface's own px at the frame rate, that is
         the canvas. If not, it is the largest canvas of the same shape that the computer can draw in
-        time, and the Outputs scale it up;
+        time, and the Outputs scale it up. It is never larger than the graphics card can draw;
+      - a warning, where the patch's pictures at that canvas may not fit what the card has free. The
+        wizard picks the canvas by the time a frame takes, not by graphics memory. You can set it
+        anyway, or type a smaller size in **Edit > Canvas size > Custom…**;
       - each canvas of that shape, with the GPU time predicted for it;
       - each Output, and how much it scales the canvas now and at the canvas to set.
 4. **Set** the canvas. Run the wizard again: it has now measured at two canvases, so its
@@ -57,12 +60,12 @@ measured at each canvas the patch ran at.
 
 ## Scaling to the projectors
 
-- **Mappings** draw at their projector's own resolution, sampling the part of the canvas their
-  surfaces show: on three 1920 × 1080 projectors side by side, a Mapping showing a third of a
+- **Viewport Outs** draw at their projector's own resolution, sampling the part of the canvas their
+  surfaces show: on three 1920 × 1080 projectors side by side, a Viewport Out showing a third of a
   2880 × 540 canvas (960 × 540) draws it ×2 each way, and the warp shapes it to the wall. Nothing
-  to set: the wizard lists each factor (two factors when a Mapping stretches the picture).
-- **Combine** tiles Mappings for a splitter or wall controller, each at its own size: the
-  scaling is its Mappings'.
+  to set: the wizard lists each factor (two factors when a Viewport Out stretches the picture).
+- **Combine** tiles Viewport Outs for a splitter or wall controller, each at its own size: the
+  scaling is its Viewport Outs'.
 - **Video Out, NDI Out and Full Screen** send the canvas as it is; a wall controller or
   processor scales it to its input. A 3:1 surface in a UHD input is 3840 × 1280, with black
   above and below.

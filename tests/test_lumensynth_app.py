@@ -853,7 +853,7 @@ def test_the_page_takes_panes_buses_and_choice_labels_from_the_host(app):
     panes = config["layout"]
     assert panes["fixed"] == ["clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing", "cues"]   # no main view: Viewers
     assert panes["viewer_prefix"] == "viewer:"
-    assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Mapping pane (#66)
+    assert set(panes["names"]) == set(panes["fixed"]) | set(panes["optional"])     # optional: the Outputs window (#66)
     assert [w["id"] for w in panes["default"]["windows"]] == ["main"]
     assert config["router"]["buses"] == ["program", "preview"]
     assert config["router"]["names"] == {"program": "Program", "preview": "Preview"}
@@ -1001,7 +1001,7 @@ def test_choosing_a_canvas_size_runs_the_patch_at_it(app):
     assert app.post("/api/canvas", {"width": 0, "height": 480})["ok"] is False
 
 
-@pytest.mark.parametrize("width, height", [(0, 480), (640, 0), (lumen_app.MAX_CANVAS + 1, 480),
+@pytest.mark.parametrize("width, height", [(0, 480), (640, 0), (1 << 20, 480),       # past any card's limit
                                            (640.5, 480), ("wide", 480), (None, 480), (True, 480)])
 def test_a_canvas_that_isnt_one_is_refused_and_says_why(app, width, height):
     before = app.json("/api/state")["canvas"]
@@ -1014,7 +1014,7 @@ def test_a_custom_canvas_is_typed_in_and_listed_while_it_runs(app):
     # scoobiekw/MagicLumenSynth#353: Edit > Canvas size > Custom... takes any size up to the most
     needs_real_time(app)
     config = app.json("/api/config")
-    assert config["max_canvas"] == lumen_app.MAX_CANVAS
+    assert config["max_canvas"] >= 8192             # what the card draws, a side (#970)
     assert config["control"]["canvas"] == "/lumensynth/canvas"
     try:
         done = app.post("/api/canvas", {"width": "1000", "height": "300"})     # as the dialog's fields give them
@@ -1928,7 +1928,7 @@ def test_the_mapping_pane_follows_the_selected_mapping_and_its_drags_undo_in_one
     a = App(tmp_path, None, "--patch", str(patch))
     try:
         config = a.json("/api/config")
-        assert "mapping" in config["layout"]["optional"] and config["layout"]["names"]["mapping"] == "Mapping"
+        assert "mapping" in config["layout"]["optional"] and config["layout"]["names"]["mapping"] == "Outputs"
         assert config["mapping"]["nudge"] == {"step": 1, "shift": 10, "alt": 0.1}
         assert a.post("/api/layout", {"op": "tab", "pane": "mapping", "to": "parameters"})["ok"]
         assert a.post("/api/layout", {"op": "activate", "pane": "parameters"})["ok"]

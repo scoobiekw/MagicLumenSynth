@@ -13,8 +13,10 @@ A Mapping keeps the screen it shows on in its `mapping.screen` (mapping.py):
 never taking by a fallback a screen another Mapping's window is on (#350); with none of those
 connected it opens as an ordinary window instead, so a changed rig never blocks a show. Found by
 size alone, its status says its screen isn't connected. With
-"window": false (or no screen) nothing opens. The View menu sets it ("Projector window"), and
-Esc on the window closes it, and only it, as the menu's Close does.
+"window": false (or no screen) nothing opens. The View menu sets it ("Output on a screen"), and
+Esc on the window closes it, and only it, as the menu's Close does; Ctrl+Shift+D on it calls
+on_toggle, as on a Full Screen window (the host switches every projector off, and back on), and
+Ctrl+Shift+B on_blackout (the host's master Blackout, blackout.py).
 
 The windows are drawn on the frame thread, after the frame's sends (Sends.end_frame): each
 window's GL context shares objects with the host's, so it draws the Mapping's frame as it was
@@ -33,12 +35,14 @@ full screen on a screen of its own waits for it, so it never tears, and of the o
 does, since a second wait for the same screen is a wait for nothing. Screens at different rates
 would need a thread per window: here the frame thread waits for each in turn.
 
-Identify puts each screen's number on it for IDENTIFY_SECONDS, as the View menu numbers them.
+Identify puts each screen's number on it for IDENTIFY_SECONDS, as the View menu numbers them, and
+the names of the outputs there.
 
 Windows only for now (the GL contexts share through WGL), and only where the app asks for them
 (Projectors.enabled): headless (tests, CI, --headless) opens nothing, and says why.
 """
 import ctypes
+import logging
 import sys
 import threading
 import time
@@ -46,11 +50,16 @@ from collections import namedtuple
 
 import moderngl
 
+from . import testcard
+from .screens import FRAGMENT
 from .screens import GLFW_LOCK
 from .screens import _app_windows
+from .screens import _toggle_key
 from .screens import named
 from .screens import placement
 from .screens import video_mode
+
+log = logging.getLogger(__name__)
 
 LIST_EVERY = 1.0            # s between looks at the screens (plugged in, unplugged, moved)
 IDENTIFY_SECONDS = 3.0      # how long Identify shows the numbers
@@ -142,8 +151,9 @@ class Projectors:
     GLFW, `background`, so it never stalls a frame; it is asked for every LIST_EVERY). Each frame
     the Mappings say what they show (show), then end_frame() opens, moves, draws and closes the
     windows, and present(), once Host.lock is free, swaps the ones it drew. status (written in
-    end_frame only, so under Host.lock): per Mapping, {screen, showing, warning, error, rate, fit}; fit:
-    the screen's (width, height) when the frame isn't that size (it's scaled to fit it).
+    end_frame only, so under Host.lock): per Mapping, {screen, number, showing, warning, error, rate,
+    fit}; number: the screen's as Identify and the View menu number it, None for an ordinary window;
+    fit: the screen's (width, height) when the frame isn't that size (it's scaled to fit it).
     backend: GLFW on this thread (_Glfw, made when first needed); tests give a stand-in.
     enabled: the app has screens to put windows on (not headless). on_closed(owner): a window's
     Esc (or its close box) closed it; the host forgets the screen."""
@@ -159,6 +169,8 @@ class Projectors:
         self.enabled = enabled
         self.clock = clock
         self.on_closed = lambda owner: None
+        self.on_toggle = lambda: None   # Ctrl+Shift+D on a projector window
+        self.on_blackout = lambda: None     # Ctrl+Shift+B on one
         self.status = {}
         self.monitors = []
         self.app_screens = set()        # the names of the monitors the app's own windows are on
@@ -168,16 +180,16 @@ class Projectors:
         self._failed = {}               # owner -> (monitor, when to try again): a window that wouldn't open
         self._numbers, self._numbers_until = [], None
         self._drawn = []                # the windows (and Identify's numbers) end_frame drew: present() swaps them
-        self._identify = False
+        self._identify = None           # {a screen's number: the names to show there}, once asked
         self._listed = None
         self._error = None
 
     def why_not(self):
         """Why there are no projector windows here, or None."""
         if self.backend is None and self.platform != "win32":
-            return "Projector windows are Windows only for now"
+            return "Outputs open on a screen only on Windows for now"
         if not self.enabled:
-            return "No projector windows: MagicLumenSynth is running headless"
+            return "No output opens on a screen: MagicLumenSynth is running headless"
         return self._error
 
     def show(self, owner, screen, texture):
@@ -185,9 +197,10 @@ class Projectors:
         `texture` (moderngl, RGBA8 sRGB straight alpha)."""
         self._shown[owner] = (screen, texture)
 
-    def identify(self):
-        """Show each screen's number on it, for IDENTIFY_SECONDS (from the next frame; any thread)."""
-        self._identify = True
+    def identify(self, names=None):
+        """Show each screen's number on it, for IDENTIFY_SECONDS (from the next frame; any thread),
+        with `names`, {number: the names of the outputs there}."""
+        self._identify = dict(names or {})
 
     def screen_list(self):
         """The screens, numbered as Identify numbers them: [{n, name, x, y, width, height}]."""
@@ -196,9 +209,9 @@ class Projectors:
     def statuses(self):
         return {k: dict(v) for k, v in self.status.items()}
 
-    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None, fit=None):
-        self.status[owner] = {"screen": screen, "showing": showing, "warning": warning, "error": error,
-                              "rate": rate, "fit": fit}
+    def _set(self, owner, screen=None, showing=False, warning=None, error=None, rate=None, fit=None, number=None):
+        self.status[owner] = {"screen": screen, "number": number, "showing": showing, "warning": warning,
+                              "error": error, "rate": rate, "fit": fit}
 
     def _start(self):
         if self.backend is None:
@@ -240,7 +253,7 @@ class Projectors:
                 self.monitors = [Monitor(*m) for m in monitors]
                 self._gone = {h: n for h, n in self._gone.items() if n >= listed_at}
         except Exception as e:                  # no GLFW, or it won't start
-            self._error = f"Projector windows can't start: {e}"
+            self._error = f"Outputs' windows can't start: {e}"
             for owner in asking:
                 self._set(owner, None, error=self._error)
             return
@@ -265,11 +278,12 @@ class Projectors:
                 try:
                     w = self._windows[owner] = _Shown(owner, monitor, backend.window(
                         monitor, shown[owner][1].size if monitor is None else (monitor.width, monitor.height),
-                        f"MagicLumenSynth projector ({owner})", lambda o=owner: self._escaped(o)))
+                        f"MagicLumenSynth projector ({owner})", lambda o=owner: self._escaped(o),
+                        self._toggled, self._blacked))
                 except Exception as e:
                     self._failed[owner] = (monitor, now + LIST_EVERY)
                     self._set(owner, monitor.name if monitor else None,
-                              error=f"couldn't open the projector window: {e}")
+                              error=f"couldn't open its window: {e}")
                     continue
                 self._failed.pop(owner, None)
             try:
@@ -289,7 +303,8 @@ class Projectors:
             warnings = [self._warning(asking[w.owner], w.monitor, placed[w.owner][1]), fit and (
                 f"{size[0]} × {size[1]} shown on a {fit[0]} × {fit[1]} screen: scaled to fit"
                 + (", with black bars" if size[0] * fit[1] != size[1] * fit[0] else ""))]
-            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit,
+            number = self.monitors.index(w.monitor) + 1 if w.monitor in self.monitors else None
+            self._set(w.owner, w.monitor.name if w.monitor else None, True, rate=w.rate, fit=fit, number=number,
                       warning="; ".join(x for x in warnings if x) or None)
 
     def present(self):
@@ -321,18 +336,32 @@ class Projectors:
                     else f"{described(screen)} isn't connected: on {monitor.name} by size")
         return None
 
+    def _toggled(self):
+        self._pressed("Ctrl+Shift+D", self.on_toggle)
+
+    def _blacked(self):
+        self._pressed("Ctrl+Shift+B", self.on_blackout)
+
+    def _pressed(self, key, call):
+        """A window's own key. It arrives in the frame's poll, where a failure would be taken for
+        GLFW's and end every projector window: logged instead."""
+        try:
+            call()
+        except Exception:
+            log.exception("%s on a projector window failed", key)
+
     def _escaped(self, owner):
         if owner not in self._closed:
             self._closed.add(owner)
             self.on_closed(owner)
 
     def _draw_numbers(self, now):
-        if self._identify:
-            self._identify = False
+        names, self._identify = self._identify, None
+        if names is not None:
             self._close_numbers()
             for n, m in enumerate(self.monitors, 1):
                 try:
-                    self._numbers.append(self.backend.number(m, n))
+                    self._numbers.append(self.backend.number(m, n, names.get(n, [])))
                 except Exception:               # a screen that won't take one: the rest still do
                     pass
             self._numbers_until = now + IDENTIFY_SECONDS
@@ -470,23 +499,6 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 """
-# The frame as sent is sRGB with straight alpha; on a projector it shows over black.
-FRAGMENT = """#version 330 core
-uniform sampler2D picture;
-in vec2 uv;
-out vec4 colour;
-vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
-vec3 encoded(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-void main() {
-    vec4 v = texture(picture, uv);
-    colour = vec4(encoded(linear(v.rgb) * v.a), 1.0);
-}
-"""
-# Seven segments (a-g) of a digit, as rectangles on a 4 x 7 grid, (x, y, w, h) with y up.
-SEGMENTS = {"a": (0, 6, 4, 1), "b": (3, 3, 1, 4), "c": (3, 0, 1, 4), "d": (0, 0, 4, 1),
-            "e": (0, 0, 1, 4), "f": (0, 3, 1, 4), "g": (0, 3, 4, 1)}
-DIGITS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd",
-          "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
 
 
 class _Glfw:
@@ -546,11 +558,11 @@ class _Glfw:
                 return m, mode
         raise RuntimeError(f"{monitor.name} isn't connected")
 
-    def window(self, monitor, size, title, on_close):
-        return _Window(self, monitor, size, title, on_close)
+    def window(self, monitor, size, title, on_close, on_toggle=None, on_blackout=None):
+        return _Window(self, monitor, size, title, on_close, on_toggle, on_blackout)
 
-    def number(self, monitor, n):
-        return _Number(self, monitor, n)
+    def number(self, monitor, n, names=()):
+        return _Number(self, monitor, n, names)
 
 
 class _Current:
@@ -576,7 +588,8 @@ class _Current:
 class _GlWindow:
     """A GLFW window with a GL 3.3 core context of its own; `shared`: sharing the host's."""
 
-    def __init__(self, backend, monitor, size, title, shared, on_close=None, label=False):
+    def __init__(self, backend, monitor, size, title, shared, on_close=None, label=False, on_toggle=None,
+                 on_blackout=None):
         g = self.glfw = backend.glfw
         self.lock = backend.lock
         with _Current(g) as host:
@@ -614,7 +627,7 @@ class _GlWindow:
                         raise RuntimeError(f"its GL context can't share the host's (error {ctypes.GetLastError()})")
                 if monitor is not None:
                     g.set_input_mode(self.win, g.CURSOR, g.CURSOR_HIDDEN)
-                self._on_key = self._key(on_close)          # kept: GLFW holds no reference
+                self._on_key = self._key(on_close, on_toggle, on_blackout)     # kept: GLFW holds no reference
                 g.set_key_callback(self.win, self._on_key)
                 self._on_close = lambda win: on_close and on_close()
                 g.set_window_close_callback(self.win, self._on_close)
@@ -631,12 +644,16 @@ class _GlWindow:
                 raise
         self.rate = None
 
-    def _key(self, on_close):
+    def _key(self, on_close, on_toggle=None, on_blackout=None):
         g = self.glfw
+        # the table's two keys, as a Full Screen window's
+        table = None if on_toggle is None else _toggle_key(g, on_toggle, on_blackout)
 
         def on_key(window, key, scancode, action, mods):
             if key == g.KEY_ESCAPE and action == g.PRESS and on_close is not None:
                 on_close()
+            elif table is not None:
+                table(window, key, scancode, action, mods)
         return on_key
 
     def setup(self):
@@ -663,9 +680,10 @@ class _GlWindow:
 class _Window(_GlWindow):
     """A projector window: the host's frame texture, fitted to the screen, over black."""
 
-    def __init__(self, backend, monitor, size, title, on_close):
+    def __init__(self, backend, monitor, size, title, on_close, on_toggle=None, on_blackout=None):
         self._texture = None
-        super().__init__(backend, monitor, size, title, True, on_close)
+        super().__init__(backend, monitor, size, title, True, on_close, on_toggle=on_toggle,
+                         on_blackout=on_blackout)
 
     def setup(self):
         self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
@@ -703,31 +721,34 @@ class _Window(_GlWindow):
 
 
 class _Number(_GlWindow):
-    """Identify: a screen's number, large, in the middle of it."""
+    """Identify: a screen's number, large, in the middle of it, and the names of the outputs there."""
 
-    def __init__(self, backend, monitor, n):
-        self.n = n
-        side = max(64, min(monitor.width, monitor.height) // 3)
-        super().__init__(backend, None, (side, side), f"Screen {n}", False, label=True)
+    def __init__(self, backend, monitor, n, names):
+        height = max(64, min(monitor.width, monitor.height) // 3)
+        size = (min(monitor.width, 2 * height) if names else height, height)
+        self.image = testcard.screen_label(size, n, names)
+        super().__init__(backend, None, size, f"Screen {n}", False, label=True)
         with self.lock:
-            self.glfw.set_window_pos(self.win, monitor.x + (monitor.width - side) // 2,
-                                     monitor.y + (monitor.height - side) // 2)
+            self.glfw.set_window_pos(self.win, monitor.x + (monitor.width - size[0]) // 2,
+                                     monitor.y + (monitor.height - size[1]) // 2)
         with _Current(self.glfw):               # the host's context stays the frame thread's
             self.glfw.make_context_current(self.win)
             self.glfw.swap_interval(0)          # never waits: it's on the frame thread too
 
+    def setup(self):
+        height, width, _ = self.image.shape
+        self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
+        self.vao = self.ctx.vertex_array(self.program, [])
+        self.texture = self.ctx.texture((width, height), 3, self.image[::-1].tobytes(), alignment=1)     # GL's rows go up
+
     def draw(self, _):
         with _Current(self.glfw):
             self.glfw.make_context_current(self.win)
-            w, h = self.glfw.get_framebuffer_size(self.win)
-            ctx = self.ctx
-            ctx.viewport = (0, 0, w, h)
-            ctx.clear(0.08, 0.08, 0.08, 1.0)
-            digits = str(self.n)
-            cell = min(w / (5 * len(digits) + 1), h / 9)
-            x0 = (w - cell * (5 * len(digits) - 1)) / 2
-            for i, d in enumerate(digits):
-                for s in DIGITS[d]:
-                    x, y, sw, sh = SEGMENTS[s]
-                    ctx.clear(1.0, 0.8, 0.1, 1.0, viewport=(int(x0 + (5 * i + x) * cell), int((h - 7 * cell) / 2 + y * cell),
-                                                            int(sw * cell), int(sh * cell)))
+            self.ctx.viewport = (0, 0, *self.glfw.get_framebuffer_size(self.win))
+            self.texture.use(0)
+            self.program["picture"].value = 0
+            self.vao.render(vertices=3)
+
+    def release_gl(self):
+        for obj in (self.texture, self.vao, self.program):
+            obj.release()

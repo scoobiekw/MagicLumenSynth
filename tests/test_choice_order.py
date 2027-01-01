@@ -11,9 +11,13 @@ Viewer's last_preview, now selected: MagicLumenSynth#405)."""
 import glob
 import json
 import os
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KNOWN = os.path.join(ROOT, "tests", "choice_order.json")
+sys.path.insert(0, ROOT)
+
+from lumensynth.manifest import CHOICE_LISTS  # noqa: E402
 
 
 def _choices_now():
@@ -29,8 +33,8 @@ def _choices_now():
     out = {}
     for module, (_, m) in newest.items():
         for p in m.get("parameters", []):
-            if "choices" in p:
-                out.setdefault(module, {})[p["id"]] = list(p["choices"])
+            if "choices" in p or "choices_from" in p:
+                out.setdefault(module, {})[p["id"]] = list(p["choices"] if "choices" in p else CHOICE_LISTS[p["choices_from"]])
     return out
 
 

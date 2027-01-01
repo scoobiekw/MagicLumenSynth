@@ -4,6 +4,9 @@ Status: accepted (2026-12-14). Context: #290 (research, prior art and staged pla
 maintainer's decisions), ADR 0001 (the media server is a view of the patch), ADR 0004 (one input
 region for every Output, which expects "the canvas view"), ADR 0008 (the layout is saved in the
 patch).
+Extended by 0019 (2026-12-29): the Mapping shows as Viewport Out, and the panes are one window, Outputs
+(#974): the canvas view is what it opens with, **All outputs**, and pane `"canvas"` is retired into
+`"mapping"`. A lock holds in the whole window now (#957).
 
 ## Context
 

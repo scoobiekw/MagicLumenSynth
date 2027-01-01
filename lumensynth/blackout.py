@@ -11,8 +11,8 @@ fades over is a setting (settings.read_blackout), kept in the settings folder.
 
     /lumensynth/blackout [<1|0>]   on (fade to black) or off (fade back); no argument toggles.
                                    Feedback sends where it is going: 1 on, 0 off
-Ctrl+Shift+B toggles it from the app's window, whatever has the focus, and from a Full Screen
-window (screens.py).
+Ctrl+Shift+B toggles it from the app's window, whatever has the focus, and from a Full Screen or
+projector window (screens.py, projectors.py).
 """
 
 DEFAULT_BEATS = 4.0

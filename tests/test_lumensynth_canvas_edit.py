@@ -1,16 +1,15 @@
-"""Editing input regions on the Canvas view (#466, #290's stage 1, docs/adr/0011): one Mapping per
-edit. Dragging a region's corner, or its inside to move all its corners, sends `map_points`
-"which": "from" for that Mapping and surface, one in flight, the latest position, inside one
-`map_gesture`, so a drag is one undo step; the arrows nudge the selected region (`map_transform`
-"from", canvas px, Shift more, Alt less, as mapping.NUDGE); Ctrl+Z / Ctrl+Y undo and redo the last
-Mapping the canvas view edited. A locked Mapping's regions don't start a drag or a nudge, and a
-region of any number of points drags as a polygon. The keys are the Canvas Scope's Actions.
+"""Moving and resizing viewports in the Outputs window's All outputs (#466, #974, docs/adr/0011): one
+Viewport Out per edit. Dragging a viewport's side or corner, or its inside to move all of it, sends
+`map_points` "which": "from" for that Mapping and surface, one in flight, the latest position, inside one
+`map_gesture`, so a drag is one undo step; the arrows nudge the picked one (`map_transform` "from",
+canvas px, Shift more, Alt less, as mapping.NUDGE). A locked Mapping's regions don't start a drag or a
+nudge, and a region of any number of points drags as a polygon.
 
-The page's canvasEdit, canvasCorner and canvasTarget run under Node (skipped where there is none)
-on the state a running app gives for the bundled two-projector patch; what they send is then sent
-to it and its state read back. The host's side (a drag is one undo step on its Mapping alone) is
-in test_lumensynth_mapping.py.""" 
-import json
+The page's canvasEdit runs under Node (skipped where there is none) on the state a running app gives
+for the bundled two-projector patch; what it sends is then sent to it and its state read back. The
+host's side (a drag is one undo step on its Mapping alone) is in test_lumensynth_mapping.py, the
+shapes and the snapping in test_lumensynth_viewport_page.py, and the page in
+test_lumensynth_outputs_window.py."""
 import os
 import sys
 
@@ -19,10 +18,6 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from key_dispatch import page  # noqa: E402
-from key_dispatch import ran  # noqa: E402
-from lumensynth import keys  # noqa: E402
-from lumensynth import mapping  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import instance  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
@@ -30,7 +25,13 @@ from test_lumensynth_canvas_list import run_js  # noqa: E402
 from test_lumensynth_canvas_list import send  # noqa: E402
 from test_lumensynth_canvas_view import PATCH  # noqa: E402
 
-SETTLE = "const settle = () => new Promise(r => setTimeout(r, 20));\n"
+SETTLE = """const settle = () => new Promise(r => setTimeout(r, 20));
+const down = (scene, p, reach) => {          // a press at p, as the window takes it (allDown)
+  const on = canvasPart(scene, p, reach);
+  if (on) canvasEdit.take(on.region, on.part, p, scene);
+  return on;
+};
+"""
 
 
 @pytest.fixture(scope="module")
@@ -46,8 +47,11 @@ def regions(state):
 
 
 def edits(calls):
-    assert all(path == "/api/edit" for path, _ in calls), calls
-    return [e for _, body in calls for e in body["edits"]]
+    """The edits sent, each checked to be a hand's (so the host refuses what is locked) and without saying so."""
+    assert all(path == "/api/edit" and body["outputs"] is True for path, body in calls), calls      # its Undo's (#977)
+    sent = [dict(e) for _, body in calls for e in body["edits"]]
+    assert all(e.pop("hand", None) is True for e in sent), calls
+    return sent
 
 
 def put_back(app, start):
@@ -57,62 +61,61 @@ def put_back(app, start):
                                       "points": [[n, *p] for n, p in enumerate(start[m], 1)]} for m in start]})
 
 
-def test_dragging_the_right_mappings_corner_is_one_gesture_on_it_alone_and_ctrl_z_puts_it_back(app):
+def test_dragging_the_right_mappings_corner_is_one_gesture_on_it_alone_and_an_undo_puts_it_back(app):
     state = app.json("/api/state")
     start = regions(state)
     try:
         calls = run_js(app, SETTLE + """
-          const scene = canvasScene(STATE, null), r = [0.01, 0.01];
-          const hit = canvasEdit.down(scene, [0.995, 0.005], r);          // right's top-right corner
+          const scene = canvasScene(STATE, null);
+          const hit = down(scene, [0.995, 0.005], 20);          // right's top-right corner
           canvasEdit.move([0.97, 0.02]); canvasEdit.move([0.95, 0.03]);    // one in flight: the latest waits
           canvasEdit.move([0.9, 0.05]);
           await settle();
           canvasEdit.up();
+          canvasEdit.after(() => outputsEdit([{op: "outputs_undo", hand: true}]));     // pressed before the end is sent: it waits
           await settle();
-          return {hit: hit && [hit.mapping, hit.surface], calls, last: canvasEdit.last()};""", state)
-        assert calls["hit"] == ["right", "surface1"] and calls["last"] == "right"
+          return {hit: hit && [hit.region.mapping, hit.region.surface, hit.part], calls};""", state)
+        assert calls["hit"] == ["right", "surface1", [1, -1]]
         sent = edits(calls["calls"])
         assert sent[0] == {"op": "map_gesture", "id": "right", "gesture": "start"}
-        assert sent[-1] == {"op": "map_gesture", "id": "right", "gesture": "end"}
-        moves = sent[1:-1]
+        assert sent[-2:] == [{"op": "map_gesture", "id": "right", "gesture": "end"}, {"op": "outputs_undo"}]
+        moves = sent[1:-2]
         assert [e["op"] for e in moves] == ["map_points", "map_points"]          # the first, then the latest
         for e in moves:
             assert (e["id"], e["surface"], e["which"]) == ("right", "surface1", "from")
-            assert [p[0] for p in e["points"]] == [2]                           # that corner only
-        assert moves[-1]["points"][0][1:] == pytest.approx([1 - 0.095, 0.045])
-        send(app, calls["calls"])
-        after = regions(app.json("/api/state"))
+            assert [p[0] for p in e["points"]] == [1, 2, 3, 4]
+        send(app, calls["calls"][:-1])
+        after, (x0, _), (_, y1) = regions(app.json("/api/state")), start["right"][0], start["right"][2]
         assert after["left"] == start["left"]
-        assert after["right"][1] == pytest.approx([0.905, 0.045])
-        assert [after["right"][i] for i in (0, 2, 3)] == [start["right"][i] for i in (0, 2, 3)]
-        undo = run_js(app, SETTLE + """
-          const scene = canvasScene(STATE, "right");
-          canvasEdit.down(scene, [0.905, 0.045], [0.01, 0.01]); canvasEdit.move([0.9, 0.05]);   // where it is now
-          await settle(); canvasEdit.up(); await settle();
-          calls.length = 0;
-          const ran = canvasEdit.undo();
-          await settle();
-          return {ran: ran !== false, calls};""", app.json("/api/state"))
-        assert undo["ran"] is True
-        assert edits(undo["calls"]) == [{"op": "map_undo", "id": "right"}]
-        app.post("/api/edit", {"edits": [{"op": "map_undo", "id": "right"}]})        # the drag: one step
+        assert after["right"] == [pytest.approx(p, abs=1 / 1080) for p in           # on whole canvas px
+                                  ([x0, 0.045], [0.905, 0.045], [0.905, y1], [x0, y1])]     # the far sides stayed
+        app.post("/api/edit", calls["calls"][-1][1])                                         # the drag: one step
         assert regions(app.json("/api/state")) == start
-        redo = run_js(app, SETTLE + """
-          const scene = canvasScene(STATE, "right");
-          canvasEdit.nudge(scene, STATE, [1, 0], 1); await settle();
-          calls.length = 0; canvasEdit.redo(); await settle(); return calls;""", app.json("/api/state"))
-        assert edits(redo) == [{"op": "map_redo", "id": "right"}]
     finally:
         put_back(app, start)
 
 
-def test_a_click_without_a_move_sends_no_edit_and_undo_before_any_edit_isnt_taken(app):
+def test_a_click_without_a_move_sends_no_edit(app):
     state = app.json("/api/state")
     got = run_js(app, SETTLE + """
       const scene = canvasScene(STATE, null);
-      const hit = canvasEdit.down(scene, [0.8, 0.5], [0.01, 0.01]); canvasEdit.up(); await settle();
-      return {hit: hit && hit.mapping, calls, undo: canvasEdit.undo(), redo: canvasEdit.redo()};""", state)
-    assert got == {"hit": "right", "calls": [], "undo": False, "redo": False}
+      const hit = down(scene, [0.8, 0.5], 20); canvasEdit.up(); await settle();
+      return {hit: hit && hit.region.mapping, calls, ahead: canvasEdit.ahead(STATE)};""", state)
+    assert got == {"hit": "right", "calls": [], "ahead": None}
+
+
+def test_a_drag_is_shown_ahead_of_the_host_until_it_has_it(app):
+    state = app.json("/api/state")
+    got = run_js(app, SETTLE + """
+      const scene = canvasScene(STATE, null), out = [], own = () => { const a = canvasEdit.ahead(STATE); return a && a.points[0].map(v => +v.toFixed(3)); };
+      down(scene, [0.1, 0.5], 20); canvasEdit.move([0.12, 0.45]); out.push(own());
+      canvasEdit.up(); await settle(); out.push(own());                    // this state was asked for before
+      const s = STATE.instances.find(i => i.id === "left").mapping.mapping.surfaces[0];
+      s.from = s.from.map(([x, y]) => [x + 0.02, y - 0.05]); out.push(own());
+      return out;""", state)
+    x, y = regions(state)["left"][0]
+    there = [1, pytest.approx(x + 0.02, abs=1e-3), pytest.approx(y - 0.05, abs=1e-3)]
+    assert got == [there, there, None]
 
 
 def test_dragging_a_regions_inside_moves_all_its_corners(app):
@@ -121,7 +124,7 @@ def test_dragging_a_regions_inside_moves_all_its_corners(app):
     try:
         calls = run_js(app, SETTLE + """
           const scene = canvasScene(STATE, null);
-          canvasEdit.down(scene, [0.1, 0.5], [0.01, 0.01]);           // inside left only
+          down(scene, [0.1, 0.5], 20);           // inside left only
           canvasEdit.move([0.12, 0.45]); await settle(); canvasEdit.up(); await settle();
           return calls;""", state)
         moves = [e for e in edits(calls) if e["op"] == "map_points"]
@@ -143,10 +146,10 @@ def test_an_arrow_nudges_the_selected_region_in_canvas_px(app):
     try:
         got = run_js(app, SETTLE + f"""
           const scene = canvasScene(STATE, mappingList.follow(STATE));
-          const target = canvasTarget(scene, STATE);
-          canvasEdit.nudge(scene, STATE, [1, 0], {step}); await settle();
-          return {{target: [target.mapping, target.surface], calls, last: canvasEdit.last()}};""", state)
-        assert got["target"] == ["right", "surface1"] and got["last"] == "right"
+          const target = scene.regions.find(r => r.current);
+          canvasEdit.nudge(target, [1, 0], {step}); await settle();
+          return {{target: [target.mapping, target.surface], calls}};""", state)
+        assert got["target"] == ["right", "surface1"]
         assert edits(got["calls"]) == [{"op": "map_transform", "id": "right", "which": "from",
                                         "points": [["surface1", n] for n in (1, 2, 3, 4)], "move": [step, 0]}]
         send(app, got["calls"])
@@ -166,9 +169,9 @@ def test_a_locked_mapping_doesnt_drag_or_nudge(app):
         state = app.json("/api/state")
         got = run_js(app, SETTLE + """
           const scene = canvasScene(STATE, mappingList.follow(STATE));
-          const corner = canvasEdit.down(scene, [0.995, 0.005], [0.01, 0.01]);   // right's alone
+          const corner = down(scene, [0.995, 0.005], 20);   // right's alone
           canvasEdit.move([0.9, 0.1]); await settle(); canvasEdit.up(); await settle();
-          canvasEdit.nudge(scene, STATE, [1, 0], 1); await settle();
+          canvasEdit.nudge(scene.regions.find(r => r.current), [1, 0], 1); await settle();
           return {corner, calls};""", state)
         assert got == {"corner": None, "calls": []}
         assert regions(app.json("/api/state")) == start
@@ -176,54 +179,48 @@ def test_a_locked_mapping_doesnt_drag_or_nudge(app):
         put_back(app, start)
 
 
-def test_a_region_of_any_number_of_points_drags_by_its_corner_and_its_inside(app):
+def test_a_region_of_any_number_of_points_drags_by_its_box_and_its_inside(app):
     state = app.json("/api/state")
     instance(state, "right")["mapping"]["mapping"]["surfaces"][0]["from"] = [
         [0.5, 0], [1, 0.5], [0.5, 1], [0.4, 0.5], [0.45, 0.4]]                     # five points
     got = run_js(app, SETTLE + """
-      const scene = canvasScene(STATE, "right"), out = {};
-      const c = canvasCorner(scene, [0.448, 0.402], [0.01, 0.01]);
-      out.corner = c && [c.region.mapping, c.n];
-      canvasEdit.down(scene, [0.448, 0.402], [0.01, 0.01]); canvasEdit.move([0.46, 0.41]);
+      const scene = canvasScene(STATE, "right"), out = {}, at = () => canvasEdit.ahead(STATE).points.map(p => p.map(v => +v.toFixed(6)));
+      down(scene, [0.45, 0.75], 4); canvasEdit.move([0.75, 0.75]); out.half = at();        // its left side
       await settle(); canvasEdit.up(); await settle();
-      out.one = edits().filter(e => e.op === "map_points").map(e => e.points.map(p => p[0]));
-      calls.length = 0;
-      canvasEdit.down(scene, [0.7, 0.5], [0.01, 0.01]); canvasEdit.move([0.71, 0.5]);
+      down(scene, [0.7, 0.5], 4); canvasEdit.move([0.71, 0.5]); out.all = at();
       await settle(); canvasEdit.up(); await settle();
-      out.all = edits().filter(e => e.op === "map_points").map(e => e.points.map(p => p[0]));
-      return out;
-      function edits() { return calls.flatMap(([, b]) => b.edits); }""", state)
-    assert got == {"corner": ["right", 5], "one": [[5]], "all": [[1, 2, 3, 4, 5]]}
+      return out;""", state)
+    assert got["half"] == [[1, 0.75, 0], [2, 1, 0.5], [3, 0.75, 1], [4, 0.7, 0.5], [5, 0.725, 0.4]]
+    assert got["all"] == [[1, 0.51, 0], [2, 1.01, 0.5], [3, 0.51, 1], [4, 0.41, 0.5], [5, 0.46, 0.4]]
 
 
 def test_a_press_inside_the_region_on_top_near_a_corner_under_it_moves_the_one_on_top(app):
     state = app.json("/api/state")
     got = run_js(app, SETTLE + """
       const scene = canvasScene(STATE, "right");                        // right on top, over left's corner
-      const hit = canvasEdit.down(scene, [0.635, 0.005], [0.01, 0.01]); canvasEdit.move([0.62, 0.02]);
+      const hit = down(scene, [0.635, 0.02], 8); canvasEdit.move([0.62, 0.02]);
       await settle(); canvasEdit.up(); await settle();
-      return {hit: hit.mapping, moved: calls.flatMap(([, b]) => b.edits).filter(e => e.op === "map_points")
+      return {hit: hit.region.mapping, part: hit.part, moved: calls.flatMap(([, b]) => b.edits).filter(e => e.op === "map_points")
                                            .map(e => [e.id, e.points.map(p => p[0])])};""", state)
-    assert got == {"hit": "right", "moved": [["right", [1, 2, 3, 4]]]}
+    assert got == {"hit": "right", "part": [0, 0], "moved": [["right", [1, 2, 3, 4]]]}
 
 
 def test_mid_drag_undo_does_nothing_and_the_next_drag_starts_after_the_last_ones_end(app):
     state = app.json("/api/state")
     got = run_js(app, SETTLE + """
-      const scene = canvasScene(STATE, null), r = [0.01, 0.01];
-      canvasEdit.down(scene, [0.8, 0.5], r); canvasEdit.move([0.81, 0.5]); await settle();
-      const mid = canvasEdit.undo();
+      const scene = canvasScene(STATE, null), r = 20;
+      down(scene, [0.8, 0.5], r); canvasEdit.move([0.81, 0.5]); await settle();
+      canvasEdit.after(() => outputsEdit([{op: "outputs_undo"}]));
       canvasEdit.up();                                                  // its end goes out now...
-      canvasEdit.down(scene, [0.8, 0.5], r); canvasEdit.move([0.82, 0.5]);   // ...and this waits for it
+      down(scene, [0.8, 0.5], r); canvasEdit.move([0.82, 0.5]);   // ...and this waits for it
       await settle(); canvasEdit.up(); await settle();
-      return {mid: mid === undefined, ops: calls.map(([, b]) => b.edits.map(e => e.gesture || e.op))};""", state)
-    assert got["mid"]
+      return {ops: calls.map(([, b]) => b.edits.map(e => e.gesture || e.op))};""", state)
     assert got["ops"] == [["start", "map_points"], ["end"], ["start", "map_points"], ["end"]]
 
 
 def test_an_arrow_with_nothing_to_nudge_isnt_taken(app):
     state = app.json("/api/state")
-    got = run_js(app, "return {none: canvasEdit.nudge(canvasScene(STATE, null), STATE, [1, 0], 1), calls};", state)
+    got = run_js(app, "return {none: canvasEdit.nudge(canvasScene(STATE, null).regions.find(r => r.current), [1, 0], 1), calls};", state)
     assert got == {"none": False, "calls": []}
 
 
@@ -233,61 +230,24 @@ def test_editing_acts_only_on_the_picked_pictures_drawn_regions(app):
         if w["to"] == ["right", "picture1"]:
             w["from"] = ["source_a", "picture"]
     got = run_js(app, SETTLE + """
-      const r = [0.01, 0.01], on = pick => canvasScene(STATE, "right", null, pick);
-      const off = canvasEdit.down(on("fringes"), [0.9, 0.5], r); canvasEdit.up();
-      const corner = canvasEdit.down(on("fringes"), [0.995, 0.005], r); canvasEdit.up();
-      const nudge = canvasEdit.nudge(on("fringes"), STATE, [1, 0], 1);
-      const shown = canvasEdit.down(on("source_a"), [0.9, 0.5], r); canvasEdit.up();
+      const r = 20, on = pick => canvasScene(STATE, "right", null, pick);
+      const off = down(on("fringes"), [0.9, 0.5], r); canvasEdit.up();
+      const corner = down(on("fringes"), [0.995, 0.005], r); canvasEdit.up();
+      const nudge = canvasEdit.nudge(on("fringes").regions.find(r => r.current), [1, 0], 1);
+      const shown = down(on("source_a"), [0.9, 0.5], r); canvasEdit.up();
       await settle();
-      return {off, corner, nudge, shown: shown && shown.mapping, calls};""", state)
+      return {off, corner, nudge, shown: shown && shown.region.mapping, calls};""", state)
     assert got == {"off": None, "corner": None, "nudge": False, "shown": "right", "calls": []}
 
 
-def test_handles_are_drawn_on_the_selected_unlocked_regions_corners(app):
+def test_handles_are_drawn_on_the_picked_unlocked_viewports_corners_and_edges(app):
     state = app.json("/api/state")
     svg = run_js(app, "return canvasSvg(canvasScene(STATE, 'right'), 300, 108);", state)
-    assert svg.count('class="handle"') == 4 and 'data-corner="2"' in svg
+    assert svg.count('class="vhandle"') == 8 and 'data-corner="2"' in svg and 'data-edge="4"' in svg
+    surfaces = instance(state, "right")["mapping"]["mapping"]["surfaces"]
+    surfaces.append({**surfaces[0], "id": "surface2"})                  # two of its own: only the current one's
+    svg = run_js(app, "return canvasSvg(canvasScene(STATE, 'right', null, null, 'surface2'), 300, 108);", state)
+    assert svg.count('class="vhandle"') == svg.count('class="vhandle" data-mapping="right" data-surface="surface2"') == 8
     instance(state, "right")["mapping"]["locked"] = True
     svg = run_js(app, "return canvasSvg(canvasScene(STATE, 'right'), 300, 108);", state)
-    assert 'class="handle"' not in svg
-
-
-# --- the keys: the Canvas Scope's Actions, through keyBindings
-
-CANVAS = {"canvas_undo": ("Mod+Z",), "canvas_redo": ("Mod+Y", "Mod+Shift+Z"),
-          **{f"canvas_nudge_{way}{size}": (mod + key,)
-             for size, mod in (("", ""), ("_more", "Shift+"), ("_less", "Alt+"))
-             for way, key in (("left", "ArrowLeft"), ("right", "ArrowRight"), ("up", "ArrowUp"), ("down", "ArrowDown"))}}
-
-
-def test_the_canvas_scope_holds_the_canvas_views_keys_and_each_has_a_handler():
-    assert keys.CANVAS in keys.SCOPES and keys.CANVAS in keys.PANES
-    assert {a.id: a.keys for a in keys.ACTIONS if a.scope == keys.CANVAS} == CANVAS
-    assert all(a.repeats for a in keys.ACTIONS if a.scope == keys.CANVAS)
-    assert mapping.NUDGE.keys() == {"step", "shift", "alt"}
-    text = page()
-    assert 'keyBindings.pane("canvas",' in text
-    for a in keys.ACTIONS:
-        if a.scope == keys.CANVAS:
-            assert f'keyBindings.on("{a.id}",' in text or (a.id.startswith("canvas_nudge_")
-                                                           and "keyBindings.on(`canvas_nudge_${way}${size}`," in text), a.id
-    groups = {g["scope"]: g for g in keys.page()["groups"]}
-    assert groups["canvas"]["name"] == "Canvas" and len(groups["canvas"]["actions"]) == len(CANVAS)
-
-
-def in_canvas(key, code, **more):
-    return {"e": {"key": key, "code": code, "target": {"pane": "canvas"}, **more}}
-
-
-def test_the_canvas_keys_win_while_it_has_the_focus():
-    assert ran([in_canvas("ArrowLeft", "ArrowLeft"), in_canvas("ArrowUp", "ArrowUp", shiftKey=True),
-                in_canvas("ArrowDown", "ArrowDown", altKey=True), in_canvas("ArrowRight", "ArrowRight", repeat=True),
-                in_canvas("z", "KeyZ", ctrlKey=True), in_canvas("y", "KeyY", ctrlKey=True),
-                in_canvas("s", "KeyS", ctrlKey=True)]) == [
-        "canvas_nudge_left", "canvas_nudge_up_more", "canvas_nudge_down_less", "canvas_nudge_right",
-        "canvas_undo", "canvas_redo", "save"]
-
-
-def test_the_canvas_actions_are_described_for_the_keys_page():
-    labels = json.dumps([a.label for a in keys.ACTIONS if a.scope == keys.CANVAS])
-    assert "Canvas" in labels and "nudge" in labels.lower()
+    assert 'class="vhandle"' not in svg

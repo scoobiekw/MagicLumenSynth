@@ -1201,9 +1201,10 @@ One run each of the show patch in the two harder cases:
 | the frame its layout is made again in | 594 | 555 | 552 | 619 |
 | High (3.91 GB of pictures, 0.6 GB free) | 2024 | 2144 | 1840 | 1780 |
 
-**With a controller connected the layout is worse than the edit**: about 0.6 s later in one frame, since it is
-made under the Host's lock (`served_touchosc_layout`, 217 ms alone). #893 doesn't touch it. High's numbers
-are loose (its frames with no edit went between 6 and 50 ms while the card was that full).
+**With a controller connected the layout was worse than the edit**: about 0.6 s later in one frame, since it was
+made under the Host's lock (`served_touchosc_layout`, 217 ms alone). #893 doesn't touch it; #894 took it off
+the lock (the addendum of 2026-12-31). High's numbers are loose (its frames with no edit went between 6 and 50 ms
+while the card was that full).
 
 **Not measured**: 4K, any other graphics card, and an edit with real cameras, NDI, projectors and sound.
 
@@ -1262,6 +1263,59 @@ The first pick of the Delay after a patch load takes a frame of 38 to 40 ms, bef
 
 **Not measured**: real cameras, NDI, projectors and sound, 4K, any other graphics card, and a card another program
 has filled.
+
+## Addendum, 2026-12-31: the controller layout made off the lock (#894)
+
+**The question.** With a controller connected, an edit that changes the patch makes the controller layout again.
+Does the frame thread still wait for it?
+
+**The short answer.** Not for the lock. On the instrument the worst frame while the layout is made went from
+282 to 406 ms down to 25 to 61 ms. **That is still over a 16.7 ms frame**, and about twice as many frames as before
+run a few ms over, because the work now runs beside them.
+
+**What changed.**
+
+1. What the generator reads is copied under the lock (`touchosc_export.snapshot`, about 3 ms on the instrument),
+   and the layout is made of the copies. It is byte for byte the same.
+2. The layout's 6 MB of XML is read 64 K characters at a time (`touchosc_wire.tree`). In one call it held the
+   interpreter for about 0.1 s, so no other thread ran. Garbage collection waits while it is read: the objects
+   made set off full collections, each of which stops every thread.
+
+**How it was measured.** A Ryzen 7 5800X3D with an RTX 2080 Ti (not the Zephyrus of the addendum of 2026-12-27),
+both CI runners idle, `patches/performance_instrument.json` at 1920x1080, Medium: `tools/swap_bench.py
+--controller --group fx_loop --switches 3`, run through a script that also logged the wait for the lock and
+counted the frames over 16.7 ms. The three versions by turns, two rounds. Medians of 3 edits, one per round, so
+the exact figures are loose:
+
+| Worst frame until the controller has the layout, ms | Before | Off the lock (1) | And read in pieces (1, 2) |
+| --- | --- | --- | --- |
+| Swap `fx_loop` | 387, 376 | 109, 70 | 34, 35 |
+| Add a module | 403, 406 | 116, 118 | 26, 41 |
+| Wire it | 403, 282 | 82, 118 | 36, 61 |
+| Remove it | 285, 401 | 111, 124 | 25, 31 |
+
+| The range of those edits' medians | Before | 1 | 1, 2 |
+| --- | --- | --- | --- |
+| Longest wait for the lock, ms | 263 to 373 | 0 to 6 | 5 to 11 |
+| Frames over 16.7 ms | 3 to 12 | 1 to 22 | 7 to 25 |
+| Time over 16.7 ms in all those frames, ms | 377 to 522 | 65 to 320 | 61 to 101 |
+| The controller has the layout after, s | 1.1 to 1.7 | 1.1 to 2.0 | 1.2 to 1.9 |
+
+**What is left.**
+
+- **Full garbage collections**, 42 to 70 ms each, were in several of the slowest frames: the next thing to look at.
+  Two long waits for the lock (75 and 80 ms) each had one inside, made by another thread. Two single waits of 45 and
+  48 ms in the rounds above may have too, but collections weren't recorded there. Nothing was tried against them
+  beyond the reading.
+- **About 20 frames a few ms over**: the layout's thread and the frame's take turns at the interpreter, up to 5 ms
+  each. In a prototype the layout's thread waited whenever a frame had the lock (`with host.lock: pass`, as it made
+  each control and read each piece). That left 1 to 4 frames over, 15 to 24 ms in all. One run of 3 edits; not built.
+- **A patch with an edited Layout document** still has that document's controls made under the lock
+  (`layout_builder.Locked`). On a copy of the instrument with 115 labels and 60 kinds changed and 6 Groups added,
+  one round: worst frame 255 to 415 ms before, 37 to 70 after, with waits for the lock of 16 to 22. Making those
+  controls of the copies too took the waits to 6 to 10 ms but left the worst frame at 62 to 80, so it isn't built.
+
+**Not measured**: the Zephyrus, the show patch, Quality High, the web controller's page, and real senders.
 
 ## Candidate tickets
 

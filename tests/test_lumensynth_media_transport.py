@@ -347,6 +347,136 @@ def test_a_live_edit_keeps_a_held_clip_held(host, clip):
     assert position(host) == at(1.0) and service(host).report()["held"] == "stop"
 
 
+# ---------------------------------------------------------------- a Take to the same input
+
+def on_a_bus_router(host, wires=(), instances=(), quantize="immediate", restart_same=True, **params):
+    """The clip on input 1, which is on Program and Preview both."""
+    host.load_patch({"format": 3, "instances": [
+        {"id": "m1", "name": "Media 1", "module": "media", "params": params},
+        {"id": "r1", "module": "router", "params": {"program": 1, "preview": 1, "quantize": quantize,
+                                                     **({} if restart_same is None else {"restart_same": restart_same})}},
+        {"id": "out1", "module": "video_out"}, *instances],
+        "wires": [{"from": ["m1", "picture"], "to": ["r1", "input1"]},
+                  {"from": ["r1", "program"], "to": ["out1", "picture"]}, *wires]})
+    start(host)
+
+
+def take(host):
+    host.apply_control_message("/lumensynth/r1/take", [])
+
+
+@pytest.mark.parametrize("choice, there", [("stop", 0.0), ("pause", 0.8 + FRAME), ("continue", 0.8 + FRAME)])
+def test_a_take_to_the_same_input_restarts_a_clip_that_stops_off_air_and_the_others_play_on(host, clip, choice, there):
+    on_a_bus_router(host, file=clip, off_air=choice)
+    play(host, 0.8)
+    take(host)
+    play(host, FRAME)
+    assert position(host) == at(there)          # its first frame after the Take
+    play(host, 0.5)                             # once: it isn't sent back again
+    assert position(host) == at(there + 0.5)
+
+
+def test_unless_restart_same_is_on_a_take_to_the_same_input_leaves_the_clip_playing(host, clip):
+    on_a_bus_router(host, restart_same=None, file=clip, off_air="stop")      # as a saved patch has it: not set
+    play(host, 0.8)
+    take(host)
+    play(host, 0.2)
+    assert position(host) == at(1.0)
+    host.apply_control_message("/lumensynth/r1/restart_same", [1])
+    host.load_patch(host.patch())               # saved with the patch
+    start(host)
+    play(host, 0.8)
+    take(host)
+    play(host, FRAME + 0.2)
+    assert position(host) == at(0.2)
+
+
+def test_a_take_to_the_same_input_replays_a_once_that_had_ended_but_not_one_the_operator_paused(host, clip):
+    on_a_bus_router(host, file=clip, off_air="stop", loop="once")
+    play(host, 2.5)
+    assert value(host, "playing") is False
+    take(host)
+    play(host, FRAME + 0.5)
+    assert position(host) == at(0.5) and value(host, "playing") is True
+    tell(host, "pause")
+    play(host, 0.1)
+    take(host)
+    play(host, 0.5)
+    assert position(host) == 0.0 and value(host, "playing") is False
+
+
+def test_a_take_to_the_same_input_waits_for_the_quantize_point(host, clip):
+    on_a_bus_router(host, quantize="next_beat", file=clip, off_air="stop")       # 120 BPM: a beat each 0.5 s
+    play(host, 0.6)
+    take(host)
+    play(host, 0.3)
+    assert position(host) == at(0.9)
+    play(host, 0.3)                     # beat 2 falls at 1 s
+    assert position(host) == at(0.2)
+
+
+def test_a_take_to_the_same_input_leaves_a_clip_that_is_on_air_another_way_too_playing(host, clip):
+    on_a_bus_router(host, file=clip, off_air="stop", instances=[{"id": "out2", "module": "video_out"}],
+                    wires=[{"from": ["m1", "picture"], "to": ["out2", "picture"]}])
+    play(host, 0.8)
+    take(host)
+    play(host, 0.2)
+    assert position(host) == at(1.0)
+
+
+@pytest.mark.parametrize("cut_first", [False, True])
+def test_a_clip_cut_to_air_as_a_take_to_the_same_input_lands_plays_from_its_cue(host, clip, cut_first):
+    host.load_patch({"format": 3, "instances": [
+        {"id": "s1", "module": "solid"},
+        {"id": "m1", "name": "Media 1", "module": "media", "params": {"file": clip, "off_air": "stop"}},
+        {"id": "r1", "module": "router", "params": {"program": 1, "preview": 2 if cut_first else 1, "quantize": "next_beat",
+                                                     "restart_same": True}},
+        {"id": "out1", "module": "video_out"}],
+        "wires": [{"from": ["s1", "picture"], "to": ["r1", "input1"]}, {"from": ["m1", "picture"], "to": ["r1", "input2"]},
+                  {"from": ["r1", "program"], "to": ["out1", "picture"]}]})
+    start(host)
+    play(host, 0.6)
+    tell(host, "scrub", 0.5)
+    play(host, 0.1)
+    assert position(host) == at(1.0)
+    acts = [("take", []), ("program", [2])]             # both wait for the beat at 1 s
+    for control, args in acts[::-1] if cut_first else acts:
+        host.apply_control_message(f"/lumensynth/r1/{control}", args)
+    play(host, 0.5)
+    assert position(host) == at(1.2)
+
+
+def test_a_clip_behind_an_effect_restarts_and_a_bypassed_bus_routers_doesnt(host, clip):
+    host.load_patch({"format": 3, "instances": [
+        {"id": "m1", "name": "Media 1", "module": "media", "params": {"file": clip, "off_air": "stop"}},
+        {"id": "c1", "module": "color"},
+        {"id": "r1", "module": "router", "params": {"program": 1, "preview": 1, "quantize": "immediate", "restart_same": True}},
+        {"id": "out1", "module": "video_out"}],
+        "wires": [{"from": ["m1", "picture"], "to": ["c1", "picture"]}, {"from": ["c1", "picture"], "to": ["r1", "input1"]},
+                  {"from": ["r1", "program"], "to": ["out1", "picture"]}]})
+    start(host)
+    play(host, 0.8)
+    take(host)
+    play(host, FRAME + 0.2)
+    assert position(host) == at(0.2)
+    host.apply_control_message("/lumensynth/r1/bypass", [1])        # it shows its first input whatever its buses say
+    play(host, 0.2)
+    take(host)
+    play(host, 0.2)
+    assert position(host) == at(0.6)
+
+
+def test_a_take_fired_by_the_clips_own_end_plays_it_round_again(host, clip):
+    on_a_bus_router(host, file=clip, off_air="stop", loop="once")
+    host.apply_control_message("/lumensynth/measure/trigger/add", ["Media 1/remaining", "/lumensynth/r1/take"])
+    host.apply_control_message("/lumensynth/measure/trigger/set", [0, 0.05, 0.05, 1])
+    passes, last = 0, 0.0
+    for _ in range(round(5.0 / FRAME)):
+        play(host, FRAME)
+        passes, last = passes + (position(host) < last), position(host)
+    assert passes == 2 and value(host, "playing") is True           # a 2 s clip, for 5 s
+
+
 # ---------------------------------------------------------------- the page's transport bar
 
 def free_port(kind=socket.SOCK_STREAM):
