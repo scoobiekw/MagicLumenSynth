@@ -21,6 +21,16 @@ def serving(unanswered):
     """A page whose first `unanswered` requests never get an answer: its address, and the requests it got."""
     asked, held = [], []
 
+    def answer(s):
+        try:
+            line = s.recv(65536).split(b"\r\n")[0].decode()
+            if line.startswith("GET /page"):            # not the browser's own, for an icon
+                asked.append(line)
+                if len(asked) > unanswered:
+                    s.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n" % len(PAGE) + PAGE)
+        except OSError:                                 # the browser went
+            pass
+
     def serve():
         while True:
             try:
@@ -28,14 +38,7 @@ def serving(unanswered):
             except OSError:
                 return
             held.append(s)
-            try:
-                line = s.recv(65536).split(b"\r\n")[0].decode()
-                if line.startswith("GET /page"):        # not the browser's own, for an icon
-                    asked.append(line)
-                    if len(asked) > unanswered:
-                        s.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n" % len(PAGE) + PAGE)
-            except OSError:                             # the browser went
-                pass
+            threading.Thread(target=answer, args=(s,), daemon=True).start()     # a browser may open one it says nothing on
     server = socket.create_server(("127.0.0.1", 0))
     threading.Thread(target=serve, daemon=True).start()
     try:
