@@ -90,7 +90,9 @@ from .manifest import MIX
 from .matrix import SAFE
 from .matrix import is_safe
 from .messages import PREFIX
+from .params import Values
 from .params import to_norm
+from .plain_copy import plain_copy
 from .touchosc_palette import PALETTE
 
 SIZE = (1024, 768)                      # landscape tablet
@@ -4290,6 +4292,37 @@ def _short_names(names):
     return [" ".join(w[k:]) for w in words]
 
 
+class _StillValues:
+    """What a layout reads of an instance's values (params.Values): as set, and their Ranges."""
+    __slots__ = ("targets", "ranges")
+    range, coerce = Values.range, Values.coerce
+
+    def __init__(self, values):
+        self.targets, self.ranges = dict(values.targets), dict(values.ranges)
+
+
+class Still:
+    """What a layout reads of a running instance (graph.Instance), copied, so that no frame, edit or
+    control message changes it while the layout is made off the Host's lock. Only its manifest is
+    shared: a manifest never changes (an instance that changes takes another). It has nothing else, so
+    that reading more of an instance fails until it is copied here too."""
+    __slots__ = ("id", "manifest", "name", "wires", "extra", "values")
+
+    def __init__(self, inst):
+        self.id, self.manifest, self.name = inst.id, inst.manifest, inst.name
+        self.wires, self.extra, self.values = dict(inst.wires), plain_copy(inst.extra), _StillValues(inst.values)
+
+
+def snapshot(host):
+    """(patch, {id: Still}, the patch as saved) of a Host's running patch, all as of one moment: what
+    xml_for_patch makes a layout of, off the Host's lock (#894). None without a patch."""
+    def taken():
+        if host.graph is None:
+            return None
+        return host.patch(), {i: Still(inst) for i, inst in host.graph.instances.items()}, host.saved_patch()
+    return host.read(taken)
+
+
 class _Patch:
     """What the plan reads of the patch: its Groups, who is in which, and what feeds what."""
 
@@ -6887,10 +6920,11 @@ def for_patch(patch, instances, title="MagicLumenSynth", palette=None, saved=Non
     is (see plan), and what it holds: (bytes, {"laid_out": n, "left_out": [(instance, parameter),
     ...], "pages": [tab texts], "master": [the master row's tabs], "setup": [Setup's tabs],
     "controls": n}). Nothing is dropped for want of room; left out are only parameters with no
-    control (text). `instances`: {id: the Host's instance}. `palette`: colours replacing
-    PALETTE's ({"layers": [(r, g, b), ...], "master": (r, g, b), ...}). `saved`: the patch as last
-    opened or saved (Host.saved_patch), whose values are the faders' and XY pads' TouchOSC defaults,
-    where a double-tap puts them back (#652); None: `patch`'s."""
+    control (text). `instances`: {id: the Host's instance}, or off the Host's lock a Still of each
+    (snapshot). `palette`: colours replacing PALETTE's ({"layers": [(r, g, b), ...],
+    "master": (r, g, b), ...}). `saved`: the patch as last opened or saved (Host.saved_patch), whose
+    values are the faders' and XY pads' TouchOSC defaults, where a double-tap puts them back (#652);
+    None: `patch`'s."""
     xml, info = xml_for_patch(patch, instances, title, palette, saved)
     return packed(xml), info
 

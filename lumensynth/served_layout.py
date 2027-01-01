@@ -3,11 +3,13 @@ itself (touchosc_serve.py) and the web controller (web_controller.py), so both g
 at the same version and it is made once, not once for each.
 
 It watches the layout's signature (App.served_touchosc_signature: something cheap that changes when
-the layout would) and makes the layout again only when that changes (a layout takes about 0.1 s,
-under the host's lock). It keeps the layout's tree (touchosc_wire.tree), a version that counts the
-layouts and updates made, an epoch of this run's (a version from another run is no use), and what
-changed since the last whole layout. A layout that fails to make is tried again once its signature
-changes, or after RETRY s.
+the layout would) and makes the layout again only when that changes (making one and reading it is
+most of a second of Python on a big patch: off the host's lock, from copies, #894). The signature is
+read before the patch is copied, so it is never newer than the layout: an edit that lands while one
+is made changes it, and the next look makes the layout again. It keeps the layout's tree
+(touchosc_wire.tree), a version that counts the layouts and updates made, an epoch of this run's (a
+version from another run is no use), and what changed since the last whole layout. A layout that
+fails to make is tried again once its signature changes, or after RETRY s.
 
 TouchOSC keeps a control's values by its id over an update and a whole layout, and a label's text is
 a value: a label whose text changed while served gets a script that sets it (touchosc_wire.retext),

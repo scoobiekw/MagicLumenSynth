@@ -8,6 +8,7 @@ touchosc_wire.py), against a capture of the editor serving our own exported layo
 
 The instrument's whole layout, read both ways, is checked in test_lumensynth_touchosc.py (it needs
 a Host)."""
+import gc
 import os
 import sys
 import xml.etree.ElementTree as ET
@@ -80,6 +81,28 @@ def test_what_the_xml_leaves_out_comes_at_the_editors_defaults_in_key_order():
     assert props["frame"] == ["r", "frame", [1.0, 2.0, 3.0, 4.0]]
     assert n[3] == [["text", False, False, "Hi", "Hi", 0], wire.TOUCH]
     assert n[4] == [[], [], [], []] and n[5] == []
+
+
+def test_a_layout_is_read_a_piece_at_a_time_as_it_is_whole(monkeypatch):
+    """In one call a big layout keeps every other thread from running (#894): pieces that split a tag
+    and a character's bytes read the same, and what isn't a layout is still refused."""
+    el = next(el for el, _ in captured_pairs() if el.get("type") == "LABEL")
+    text = f"<lexml version='3'>{ET.tostring(el, encoding='unicode')}</lexml>".replace("<default />", "<default>Take · Auto</default>")
+    whole, fed = wire.tree(text), []
+    assert whole[3][0][3] == "Take · Auto"
+
+    class Parser(ET.XMLParser):
+        def feed(self, data):
+            fed.append(len(data))
+            super().feed(data)
+    monkeypatch.setattr(wire.ET, "XMLParser", Parser)
+    monkeypatch.setattr(wire, "PIECE", 1)
+    assert wire.tree(text) == wire.tree(text.encode("utf-8")) == whole
+    assert set(fed) == {1}
+    for broken in ("", text[:-3], text + "<more/>"):
+        with pytest.raises(ValueError, match="not a TouchOSC layout"):
+            wire.tree(broken)
+    assert gc.isenabled()                   # it waits while a layout is read, and no longer
 
 
 @pytest.mark.parametrize("change, says", [

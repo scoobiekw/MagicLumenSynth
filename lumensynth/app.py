@@ -2541,38 +2541,35 @@ class App:
         Settings > TouchOSC's colours, arranged by the patch's Layout document as the served
         layout is (layout_tree.exported, #838): (bytes,
         {"laid_out", "left_out", "pages", "controls", "notes"}, file name),
-        or None without a Host."""
+        or None without a Host or a patch."""
         host = self.host
         if host is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-
-        def generated():
-            patch = host.patch()
-            return (*touchosc_export.xml_for_patch(patch, dict(host.graph.instances), title, palette, host.saved_patch()),
-                    controller_layout.of(patch))
-        xml, info, section = host.read(generated)
-        data, info = layout_tree.exported(xml, info, section, palette, Locked(host))    # off the lock, as the served layout is arranged
+        taken = touchosc_export.snapshot(host)
+        if taken is None:
+            return None
+        patch, instances, saved = taken
+        xml, info = touchosc_export.xml_for_patch(patch, instances, title, palette, saved)     # off the lock, as the served layout's
+        data, info = layout_tree.exported(xml, info, controller_layout.of(patch), palette, Locked(host))
         if settings.read_osc_names(self.folder)["use_0_3"]:
             data = touchosc_export.packed(Names.of(host).xml(zlib.decompress(data).decode("utf-8")))
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
         """The layout served to TouchOSC (touchosc_serve.py): touchosc_layout's, as its XML; None
-        without a patch."""
+        without a patch. Made off the Host's lock, so frames run meanwhile (#894)."""
         host = self.host
         if host is None or host.graph is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-
-        def layout():
-            if host.graph is None:          # closed since
-                return None
-            return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title, palette,
-                                                 host.saved_patch(), thumbs=True)[0]   # TouchOSC gets no THUMB
-        return host.read(layout)
+        taken = touchosc_export.snapshot(host)
+        if taken is None:                   # closed since
+            return None
+        patch, instances, saved = taken
+        return touchosc_export.xml_for_patch(patch, instances, title, palette, saved, thumbs=True)[0]   # TouchOSC gets no THUMB
 
     def editing_refused(self):
         """Why a web controller page can't edit the layout now (the builder, ADR 0016), or "":
