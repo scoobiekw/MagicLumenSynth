@@ -7,6 +7,7 @@ import re
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +21,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import frame_log  # noqa: E402
 from lumensynth import live  # noqa: E402
+from lumensynth.background import Spell  # noqa: E402
 from lumensynth.frame_log import SHOWING  # noqa: E402
 from lumensynth.frame_log import FrameLog  # noqa: E402
 from lumensynth.frame_log import FrameState  # noqa: E402
@@ -145,6 +147,27 @@ def test_a_wait_for_the_hosts_lock_names_the_thread_that_had_it(host, tmp_path):
     assert "held by page request" in text
 
 
+def test_a_wait_for_the_lock_names_the_job_of_the_thread_that_had_it(host, tmp_path):
+    def hold():
+        with host.background.job("listing every value", most=0), host.lock:     # (most: it waits for no frame)
+            held.set()
+            time.sleep(STALL)
+    held, n, present = threading.Event(), [0], host.present
+
+    def then_hold():                            # as frame 5 ends its turn with the lock
+        present()
+        n[0] += 1
+        if n[0] == 5:
+            threading.Thread(target=hold, name="OSC feedback", daemon=True).start()
+            held.wait(5)
+    host.present = then_hold
+    lines = run(host, tmp_path, {})
+    text = line(lines, 6)
+    assert cause(text) == "waiting for the host's lock"
+    assert "held by OSC feedback: listing every value" in text
+    assert "waiting for the host's lock: listing every value 1" in "\n".join(lines[-3:])
+
+
 def test_what_a_frame_woke_made_and_logged_is_listed(host, tmp_path, slow):
     import logging  # noqa: PLC0415 (only here)
 
@@ -226,6 +249,92 @@ def test_the_cause_is_what_took_longer_than_usual_not_what_is_always_slow(dry):
     text = line(path.read_text(encoding="utf-8").splitlines(), 4 * frame_log.SAMPLE + 1)
     assert "40.0 of 33.0 ms" in text
     assert "cause: light 15.0 (usually 1.0) | slowest: heavy 25.0 (usually 25.0), light 15.0 (usually 1.0)" in text
+
+
+PAGE = "building the page's state"
+
+
+def started_late(log, clock, wait, work=0.010):
+    """One frame that starts `wait` seconds after it could have, and runs for `work`."""
+    ready = clock[0]
+    clock[0] += wait
+    log.ask(ready, None)
+    log.begin()
+    log.mark("heavy")
+    clock[0] += work
+    log.mark(SHOWING)
+    log.end(0.033)
+
+
+def working(log, *spells):
+    """Give the log's host jobs that ran `spells`: (began, ended, name, CPU seconds or None)."""
+    unit = log._cpu.per_second or 1
+    rows = [Spell(a, b, name, "worker", None if cpu is None else cpu * unit) for a, b, name, cpu in spells]
+    log.host.background = SimpleNamespace(spells=lambda: rows)
+
+
+def last_late(log, path):
+    log.close()
+    return [x for x in path.read_text(encoding="utf-8").splitlines() if "cause:" in x][-1]
+
+
+def test_a_frame_that_waits_to_start_names_the_job_that_had_the_interpreter(dry):
+    log, clock, path = dry
+    t = clock[0]
+    working(log, (t - 0.005, t + 0.030, PAGE, 0.034), (t - 0.001, t + 0.002, "saving the last patch", 0.003))
+    started_late(log, clock, 0.030)
+    text = last_late(log, path)
+    assert f"cause: waiting to start 30.0 (behind {PAGE})" in text and "threads at" not in text
+    assert f"causes: waiting to start: {PAGE} 1" in path.read_text(encoding="utf-8")
+
+
+def test_a_job_that_only_waited_is_not_blamed(dry):
+    """It waited for the host's lock, which the frame had: it had next to no CPU time."""
+    log, clock, path = dry
+    t = clock[0]
+    working(log, (t - 0.005, t + 0.050, PAGE, 0.0004))
+    started_late(log, clock, 0.030, work=0.020)
+    text = last_late(log, path)
+    assert PAGE not in text and "cause: waiting to start 30.0 |" in text
+
+
+def test_the_jobs_at_work_beside_a_late_frame_are_listed(dry):
+    log, clock, path = dry
+    t = clock[0]
+    working(log, (t + 0.001, t + 0.021, PAGE, 0.015), (t + 0.030, t + 0.0305, "saving the last patch", 0.0005),
+            (t - 1.0, t - 0.9, "making the controllers' layout", 0.1))
+    started_late(log, clock, 0.0, work=0.040)
+    text = last_late(log, path)
+    assert f"| meanwhile: {PAGE} 15.0" in text and "saving" not in text and "layout" not in text
+
+
+def test_with_no_job_known_it_says_where_the_threads_were_that_are_not_usually_there(dry, monkeypatch):
+    log, clock, path = dry
+    resting, busy = ("OSC", ("C:/app/lumensynth/osc.py", 20, "serve")), ("poll", ("C:/app/lumensynth/page_state.py", 88, "memo"))
+    now = [(resting,)]
+    monkeypatch.setattr(frame_log, "places", lambda: now[0])
+    for _ in range((frame_log.LEARNED + 1) * frame_log.SAMPLE):
+        steady(log, clock, [("heavy", 0.010)])
+    now[0] = (resting, busy)
+    started_late(log, clock, 0.030)
+    assert "threads at: page_state.py:88 memo (poll)" in last_late(log, path)
+
+
+def test_places_gives_each_other_threads_innermost_call_in_the_app(tmp_path):
+    go = threading.Event()
+    t = threading.Thread(target=go.wait, args=(10,), name="resting", daemon=True)
+    log = FrameLog(str(tmp_path / "x.log"), Quiet())
+    log.start()                                     # its writer waits for a frame, in a queue's own code
+    t.start()
+    try:
+        deadline = time.monotonic() + 5
+        while (found := dict(frame_log.places())).get("frame-log", ("", 0, ""))[2] != "_write" and time.monotonic() < deadline:
+            time.sleep(0.01)
+    finally:
+        go.set()
+        log.close()
+    assert found["frame-log"][0].endswith("frame_log.py") and found["frame-log"][2] == "_write"
+    assert found["resting"][0].endswith("threading.py") and threading.current_thread().name not in found
 
 
 def test_a_wait_for_the_projectors_screens_is_late_only_past_half_a_frame_more(dry):

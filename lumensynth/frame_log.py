@@ -7,6 +7,14 @@ the next starts more than half a frame late. For each: how long it took, the fra
 time in it, the cause, its slowest steps, and what was different about it (what woke, what was made, a
 garbage collection, a source or clip that opened, what the app's log said meanwhile).
 
+What another thread did to it is named too, as far as the app can tell (background.py's jobs: the page's
+state, the controllers' layout and values, the last patch's file):
+    waiting to start            Python ran a job on another thread as the frame was due. With no job known,
+                                where the threads that don't usually stand there were ("threads at")
+    waiting for the host's lock the thread that held it, and its job
+    meanwhile                   the jobs that had CPU time while the frame ran: whichever step it was in
+                                then waited for the interpreter
+
     frames = FrameLog(path, host)       then frames.start(about) on the frame thread
     run_live(..., frame_log=frames)     calls ask(), begin(), mark() and end() round each frame
     frames.close()                      writes the summary: how many, when, the top causes
@@ -15,7 +23,8 @@ It is always on, so a frame that is on time costs as little as can be: the frame
 step began (mark: a name and a time, about 100 a frame in a big patch) and compares one sum with the budget.
 Only then does a late frame's list go to a thread of its own, which works out the rest and writes it. That
 thread also learns what each step usually takes, from one frame in SAMPLE that was on time: the cause is the step
-that took most over its usual, so a module that is always heavy isn't blamed for a camera's stall.
+that took most over its usual, so a module that is always heavy isn't blamed for a camera's stall. Where the other
+threads stand as they wait for work is learned from the same frames.
 
 At most LINES late frames a minute are written one by one; the rest of a bad minute is one line with their
 number, their causes and the worst of them. With the file's own limit (MAX_BYTES, BACKUPS older files)
@@ -24,10 +33,12 @@ that is days of nothing but late frames before the oldest are lost.
 A step is one of the host's or the app's, named in words (they have a space), or an instance id: everything
 that instance did, a source's receive and an Output's send included.
 """
+import functools
 import logging
 import os
 import queue
 import re
+import sys
 import threading
 import time
 from collections import Counter
@@ -48,6 +59,9 @@ LATE_SHOW = 1.5         # a frame whose projector windows kept it this many fram
 SHOWN = 0.001           # seconds: a step shorter than this isn't worth listing
 STEPS = 3               # the slowest steps listed
 NOTED = 3               # lines of the app's log listed
+ASKED = 0.002           # seconds: of a frame that starts this late, where the other threads are is noted
+PLACES = 3              # of those, the places listed
+LEARNED, RESTS = 10, 0.05       # after this many looks, a place found in this share of them is where a thread waits
 BACKLOG = 300           # frames waiting to be written (a disk that hangs): past it they are only counted
 
 STARTING = "waiting to start"           # due, but the frame thread didn't run: another thread had the interpreter
@@ -87,6 +101,7 @@ class _Frame(NamedTuple):
     collections: tuple
     notes: tuple
     holder: str | None      # the thread that held Host.lock
+    places: tuple           # places(), of a frame that started ASKED late or is on time; else ()
     late: bool              # False: on time, for the usual
 
 
@@ -113,12 +128,14 @@ class FrameLog:
         self._before = NO_FRAME             # the frame before's FrameState
         self._began = None                  # the CPU's count as the frame began
         self._holder = None
+        self._places = ()
         self._collections, self._notes = Collections(keep=64, least=0.0002), Notes()
         self._queue = queue.SimpleQueue()   # _Frames, and None to end
         self._thread = None
         # the writer's own, from here on
         self._file = None
         self._usual = {}                    # step -> seconds
+        self._rests, self._looks = Counter(), 0     # where the threads were in the frames on time, and how many of those
         self._minute, self._written = None, 0       # the minute being written, and its lines so far
         self._more = []                     # its late frames after those: [(seconds, its line)], the worst alone
         self._more_count, self._more_causes = 0, Counter()
@@ -141,7 +158,9 @@ class FrameLog:
 
     def ask(self, ready, lock):
         """The frame could have started at `ready`, and asks for the host's lock now."""
-        self._marks = [(STARTING, ready), (LOCKED, self.clock())]
+        now = self.clock()
+        self._marks = [(STARTING, ready), (LOCKED, now)]
+        self._places = places() if now - ready >= ASKED else ()
         self._holder = None
         held = repr(lock)                   # an RLock's says which thread has it: the only place that does
         if held.startswith("<locked") and (owner := OWNER.search(held)) is not None:
@@ -168,7 +187,8 @@ class FrameLog:
         elif late or self.frames % SAMPLE == 0:
             cpu = self._cpu.seconds(self._cpu.count() - self._began) if late else None
             self._queue.put(_Frame(self.frames, self.wall(), marks, end, budget, cpu, before, state,
-                                   tuple(self._collections.rows), tuple(self._notes.rows), self._holder, late))
+                                   tuple(self._collections.rows), tuple(self._notes.rows), self._holder,
+                                   self._places if late else places(), late))
 
     def close(self, timeout=5.0):
         """The frames have ended: write the summary."""
@@ -225,9 +245,13 @@ class FrameLog:
             for step, seconds in steps.items():
                 usual = self._usual.get(step, seconds)
                 self._usual[step] = usual + LEARN * (seconds - usual)
+            self._looks += 1
+            self._rests.update({where for _, where in frame.places})
             return
         cause = max(steps, key=lambda s: steps[s] - self._usual.get(s, 0.0))
-        named = _name(cause, frame.after.instances)
+        work = getattr(self.host, "background", None)       # a test's stand-in Host may have none
+        behind, beside = _jobs(frame, work.spells() if work is not None else (), self._cpu.seconds)
+        named = _name(cause, frame.after.instances) + (f": {behind[cause]}" if cause in behind else "")
         took = frame.end - frame.marks[0][1]
         self._late += 1
         self._minutes[minute] += 1
@@ -235,12 +259,12 @@ class FrameLog:
         self._longest = max(self._longest, (took, frame.at))
         if self._written < LINES:
             self._written += 1
-            self._line(self._describe(frame, steps, collection, cause))
+            self._line(self._describe(frame, steps, collection, cause, behind, beside))
             return
         self._more_count += 1
         self._more_causes[named] += 1
         if not self._more or took > self._more[0]:
-            self._more = [took, self._describe(frame, steps, collection, cause)]
+            self._more = [took, self._describe(frame, steps, collection, cause, behind, beside)]
 
     def _end_minute(self):
         if self._more_count:
@@ -249,20 +273,29 @@ class FrameLog:
             self._line(self._more[1])
         self._more, self._more_count, self._more_causes = [], 0, Counter()
 
-    def _describe(self, frame, steps, collection, cause):
-        """A late frame's line."""
+    def _describe(self, frame, steps, collection, cause, behind, beside):
+        """A late frame's line (behind, beside: _jobs)."""
         names, took = frame.after.instances, frame.end - frame.marks[0][1]
 
         def step(s):
-            usual = self._usual.get(s)
-            held = f", held by {frame.holder}" if s == LOCKED and frame.holder else ""
-            return (f"{_name(s, names)} {_ms(steps[s])}"
-                    + (f" (usually {_ms(usual)}{held})" if usual is not None else f" ({held[2:]})" if held else ""))
+            said = [f"usually {_ms(self._usual[s])}"] if s in self._usual else []
+            if s == LOCKED and frame.holder:
+                said.append(f"held by {frame.holder}" + (f": {behind[s]}" if s in behind else ""))
+            elif s in behind:
+                said.append(f"behind {behind[s]}")
+            return f"{_name(s, names)} {_ms(steps[s])}" + (f" ({', '.join(said)})" if said else "")
         slowest = [s for s in sorted(steps, key=steps.get, reverse=True) if steps[s] >= SHOWN][:STEPS]
         parts = [f"frame {frame.number}: {_ms(took)} of {_ms(frame.budget)} ms"
                  + (f", CPU {_ms(frame.cpu)}" if frame.cpu is not None else ""),
                  f"cause: {step(cause)}",
                  "slowest: " + ", ".join(map(step, slowest))]
+        if STARTING not in behind and frame.places and self._looks >= LEARNED:
+            busy = [(thread, where) for thread, where in frame.places if self._rests[where] < RESTS * self._looks]
+            parts.append("threads at: " + (", ".join(f"{os.path.basename(file)}:{at} {name} ({thread})"
+                                                     for thread, (file, at, name) in busy[:PLACES])
+                                           or "nowhere but where they wait for work"))
+        if did := [f"{job} {_ms(s)}" for job, s in beside.most_common() if s >= SHOWN]:
+            parts.append("meanwhile: " + _few(did))
         was, now = frame.before, frame.after
         if now.instances is not was.instances:
             parts.append(f"a new graph of {len(now.instances)} instances (a patch or a live edit)")
@@ -301,6 +334,59 @@ class FrameLog:
 
 def no_mark(step):
     """Host.mark without a frame log."""
+
+
+@functools.lru_cache(maxsize=None)
+def _ours(file):
+    """Whether a code object's file is one of the app's."""
+    return os.path.basename(os.path.dirname(file)) == "lumensynth"
+
+
+def places():
+    """Where each thread but this one is, ((its name, (file, line, function)), ...): the innermost
+    call in the app's own code, or where it has none the innermost of all."""
+    me, names, out = threading.get_ident(), {t.ident: t.name for t in threading.enumerate()}, []
+    for ident, top in sys._current_frames().items():
+        if ident == me:
+            continue
+        at = top
+        while at is not None and not _ours(at.f_code.co_filename):
+            at = at.f_back
+        at = at or top
+        out.append((names.get(ident, "a thread of a library's"), (at.f_code.co_filename, at.f_lineno, at.f_code.co_name)))
+    return tuple(out)
+
+
+def _jobs(frame, spells, seconds):
+    """What the jobs (background.py: their `spells`) had to do with a late frame: ({STARTING or LOCKED: the job
+    behind that wait}, Counter of {job: seconds of CPU time it had at most while the frame ran}).
+    seconds(): makes seconds of a Spell's `cpu`, which leaves out what a job waited for this frame's lock;
+    a job still at it as this is asked counts for all of its time."""
+    spans = {step: (began, ended) for (step, began), (_, ended)
+             in zip(frame.marks, [*frame.marks[1:], (None, frame.end)]) if step in (STARTING, LOCKED)}
+
+    def shared(spell, began, ended):
+        return max(0.0, min(spell.ended, ended) - max(spell.began, began))
+
+    def ran(spell, began, ended):
+        both = shared(spell, began, ended)
+        return both if spell.cpu is None else min(both, seconds(spell.cpu))
+    behind, beside = {}, Counter()
+    if STARTING in spans:
+        began, ended = spans[STARTING]
+        most = max(spells, key=lambda s: ran(s, began, ended), default=None)
+        if most is not None and ended > began and ran(most, began, ended) >= (ended - began) / 2:
+            behind[STARTING] = most.name
+    if LOCKED in spans and frame.holder:
+        began, ended = spans[LOCKED]
+        most = max((s for s in spells if s.thread == frame.holder), key=lambda s: shared(s, began, ended), default=None)
+        if most is not None and shared(most, began, ended) > 0:
+            behind[LOCKED] = most.name
+    began = max((ended for _, ended in spans.values()), default=frame.marks[0][1])
+    for spell in spells:
+        if (s := ran(spell, began, frame.end)) > 0:
+            beside[spell.name] += s
+    return behind, beside
 
 
 def _steps(frame):

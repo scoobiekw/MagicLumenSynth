@@ -78,6 +78,8 @@ Then look up the minutes it names. Each late frame is one line:
 | `CPU 11.0` | How much of that the app was at work. Much less than the whole means it was kept waiting |
 | `cause` | The step that took the most over what it usually takes: a module by its name, or a part of the app |
 | `slowest` | The three longest steps, which may be slow in every frame |
+| `meanwhile` | Other work of the app that took computer time from the frame, and how much: its window, the controllers, the last patch's file |
+| `threads at` | The frame started late and no such work is known: where the rest of the app was. Send this with a bug report |
 | `woke` | Modules that started to run in this frame |
 | `made` | New pictures in the graphics card's memory, and shaders compiled |
 | `a new graph` | A patch was loaded, or a live edit landed |
@@ -87,8 +89,22 @@ Then look up the minutes it names. Each late frame is one line:
 
 Some causes are waits:
 
-- **waiting for the host's lock**: another part of the app, which it names, was busy with the patch.
-- **waiting to start**: the frame was due, but another part of the app or another program had the computer.
+- **waiting for the host's lock**: another part of the app was busy with the patch. `held by` says which, and what it
+  was doing.
+- **waiting to start**: the frame was due, but something else had the computer. `behind` names it when it was the app's own
+  work. With no `behind`, and `threads at: nowhere but where they wait for work`, look for another program.
+
+The app's own work goes by these names, in the lines and in the summary:
+
+| Name | What sets it off |
+|---|---|
+| `building the page's state` | The app's window, several times a second while it is open |
+| `listing every value for the controllers` | TouchOSC or the web controller, once a second while one is connected, and after an edit |
+| `listing what moved for the controllers` | The same, for the controls that moved |
+| `listing the values for OSCQuery` | A program connected over OSCQuery, such as Chataigne |
+| `looking whether the controllers' layout changed`, `making the controllers' layout` | An edit to the patch, while a controller is connected |
+| `sending the web controllers their layout` | A new layout, or a page that opens |
+| `saving the last patch` | A second after any change |
 - **showing it on the projectors**: the screen took longer than usual to accept the picture.
 
 In a bad minute only the first ten late frames get lines of their own. One more line counts the rest, and the worst of
