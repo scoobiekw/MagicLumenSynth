@@ -95,6 +95,35 @@ def linear(srgb):
     return np.dstack([lin, srgb[..., 3:4].astype(np.float32) / 255.0]).astype(np.float16)
 
 
+NUMBER, NUMBER_GROUND = (255, 204, 26), (20, 20, 20)        # a screen's number, and what it stands on
+
+
+def screen_label(size, n, names=()):
+    """What Identify puts on screen `n`, at `size` (width, height px): the number, large, and under it
+    the `names` of the outputs there, a line each, all small enough to fit (one too long even then is
+    cut short). An (height, width, 3) uint8 array, first row the top."""
+    w, h = size
+    img = Image.new("RGB", (w, h), NUMBER_GROUND)
+    d = ImageDraw.Draw(img)
+
+    def drawn(text, middle, height, fill):
+        room, px = 0.9 * w, max(6, round(height))
+        long = d.textlength(text, font=ImageFont.load_default(size=px))
+        font = ImageFont.load_default(size=px if long <= room else max(6, int(px * room / long)))
+        whole = text
+        while d.textlength(text, font=font) > room and whole:
+            whole = whole[:-1]
+            text = whole + "..."                # the default font has no single character for it
+        d.text((w / 2, middle), text, font=font, fill=fill, anchor="mm")
+
+    split = 0.6 * h if names else h
+    drawn(str(n), split / 2, 0.8 * split, NUMBER)
+    each = 0.9 * (h - split) / max(1, len(names))
+    for i, name in enumerate(names):
+        drawn(name, split + (i + 0.5) * each, min(0.75 * each, h / 8), LINE)
+    return np.asarray(img, dtype=np.uint8)
+
+
 TILE_EDGE = (255, 160, 0)       # Identify's tile outlines: amber
 
 

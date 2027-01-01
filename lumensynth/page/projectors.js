@@ -72,6 +72,13 @@ const projectorList = (() => {
   const locked = () => !!(state.edit_lock && state.edit_lock.locked);
   const rebuild = (id, edits) => said(id, outputsEdit(edits), {});
   const remove = id => rebuild(id, [{op: "remove_instance", id}]);
+  // a Full Screen made a Viewport Out on the same display, to be placed on the canvas; picked once it is there
+  async function place(id) {
+    const r = await api("/api/output/place", {id});
+    if (r.ok) await mappingList.select(r.id, null, false);
+    else refused.set(id, r.error || "That can't be done now");
+    update(state);
+  }
   async function add(value) {
     const picture = on.shown() || (outputPictures(state)[0] || {}).from;
     if (!picture) failed = "There is no picture to show yet: add a source in the node graph first";
@@ -207,12 +214,15 @@ const projectorList = (() => {
         update(state);
       });
     });
+    const placer = el("button", {type: "button", className: "small proj-place", textContent: "Place on canvas"});
+    placer.onmousedown = e => e.preventDefault();
+    placer.onclick = () => place(id);
     li.dataset.id = id;
-    li.parts = {name, to, on: shows, note, change};
+    li.parts = {name, to, on: shows, note, change, placer};
     const top = el("div", {className: "proj-row"}), below = el("div", {className: "proj-row"});
     top.append(name, ...(hasOn ? [onLabel] : []));
     below.append(change.picture, change.remove);
-    li.append(top, to, below, note);
+    li.append(top, to, below, ...(hasOn ? [placer] : []), note);
     li.onclick = e => { if (!e.target.closest("button, select, label")) selectBox({instance: id}); };
     return li;
   }
@@ -226,6 +236,10 @@ const projectorList = (() => {
     setText(p.note, refused.get(o.id) || o.note);
     setTitle(p.note, p.note.textContent);
     li.classList.toggle("on", !!o.on);
+    p.placer.hidden = !!o.placed;           // it shows a Viewport Out's picture: that one's row places it
+    p.placer.disabled = locked();
+    setTitle(p.placer, locked() ? state.edit_lock.why : "Choose which part of the canvas this screen shows: a Viewport Out takes its place, "
+             + "on the same screen, filling it with no black bars. Undo brings the Full Screen back");
     drawChangers(p.change, o.name, o.id, "picture", false, false);
   }
 

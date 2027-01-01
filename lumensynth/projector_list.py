@@ -15,6 +15,7 @@ from .projectors import described
 from .projectors import place
 from .projectors import wanted
 from .screens import chosen
+from .screens import find
 from .sends import SYSTEMS
 
 WHERE = ("name", "x", "y", "width", "height")   # a stored screen's fields (map_screen's)
@@ -94,7 +95,8 @@ def _window(inst, screen, found, projectors, statuses):
 
 def others(instances, system, screens, sends):
     """The Outputs that send the whole picture, in the patch's order (#975): [{"id", "name", "to":
-    where it sends, "on": a Full Screen's own On, None for one that has none, "note": why it isn't
+    where it sends, "on": a Full Screen's own On, None for one that has none, "placed": the Viewport
+    Out or Combine a Full Screen's picture comes from (placed_by), or None, "note": why it isn't
     sending or showing, or ""}]. `system`: this computer's own (Spout or Syphon); `screens`,
     `sends`: the Full Screens' and the senders' statuses, by id."""
     over = {"video": system, "ndi_out": "ndi", "omt_out": "omt"}
@@ -109,8 +111,49 @@ def others(instances, system, screens, sends):
             if which is None:
                 continue
             to, on, status = f"{SYSTEMS[which]}: {targets['sender'].strip()}", None, sends.get(inst.id, {})
-        out.append({"id": inst.id, "name": inst.name, "to": to, "on": on,
+        by = placed_by(inst, instances) if "fullscreen" in services else None
+        out.append({"id": inst.id, "name": inst.name, "to": to, "on": on, "placed": by and by.name,
                     "note": (status.get("error") or "") if on is not False else ""})
+    return out
+
+
+def placed_by(inst, instances):
+    """The Viewport Out or Combine whose picture `inst` shows, by wires, or None: what such a Full
+    Screen shows is placed there, and its picture isn't the canvas."""
+    return next((i for i in instances if _is_source(i) and inst in _reached(i, instances)), None)
+
+
+def full_screen_at(inst, screens, projectors):
+    """Where the Full Screen `inst` shows, as map_screen takes a screen: its display's name, place and
+    size; the name alone while that isn't connected; None with no display chosen."""
+    wanted_name = inst.values.targets["display"]
+    if not chosen(wanted_name):
+        return None
+    display = find(screens.displays, wanted_name)
+    if display is None:                 # the Full Screens' own listing may not have begun
+        display = find(projectors.monitors, wanted_name)
+    if display is None:
+        return {"name": wanted_name.strip()}
+    where = tuple(getattr(display, k) for k in WHERE[1:])
+    monitor = next((m for m in projectors.monitors if tuple(m)[1:] == where), display)     # by its name there
+    return {k: getattr(monitor, k) for k in WHERE}
+
+
+def named_on(instances, lines, projectors, screens):
+    """{a screen's number: the names of the outputs on it}, for Identify: where each is showing now,
+    else the screen it has, with "(off)" after it. `lines`: lines() of the same instances."""
+    statuses, out = projectors.statuses(), {}
+    for line in lines:
+        there = statuses.get(line["id"], {})
+        number = there.get("number") if there.get("showing") else line["screen"]
+        if number is not None:
+            out.setdefault(number, []).append(line["name"] + ("" if line["window"] else " (off)"))
+    for inst in instances:
+        if "fullscreen" in inst.manifest.services:
+            at = full_screen_at(inst, screens, projectors) or {}
+            number = next((n for n, m in enumerate(projectors.monitors, 1) if at == m._asdict()), None)
+            if number is not None:
+                out.setdefault(number, []).append(inst.name + ("" if inst.values.targets["on"] else " (off)"))
     return out
 
 

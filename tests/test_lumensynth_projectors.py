@@ -125,9 +125,9 @@ class Backend:
         self.log.append(("open", title, monitor.name if monitor else None))
         return w
 
-    def number(self, monitor, n):
+    def number(self, monitor, n, names=()):
         w = Window(self, monitor, (monitor.width, monitor.height), f"Screen {n}", None)
-        w.number = n
+        w.number, w.names = n, list(names)
         self.windows.append(w)
         self.log.append(("number", n, monitor.name))
         return w

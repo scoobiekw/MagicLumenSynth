@@ -5,9 +5,14 @@ It takes its screen's resolution, 1:1, at the first place on the canvas, row by 
 where it overlaps no other viewport on the same picture. With no such place it starts at the top left,
 over what is there. A feed has no resolution of its own: the module's default, or the canvas's where
 that is smaller. A screen larger than the canvas, across or down, would have black round it at 1:1, so it
-shows the largest part of the canvas in its own shape instead (filling), scaled and never stretched."""
+shows the largest part of the canvas in its own shape instead (filling), scaled and never stretched.
+
+And Place on canvas (Host.place_full_screen): a Full Screen, which shows the whole picture, as a
+Viewport Out on the same display, so what it shows can be placed (place_edits)."""
 from . import edits
+from . import groups
 from . import mapping
+from . import short_labels
 from .manifest import ManifestError
 from .sends import FEEDS
 
@@ -35,6 +40,39 @@ def filling(canvas, size):
     width, height = mapping.part_of(canvas, size)
     x, y = (canvas[0] - width) // 2, (canvas[1] - height) // 2
     return [[px / canvas[0], py / canvas[1]] for px, py in ((x, y), (x + width, y), (x + width, y + height), (x, y + height))]
+
+
+def place_edits(patch, iid, display):
+    """(the edits that put a Viewport Out in the place of the Full Screen `iid` of `patch`, its id).
+    `display`: the screen it is on (name, x, y, width and height), its name alone where that isn't
+    connected, or None with none chosen. It keeps the Full Screen's name, picture, place in the node
+    graph and Group, and what was wired on from it takes the picture itself. Scaling stretch and 1:1
+    show what they did; fit and fill both fill the screen, as what is cut can be placed now."""
+    raw = edits.instance(patch, iid)
+    iid, params, canvas = raw["id"], raw.get("params") or {}, patch["canvas"]
+    new, surface = edits.free_id(patch, mapping.MODULE), {"id": "surface1"}
+    field, values = {mapping.FIT: False, "surfaces": [surface]}, {"send_over": "nothing"}
+    if "highlights" in params:
+        values["highlights"] = params["highlights"]
+    if display is not None and "width" in display:
+        size = [display["width"], display["height"]]
+        values.update(width=size[0], height=size[1])
+        field["screen"] = {**mapping._screen(display), "window": params.get("on", True) is not False}
+        if params.get("scaling") == "one_to_one":
+            surface[mapping.PIXELS] = [-((px - over) // 2) for px, over in zip(size, canvas)]
+        elif params.get("scaling") != "stretch":
+            surface["from"] = filling(canvas, size)
+    elif display is not None:
+        field["screen"] = {**mapping._screen(display), "window": False}     # off: a window would open on the desktop
+    kept = {k: raw[k] for k in ("name", "position", short_labels.FIELD) if k in raw}
+    group = groups.owner(patch, iid)
+    out = [{"op": edits.ADD, "instance": {"module": mapping.MODULE, "id": new, "params": values, mapping.FIELD: field, **kept},
+            **({"group": group["id"]} if group else {})}]
+    source = next((w["from"] for w in patch.get("wires", []) if w["to"][0] == iid), None)
+    if source is not None:
+        onward = [w["to"] for w in patch["wires"] if w["from"][0] == iid]
+        out += [{"op": edits.ADD_WIRE_OP, "from": list(source), "to": list(to)} for to in ([new, "picture1"], *onward)]
+    return [*out, {"op": edits.REMOVE, "id": iid}], new
 
 
 def _taken(patch, picture):

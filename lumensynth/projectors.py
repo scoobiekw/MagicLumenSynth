@@ -35,7 +35,8 @@ full screen on a screen of its own waits for it, so it never tears, and of the o
 does, since a second wait for the same screen is a wait for nothing. Screens at different rates
 would need a thread per window: here the frame thread waits for each in turn.
 
-Identify puts each screen's number on it for IDENTIFY_SECONDS, as the View menu numbers them.
+Identify puts each screen's number on it for IDENTIFY_SECONDS, as the View menu numbers them, and
+the names of the outputs there.
 
 Windows only for now (the GL contexts share through WGL), and only where the app asks for them
 (Projectors.enabled): headless (tests, CI, --headless) opens nothing, and says why.
@@ -49,6 +50,7 @@ from collections import namedtuple
 
 import moderngl
 
+from . import testcard
 from .screens import FRAGMENT
 from .screens import GLFW_LOCK
 from .screens import _app_windows
@@ -178,7 +180,7 @@ class Projectors:
         self._failed = {}               # owner -> (monitor, when to try again): a window that wouldn't open
         self._numbers, self._numbers_until = [], None
         self._drawn = []                # the windows (and Identify's numbers) end_frame drew: present() swaps them
-        self._identify = False
+        self._identify = None           # {a screen's number: the names to show there}, once asked
         self._listed = None
         self._error = None
 
@@ -195,9 +197,10 @@ class Projectors:
         `texture` (moderngl, RGBA8 sRGB straight alpha)."""
         self._shown[owner] = (screen, texture)
 
-    def identify(self):
-        """Show each screen's number on it, for IDENTIFY_SECONDS (from the next frame; any thread)."""
-        self._identify = True
+    def identify(self, names=None):
+        """Show each screen's number on it, for IDENTIFY_SECONDS (from the next frame; any thread),
+        with `names`, {number: the names of the outputs there}."""
+        self._identify = dict(names or {})
 
     def screen_list(self):
         """The screens, numbered as Identify numbers them: [{n, name, x, y, width, height}]."""
@@ -353,12 +356,12 @@ class Projectors:
             self.on_closed(owner)
 
     def _draw_numbers(self, now):
-        if self._identify:
-            self._identify = False
+        names, self._identify = self._identify, None
+        if names is not None:
             self._close_numbers()
             for n, m in enumerate(self.monitors, 1):
                 try:
-                    self._numbers.append(self.backend.number(m, n))
+                    self._numbers.append(self.backend.number(m, n, names.get(n, [])))
                 except Exception:               # a screen that won't take one: the rest still do
                     pass
             self._numbers_until = now + IDENTIFY_SECONDS
@@ -496,11 +499,6 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 """
-# Seven segments (a-g) of a digit, as rectangles on a 4 x 7 grid, (x, y, w, h) with y up.
-SEGMENTS = {"a": (0, 6, 4, 1), "b": (3, 3, 1, 4), "c": (3, 0, 1, 4), "d": (0, 0, 4, 1),
-            "e": (0, 0, 1, 4), "f": (0, 3, 1, 4), "g": (0, 3, 4, 1)}
-DIGITS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd",
-          "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
 
 
 class _Glfw:
@@ -563,8 +561,8 @@ class _Glfw:
     def window(self, monitor, size, title, on_close, on_toggle=None, on_blackout=None):
         return _Window(self, monitor, size, title, on_close, on_toggle, on_blackout)
 
-    def number(self, monitor, n):
-        return _Number(self, monitor, n)
+    def number(self, monitor, n, names=()):
+        return _Number(self, monitor, n, names)
 
 
 class _Current:
@@ -723,31 +721,34 @@ class _Window(_GlWindow):
 
 
 class _Number(_GlWindow):
-    """Identify: a screen's number, large, in the middle of it."""
+    """Identify: a screen's number, large, in the middle of it, and the names of the outputs there."""
 
-    def __init__(self, backend, monitor, n):
-        self.n = n
-        side = max(64, min(monitor.width, monitor.height) // 3)
-        super().__init__(backend, None, (side, side), f"Screen {n}", False, label=True)
+    def __init__(self, backend, monitor, n, names):
+        height = max(64, min(monitor.width, monitor.height) // 3)
+        size = (min(monitor.width, 2 * height) if names else height, height)
+        self.image = testcard.screen_label(size, n, names)
+        super().__init__(backend, None, size, f"Screen {n}", False, label=True)
         with self.lock:
-            self.glfw.set_window_pos(self.win, monitor.x + (monitor.width - side) // 2,
-                                     monitor.y + (monitor.height - side) // 2)
+            self.glfw.set_window_pos(self.win, monitor.x + (monitor.width - size[0]) // 2,
+                                     monitor.y + (monitor.height - size[1]) // 2)
         with _Current(self.glfw):               # the host's context stays the frame thread's
             self.glfw.make_context_current(self.win)
             self.glfw.swap_interval(0)          # never waits: it's on the frame thread too
 
+    def setup(self):
+        height, width, _ = self.image.shape
+        self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
+        self.vao = self.ctx.vertex_array(self.program, [])
+        self.texture = self.ctx.texture((width, height), 3, self.image[::-1].tobytes(), alignment=1)     # GL's rows go up
+
     def draw(self, _):
         with _Current(self.glfw):
             self.glfw.make_context_current(self.win)
-            w, h = self.glfw.get_framebuffer_size(self.win)
-            ctx = self.ctx
-            ctx.viewport = (0, 0, w, h)
-            ctx.clear(0.08, 0.08, 0.08, 1.0)
-            digits = str(self.n)
-            cell = min(w / (5 * len(digits) + 1), h / 9)
-            x0 = (w - cell * (5 * len(digits) - 1)) / 2
-            for i, d in enumerate(digits):
-                for s in DIGITS[d]:
-                    x, y, sw, sh = SEGMENTS[s]
-                    ctx.clear(1.0, 0.8, 0.1, 1.0, viewport=(int(x0 + (5 * i + x) * cell), int((h - 7 * cell) / 2 + y * cell),
-                                                            int(sw * cell), int(sh * cell)))
+            self.ctx.viewport = (0, 0, *self.glfw.get_framebuffer_size(self.win))
+            self.texture.use(0)
+            self.program["picture"].value = 0
+            self.vao.render(vertices=3)
+
+    def release_gl(self):
+        for obj in (self.texture, self.vao, self.program):
+            obj.release()

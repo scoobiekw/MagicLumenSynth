@@ -26,6 +26,7 @@
 #mapping :is(.proj-takes, .proj-note):empty { display: none; }
 #mapping .proj-row > .proj-picture { flex: 1; }
 #mapping .proj-other { cursor: pointer; }
+#mapping .proj-place { align-self: flex-start; }
 #mapping .proj-other:hover { background: #ffffff0d; }
 #mapping .proj-to { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #mapping .map-listhead .proj-add { flex: 1; min-width: 0; max-width: 11em; margin-left: auto; }

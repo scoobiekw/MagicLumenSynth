@@ -168,6 +168,9 @@ HTTP API (JSON in and out):
                               sends.FEEDS, "screen": {"name", "x", "y", "width", "height"} for a
                               screen, {} for a window}: + Add output (new_output.py, #975): a Viewport
                               Out, wired and placed, one Undo -> {"ok", "id", "frame"}
+  POST /api/output/place      {"id": a Full Screen's}: Place on canvas, a Viewport Out in its place
+                              on the same display (new_output.place_edits), one Undo ->
+                              {"ok", "id", "frame"}
   POST /api/map_pointer       {"id", "at": [x, y] or null}: the Outputs window's mouse over that
                               Mapping's Output view, as shares of its output, for edit mode to
                               draw on the wall (Host.map_pointer, #962); null: gone. Taken at
@@ -2278,8 +2281,8 @@ class App:
     def mapping(self, host, body):
         """A Mapping's mapping files (POST /api/mapping): {"action": "list"} -> {"ok", "names"};
         "save" or "load" with "instance" and "name" (Host.save_mapping, load_mapping) -> {"ok",
-        "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, for
-        the projector windows (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
+        "name", "frame"} or {"ok": false, "error"}; "identify": each screen's number on it, with
+        the names of the outputs there (Host.identify_screens) -> {"ok"}; "blend_plan" with the blend
         helper's "ids", "columns", "rows", "overlap" or "overlap_px", and "footprints" and "align"
         (Host.blend_plan) ->
         {"ok", "plan"}."""
@@ -2784,6 +2787,12 @@ class App:
         return {"ok": True, "id": result[0], "frame": result[1]} if ok else {"ok": False, "error": result}
 
     @needs_host
+    def place_full_screen(self, host, instance_id):
+        """POST /api/output/place."""
+        ok, result = self.on_frame_thread(lambda: (host.place_full_screen(instance_id), self.frame))
+        return {"ok": True, "id": result[0], "frame": result[1]} if ok else {"ok": False, "error": result}
+
+    @needs_host
     def map_pointer(self, host, instance_id, at):
         """POST /api/map_pointer (#962). Taken between frames, so it never fights a frame for the
         host's lock, and a page that sends one at a time sends no more than one a frame."""
@@ -3219,6 +3228,8 @@ def _handler(app):
                 return self._json(app.edit(body.get("edits"), outputs=body.get("outputs") is True))
             if path == "/api/output/add":
                 return self._json(app.add_output(body))
+            if path == "/api/output/place":
+                return self._json(app.place_full_screen(body.get("id", "")))
             if path == "/api/map_pointer":
                 return self._json(app.map_pointer(body.get("id", ""), body.get("at")))
             if path == "/api/edit_lock":

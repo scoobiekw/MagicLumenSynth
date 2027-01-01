@@ -72,7 +72,8 @@ of it there is, as Measurements that a [Follower](performing.md#movement-modulat
 
 **Which to use?** For all of the canvas, use **Full Screen**, **Video Out**, **NDI Out** or **OMT Out**. For part of
 it, use **Viewport Out**: you choose the part, its [viewport](#place-a-viewport), and it can be warped to fit a surface
-(projection mapping).
+(projection mapping). A Full Screen on a screen of another shape than the canvas shows black bars, or is cropped in the
+middle; to choose what is cut, [place it on the canvas](#place-a-full-screen-on-the-canvas).
 
 **Viewport Out** used to be called **Mapping**. Boxes already in a patch keep their names, and their OSC addresses and
 mapping files are as they were. The add menu still finds it by *mapping*, *projector*, *LED* or *wall*.
@@ -115,7 +116,7 @@ what feeds it, measures this computer, and suggests a size. [The Canvas wizard](
 
 Add one **Viewport Out** for each projector. The **Outputs** window's guide takes you through it. By hand: wire the
 picture into the Viewport Out, then **View > Output on a screen** gives it one, and **Identify screens** there
-shows each screen's number.
+shows each screen's number, with the names of the outputs on it.
 
 ### The Outputs window
 
@@ -161,6 +162,21 @@ Each row's second menu picks **the picture** its output shows. With several surf
 Adding, removing and picking a picture rebuild the patch, so they wait while an Output is on air. **Unlock editing**, in
 the list, lets them through until everything has gone off air. An output whose padlock is on keeps its picture and
 can't be removed here.
+
+### Place a Full Screen on the canvas
+
+A **Full Screen** shows the whole picture. To choose which part of the canvas its screen shows instead, press **Place on
+canvas** in its row of the **Output list**. A **Viewport Out** takes its place:
+
+- On the same screen, at the screen's resolution, with the same picture, name and **On**.
+- Its viewport fills the screen: the largest part of the canvas in the screen's shape, from the middle, with no black
+  bars. Drag it to choose what is cut. A Full Screen whose **Scaling** was **stretch** or **one_to_one** shows what it
+  did before.
+- Anything wired on from the Full Screen now gets the picture from where the Full Screen did.
+
+The Viewport Out has OSC addresses of its own, so a MIDI, OSC or controller button set for the Full Screen needs setting
+again. Like adding an output, it waits while an Output is on air, until you press **Unlock editing**. One **Undo** brings
+the Full Screen back. A Full Screen that shows a Viewport Out's picture has no such button: place that Viewport Out.
 
 ### Turn outputs on and off
 
@@ -229,9 +245,10 @@ button, and each button says under its name whether it changes the wall.
 
 1. **Picture**: what the projector shows. Video Out's picture is picked for you. Where there is no Viewport Out yet, this
    adds one.
-2. **Screen**: which screen is the projector. **Identify screens** puts each screen's number on it; **Open on
-   screen N** fills that screen with the Viewport Out. On a Mac an output can't open on a screen itself yet: send the picture to the
-   projector with other software, over Syphon, and go on.
+2. **Screen**: which screen is the projector. **Identify screens** puts each screen's number on it, with the names
+   of the outputs there (**off** after one that isn't showing); **Open on screen N** fills that screen with the
+   Viewport Out. On a Mac an output can't open on a screen itself yet: send the picture to the projector with other
+   software, over Syphon, and go on.
 3. **Aim**: **Show test card**, then move and focus the projector.
 4. **Fit**: turns [Fit to a surface](#fit-to-a-surface) on. Drag the four corners until the edges on the wall sit where
    you want them: they are in the output's own view, so in All outputs double-click its viewport first. The test card

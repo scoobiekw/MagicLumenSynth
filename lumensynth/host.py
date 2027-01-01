@@ -4150,9 +4150,30 @@ class Host:
             self.apply_edits(batch, label=f"Add {edits_module.default_name(iid, mapping_module.MODULE)}", before=patch, outputs=True)
             return iid
 
+    def place_full_screen(self, instance_id):
+        """Put a Viewport Out in the place of a Full Screen, on the same display, so that what it shows can
+        be placed on the canvas: one edit (new_output.place_edits). Returns its id. Raises
+        ManifestError, as for one that shows a Viewport Out's picture, and while editing is locked."""
+        with self.lock:
+            inst = self._instance(str(instance_id))
+            if inst is None or "fullscreen" not in inst.manifest.services:
+                raise ManifestError(f"{instance_id!r} isn't a Full Screen of this patch")
+            by = projector_list_module.placed_by(inst, list(self.graph.instances.values()))
+            if by is not None:
+                raise ManifestError(f"{inst.name} shows {by.name}'s picture: place that one")
+            patch = self.patch()
+            display = projector_list_module.full_screen_at(inst, self.sends.screens, self.sends.projectors)
+            batch, iid = new_output.place_edits(patch, inst.id, display)
+            self.apply_edits(batch, label=f"Place {inst.name} on the canvas", before=patch, outputs=True)
+            return iid
+
     def identify_screens(self):
-        """Show each screen's number on it for a few seconds (projectors.Projectors.identify)."""
-        self.sends.projectors.identify()
+        """Show each screen's number on it for a few seconds, with the names of the outputs on it
+        (projectors.Projectors.identify)."""
+        with self.lock:
+            instances = list(self.graph.instances.values()) if self.graph is not None else []
+            names = projector_list_module.named_on(instances, self.projector_list(), self.sends.projectors, self.sends.screens)
+        self.sends.projectors.identify(names)
 
     def mapping_names(self):
         """The mapping files kept (mapping.Mappings), sorted ignoring case."""
