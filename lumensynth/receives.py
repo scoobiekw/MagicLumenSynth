@@ -72,8 +72,9 @@ HUNG_AFTER = 30.0       # s: a source still opening after this isn't answering, 
                         # camera waits for one that closes and for its turn (CLOSE_WAIT, WAIT and OPEN_WAIT), not its own fault
 RETRY_AFTER = 2.0       # s: a receiver that failed to open is tried again after this
 LIST_EVERY = 2.0        # s: how long a list of sources is kept before it is asked for again
-OPEN_GRACE = 0.05       # s: the frame thread waits this long for a receiver to open, at most: one that
-                        # opens at once (Spout, NDI) shows on the frame that asked for it
+OPEN_GRACE = 0.05       # s: a frame made on its own (--out, a test's) waits this long at most for a source's
+                        # first open, so one that opens at once shows on it (Receives.grace). A show's never wait
+RETRY_SHOWN = 0.5       # s: a retry still opening after this says so; until then the status keeps why the last failed
 
 
 class Unavailable(RuntimeError):
@@ -1053,11 +1054,7 @@ def open_receiver(system, name, options, receives):
 def list_sources(system, receives):
     """The names of the sources `system` can receive from now. Raises Unavailable."""
     if system == "spout":
-        try:
-            import SpoutGL
-        except ImportError as e:
-            raise Unavailable(f"Spout needs Windows and SpoutGL ({e})") from e
-        return list(SpoutGL.SpoutReceiver().getSenderList())
+        return list(receives.spout_lister().getSenderList())
     if system == "syphon":
         try:
             from syphon.server_directory import SyphonServerDirectory
@@ -1143,7 +1140,9 @@ class Receives:
     source module first asks for one, on a thread of its own (Opening): until it has opened, the
     module gets no picture and its status says it is opening. `texture_system` is what Texture
     In receives over, for `platform` (video_system: Spout on Windows, Syphon on macOS).
-    end_frame() releases the receivers no module used or kept that frame."""
+    end_frame() releases the receivers no module used or kept that frame. `grace`: how long a frame
+    waits for a source's first open (OPEN_GRACE); 0 in a show, where no frame waits for a device."""
+    grace = 0.0
 
     def __init__(self, open_receiver=open_receiver, list_sources=list_sources, platform=None):
         self.open_receiver, self.list_sources = open_receiver, list_sources
@@ -1167,6 +1166,7 @@ class Receives:
         self._rested = {}           # owner -> its receiver's key, let go this frame (rest)
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
+        self._spout = None
         self.ndi_addresses = ndi_runtime.Addresses()
         self._lock = threading.Lock()       # sources() is asked from the page's thread
         self._finder_lock = threading.Lock()    # and receivers open on threads of their own
@@ -1186,6 +1186,17 @@ class Receives:
                 finder.open()
                 self._finder = finder
             return self._finder
+
+    def spout_lister(self):
+        """The Spout receiver sources() lists senders with, kept: making one takes 9 ms and holds the
+        interpreter, so the frame thread too, and the page asks every LIST_EVERY."""
+        if self._spout is None:
+            try:
+                import SpoutGL
+            except ImportError as e:
+                raise Unavailable(f"Spout needs Windows and SpoutGL ({e})") from e
+            self._spout = SpoutGL.SpoutReceiver()
+        return self._spout
 
     def ndi_address(self, owner, wanted):
         """The IP address of the NDI source `owner` (an NDI In set to `wanted`) receives, or None while
@@ -1227,9 +1238,11 @@ class Receives:
                 self._closing = {k: t for k, t in self._closing.items() if t.is_alive()}
                 after = [t for k, t in self._closing.items() if k[:2] == key[:2]]    # the same source
                 opening = self.opening[key] = Opening(self.open_receiver, system, name, dict(options), self, after)
-                opening.done.wait(OPEN_GRACE)
+                if self.grace and key not in self.failed:       # never for a retry
+                    opening.done.wait(self.grace)
             if not opening.done.is_set():
-                status["error"] = self._still_opening(opening, system, name)
+                again = why is not None and time.monotonic() - opening.since < RETRY_SHOWN
+                status["error"] = why if again else self._still_opening(opening, system, name)
                 return None
             del self.opening[key]
             if isinstance(opening.error, Unavailable):
@@ -1437,6 +1450,7 @@ class Receives:
             self.opening.pop(key).abandon()
         self._abandoned = {}
         self._used, self.status, self.last_frames = set(), {}, {}
+        self._spout = None
         self.ndi_addresses.close()
         with self._finder_lock:
             self._released = True

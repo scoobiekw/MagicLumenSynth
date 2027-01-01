@@ -360,12 +360,15 @@ def test_spout_receives_a_sender_on_this_computer(ctx):
         with Host((w, h), ctx=ctx, platform="win32") as host:
             host.load_patch(rig("texture_in", source="LumenSynth test sender"))
             host.watch(["in1"])
+            assert "LumenSynth test sender" not in host.receives.sources("spout")
             for t in range(5):
                 sender.sendTexture(texture.glo, 0x0DE1, w, h, True, 0)
                 host.set_time(t)
                 host.run_frame()
             out = host.read_output("in1")
             assert host.status()["sources"]["in1"]["size"] == [w, h]
+            host.receives._lists.clear()
+            assert "LumenSynth test sender" in host.receives.sources("spout")       # kept from before it came
     finally:
         sender.releaseSender()
         texture.release()
@@ -682,6 +685,104 @@ def test_an_open_that_fails_off_the_frame_thread_is_tried_again_after_a_while(ct
         assert host.status()["sources"]["in1"]["error"] == "couldn't open Camera 'HDMI': in use"
         run_for(host, 0.3)
         assert len(calls) == 1                                  # not again before RETRY_AFTER
+
+
+def test_no_frame_waits_for_a_camera_that_isnt_there_however_often_it_is_tried(monkeypatch):
+    """A patch that names a camera which isn't connected: listing the cameras took 20 ms, and every
+    RETRY_AFTER one frame waited for it. Each try here takes 30 ms; the frames' waits are added up."""
+    monkeypatch.setattr(receives.Receives, "grace", 0.0)        # as in a show
+    monkeypatch.setattr(receives, "RETRY_AFTER", 0.0)
+    tried, frame_thread = [], threading.get_ident()
+
+    def missing(system, name, options, receives_):
+        tried.append(threading.get_ident())
+        time.sleep(0.03)
+        raise LookupError("no camera called 'Gone'")
+
+    r = receives.Receives(open_receiver=missing, list_sources=lambda *a: [])
+    waited, said = 0.0, []
+    try:
+        deadline = time.monotonic() + 20
+        while len(tried) < 12 and time.monotonic() < deadline:
+            start = time.perf_counter()
+            r.keep("camera", "Gone", "cam")
+            r.end_frame({"cam"})
+            waited += time.perf_counter() - start
+            said.append(r.status["cam"]["error"])
+            time.sleep(0.002)
+    finally:
+        r.release()
+    assert len(tried) >= 12 and frame_thread not in tried
+    assert waited < 12 * 0.03 / 3, f"the frames waited {1000 * waited:.0f} ms for {len(tried)} tries"
+    first = said.index("no camera called 'Gone'")
+    assert set(said[:first]) == {"opening Camera 'Gone'…"}              # the first try says so,
+    assert set(said[first:]) == {"no camera called 'Gone'"}             # and the others don't flicker
+
+
+def test_a_camera_that_comes_back_slowly_says_it_is_opening(monkeypatch):
+    monkeypatch.setattr(receives, "RETRY_AFTER", 0.0)
+    monkeypatch.setattr(receives, "RETRY_SHOWN", 0.05)
+    answers, there = threading.Event(), []
+
+    def opens(system, name, options, receives_):
+        if not there:
+            there.append(True)
+            raise LookupError("no camera called 'HDMI'")
+        answers.wait(10)
+        return Feed(system, name, options, [])
+
+    r = receives.Receives(open_receiver=opens, list_sources=lambda *a: [])
+
+    def says():
+        r.keep("camera", "HDMI", "cam")
+        r.end_frame({"cam"})
+        return r.status["cam"]["error"]
+    try:
+        assert wait_until(lambda: says() == "no camera called 'HDMI'")
+        assert wait_until(lambda: says() == "opening Camera 'HDMI'…")       # plugged in again, and slow to open
+        answers.set()
+        assert wait_until(lambda: says() is None and r.status["cam"]["source"] == "HDMI")
+    finally:
+        answers.set()
+        r.release()
+
+
+def test_out_waits_for_a_source_that_opens_at_once_and_a_show_does_not(ctx, monkeypatch):
+    monkeypatch.undo()                                          # the app's own grace, not the tests'
+    gate = threading.Event()
+
+    def opens(system, name, options, receives_):
+        gate.wait(0.02)
+        return Feed(system, name, options, [np.full((1, 1, 4), 255, np.uint8)])
+
+    def first_frame(grace):
+        with Host((2, 2), ctx=ctx, receivers=opens) as host:
+            if grace is not None:
+                host.receives.grace = grace
+            host.load_patch(rig("ndi_in"))
+            host.watch(["in1"])
+            host.run_frame()
+            return host.status()["sources"]["in1"]["receiving"]
+    assert receives.Receives.grace == 0 and not first_frame(None)
+    assert first_frame(1.0)
+
+
+def test_listing_spout_senders_keeps_the_receiver_it_asks_with(monkeypatch):
+    """Making one holds the interpreter for 9 ms, and the page asks every LIST_EVERY."""
+    import types
+    made = []
+
+    class SpoutReceiver:
+        def __init__(self):
+            made.append(self)
+
+        def getSenderList(self):
+            return ["Stage"]
+    monkeypatch.setitem(sys.modules, "SpoutGL", types.SimpleNamespace(SpoutReceiver=SpoutReceiver))
+    monkeypatch.setattr(receives, "LIST_EVERY", -1.0)           # asked again each time
+    r = receives.Receives()
+    assert [r.sources("spout") for _ in range(3)] == [["Stage"]] * 3 and len(made) == 1
+    r.release()
 
 
 def test_any_picks_a_real_camera_before_a_virtual_one():
