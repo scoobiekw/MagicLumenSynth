@@ -72,7 +72,8 @@ build points cyndilib at `/usr/local/lib/libndi.dylib`, where NDI's installer pu
 **Video Out** sends over Spout on Windows and Syphon on macOS; **NDI Out** sends the same picture
 as an NDI source, listed on the network as "COMPUTER (sender name)". Both send at the canvas size;
 NDI Out's stream declares the frame rate the app runs at, and reopens (receivers reconnect by
-themselves) when the canvas size or the rate changes. NDI®
+themselves) when the canvas size or the rate changes. One sender on a computer can have an NDI
+name: an NDI Out whose name another program has says so, and sends once the name is free. NDI®
 is a registered trademark of Vizrt NDI AB ([ndi.video](https://ndi.video)).
 
 **OMT In** and **OMT Out** do the same over [Open Media Transport](https://openmediatransport.org),
@@ -548,6 +549,7 @@ frames resume (`lumensynth/stall.py`).
 | `lumensynth/touchosc_export.py` | TouchOSC building blocks, and the layout for the running patch (File > Export TouchOSC layout for this patch) |
 | `lumensynth/touchosc_wire.py` / `lumensynth/touchosc_serve.py` | That layout as TouchOSC's editor sends it (MessagePack), and the server that sends it to TouchOSC (File > Settings > TouchOSC > Serve to TouchOSC) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
+| `tools/to_hap.ps1` | Converts every video in a folder to HAP (HAP Alpha where it has transparency), the lightest format for a Media to play; needs only ffmpeg |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
 | `tools/touchosc_budget_variants.py` | Bigger copies of a TouchOSC layout, to measure how many nodes a tablet handles smoothly |
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |

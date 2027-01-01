@@ -989,6 +989,10 @@ const menubar = (() => {
       if (!np.running) return line("Not serving.");
       linkRows(npBox, np, "nowPlaying");
       line(np.viewers ? `Open on ${np.viewers} device${np.viewers === 1 ? "" : "s"}.` : "Nobody has it open yet.");
+      (np.timers || []).forEach((t, k) => {     // each Countdown's own code, straight to its stage timer
+        npBox.append(Object.assign(document.createElement("h4"), {textContent: `Stage timer: ${t.name}`}));
+        linkRows(npBox, t, `stageTimer${k}`);
+      });
     };
     sayNowPlaying(st.now_playing_serving);
     const npNew = Object.assign(document.createElement("button"), {textContent: "New code", id: "nowPlayingNewCode",

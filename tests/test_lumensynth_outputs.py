@@ -29,6 +29,7 @@ pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import live  # noqa: E402
 from lumensynth import ndi_runtime  # noqa: E402
+from lumensynth import sends  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.sends import open_sender  # noqa: E402
 
@@ -347,10 +348,12 @@ def uyva(picture):
 class FakeNdi:
     """Stands in for cyndilib's Sender and VideoSendFrame: records each stream opened (its name,
     size, rate, whether it is clocked, its colour form) and the frames written to it, as a
-    receiver sees them (ndi_picture); `connections` receivers are connected to each."""
+    receiver sees them (ndi_picture); `connections` receivers are connected to each. A name in
+    `taken` is another program's: opening it fails as cyndilib does, and is listed in `refused`."""
 
     def __init__(self):
         self.streams = []
+        self.taken, self.refused = set(), []
         self.connections = 1            # receivers connected to each stream
         fake = self
 
@@ -367,13 +370,20 @@ class FakeNdi:
         class Sender:
             def __init__(self, name, clock_video=True):
                 self.name, self.clock_video, self.frames, self.raw, self.closed = name, clock_video, [], [], False
-                fake.streams.append(self)
+                self.audio = None
 
             def set_video_frame(self, frame):
                 self.frame = frame
 
+            def set_audio_frame(self, frame):
+                self.audio = frame
+
             def open(self):
-                pass
+                if self.name in fake.taken:
+                    fake.refused.append(self.name)
+                    assert self.audio is not None, "cyndilib 0.1.4 crashes the app here"
+                    raise MemoryError
+                fake.streams.append(self)
 
             def write_video_async(self, data):
                 self.raw.append(np.array(data, np.uint8))
@@ -391,6 +401,7 @@ class FakeNdi:
 def fake_cyndilib(monkeypatch):
     fake = FakeNdi()
     modules = {"cyndilib": types.ModuleType("cyndilib"),
+               "cyndilib.audio_frame": types.SimpleNamespace(AudioSendFrame=type("AudioSendFrame", (), {})),
                "cyndilib.sender": types.SimpleNamespace(Sender=fake.Sender),
                "cyndilib.video_frame": types.SimpleNamespace(VideoSendFrame=fake.VideoSendFrame),
                "cyndilib.wrapper": types.ModuleType("cyndilib.wrapper"),
@@ -500,6 +511,105 @@ def test_an_ndi_send_that_fails_says_why(ctx, monkeypatch):
         host.run_frame()
         status = host.status()["outputs"]["out1"]
     assert not status["sending"] and status["error"] == "NDI send failed: no room"
+
+
+def ndi_frames(host, n, output="out1"):
+    """Run `n` frames, each sent before the next, and return `output`'s status."""
+    for _ in range(n):
+        host.run_frame()
+        for (system, _name), sender in list(host.sends.senders.items()):
+            if system == "ndi":
+                sender.flush()
+    return host.status()["outputs"][output]
+
+
+def test_an_ndi_name_another_program_has_is_an_error_until_it_is_free(ctx, monkeypatch):
+    """NDI makes no second sender of a name on a computer, and cyndilib crashed the app over it."""
+    fake, now = fake_cyndilib(monkeypatch), [100.0]
+    monkeypatch.setattr(sends, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
+    fake.taken = {"Stage"}
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(flat_into_output(0.2, module="ndi_out", sender="Stage"))
+        status = ndi_frames(host, 10)
+        assert not status["sending"] and status["error"] == (
+            "NDI send failed: another program on this computer already sends as NDI 'Stage': "
+            "give this Output another sender name")
+        assert fake.refused == ["Stage"]                # not asked again every frame
+        now[0] += 1.5
+        assert ndi_frames(host, 5)["error"] == status["error"] and fake.refused == ["Stage"] * 2
+        fake.taken = set()                              # the other program lets it go
+        now[0] += 1.5
+        status = ndi_frames(host, 3)
+        assert status["sending"] and status["error"] is None
+    stream, = fake.streams
+    assert stream.name == "Stage" and stream.frames and stream.closed
+
+
+def test_an_ndi_out_sends_at_once_when_a_taken_name_is_changed(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+    fake.taken = {"Stage"}
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(flat_into_output(0.2, module="ndi_out", sender="Stage"))
+        assert "already sends as NDI 'Stage'" in ndi_frames(host, 3)["error"]
+        assert host.apply_control_message("/lumensynth/out1/sender", ["Stage left"])
+        status = ndi_frames(host, 3)
+        assert status["sender"] == "Stage left" and status["sending"] and status["error"] is None
+    assert [s.name for s in fake.streams] == ["Stage left"]
+
+
+def test_two_ndi_outs_cant_share_a_sender_name(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+    patch = flat_into_output(0.2, module="ndi_out", sender="Stage")
+    patch["instances"].append({"id": "out2", "module": "ndi_out", "params": {"sender": "Stage"}})
+    patch["wires"].append({"from": ["flat1", "picture"], "to": ["out2", "picture"]})
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(patch)
+        ndi_frames(host, 3)
+        outputs = host.status()["outputs"]
+        refused, = [k for k, v in outputs.items() if not v["sending"]]
+        assert outputs[refused]["error"].endswith("already sends as NDI 'Stage': give this Output another sender name")
+        assert host.apply_control_message(f"/lumensynth/{refused}/sender", ["Stage left"])
+        ndi_frames(host, 3)
+        assert all(v["sending"] for v in host.status()["outputs"].values())
+    assert [s.name for s in fake.streams] == ["Stage", "Stage left"] and not fake.refused
+
+
+def test_an_ndi_name_longer_than_ndi_takes_says_so(ctx, monkeypatch):
+    fake = fake_cyndilib(monkeypatch)
+    with Host((W, H), ctx=ctx, module_dirs=[MODULES_DIR, TEST_MODULES]) as host:
+        host.load_patch(flat_into_output(0.2, module="ndi_out", sender="x" * 255))
+        assert "too long for NDI" in ndi_frames(host, 3)["error"]
+    assert not fake.streams
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="what NDI does with a taken name is known on Windows only")
+def test_ndi_itself_refuses_a_name_already_sent_on_this_computer(ctx, monkeypatch):
+    """The real cyndilib and NDI: the second sender of a name says why, and opens once the first
+    is gone. (Without NdiSender's audio frame, cyndilib 0.1.4 ends the process here.)"""
+    pytest.importorskip("cyndilib")
+    name = f"LumenSynth NDI name test {os.getpid()}"
+    monkeypatch.setattr(sends.NdiSender, "RETRY", 0.0)
+    texture, first, second = ctx.texture((W, H), 4), open_sender("ndi", name), open_sender("ndi", name)
+
+    def error(sender):
+        """What the frame passed on by this send came to."""
+        for _ in range(2):              # a frame late
+            try:
+                sender.send(texture)
+            except RuntimeError:
+                pass
+            sender.flush()
+        return sender.error
+    try:
+        if error(first) is not None:
+            pytest.skip(f"NDI doesn't send here: {first.error}")
+        assert "another program on this computer already sends as NDI" in error(second)
+        first.release()
+        assert error(second) is None
+    finally:
+        first.release()
+        second.release()
+        texture.release()
 
 
 def sent_over_ndi(ctx, monkeypatch, picture):

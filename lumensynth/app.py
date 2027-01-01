@@ -339,7 +339,8 @@ HTTP API (JSON in and out):
                               "qrs": an SVG of each URL's QR code} (App.controller_status) or
                               null before frames run; "now_playing": {"on", "port", "code"} (settings.read_now_playing:
                               the read-only page, #905), "now_playing_default", "now_playing_serving": {"running",
-                              "port", "error", "urls", "viewers", "qrs"} (App.now_playing_status) or null; "touchosc_rig":
+                              "port", "error", "urls", "viewers", "qrs", "timers": [{"name", "urls", "qrs"}], each Countdown's
+                              stage timer} (App.now_playing_status) or null; "touchosc_rig":
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
@@ -449,6 +450,7 @@ from . import mapping as mapping_module
 from . import menu
 from . import mesh as mesh_module
 from . import node_graph
+from . import now_playing
 from . import page_source
 from . import page_state
 from . import patch as patch_file
@@ -567,6 +569,7 @@ from .modulators import WINDOW
 from .modulators import WINDOW_DEFAULT
 from .now_playing import Reader
 from .now_playing_page import NowPlayingPage
+from .now_playing_page import timer_url
 from .old_names import Names
 from .osc import ADDRESS_HELP
 from .osc import OSC_PORT
@@ -2463,38 +2466,35 @@ class App:
         Settings > TouchOSC's colours, arranged by the patch's Layout document as the served
         layout is (layout_tree.exported, #838): (bytes,
         {"laid_out", "left_out", "pages", "controls", "notes"}, file name),
-        or None without a Host."""
+        or None without a Host or a patch."""
         host = self.host
         if host is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-
-        def generated():
-            patch = host.patch()
-            return (*touchosc_export.xml_for_patch(patch, dict(host.graph.instances), title, palette, host.saved_patch()),
-                    controller_layout.of(patch))
-        xml, info, section = host.read(generated)
-        data, info = layout_tree.exported(xml, info, section, palette, Locked(host))    # off the lock, as the served layout is arranged
+        taken = touchosc_export.snapshot(host)
+        if taken is None:
+            return None
+        patch, instances, saved = taken
+        xml, info = touchosc_export.xml_for_patch(patch, instances, title, palette, saved)     # off the lock, as the served layout's
+        data, info = layout_tree.exported(xml, info, controller_layout.of(patch), palette, Locked(host))
         if settings.read_osc_names(self.folder)["use_0_3"]:
             data = touchosc_export.packed(Names.of(host).xml(zlib.decompress(data).decode("utf-8")))
         return data, info, f"{title}.tosc"
 
     def served_touchosc_layout(self):
         """The layout served to TouchOSC (touchosc_serve.py): touchosc_layout's, as its XML; None
-        without a patch."""
+        without a patch. Made off the Host's lock, so frames run meanwhile (#894)."""
         host = self.host
         if host is None or host.graph is None:
             return None
         palette = touchosc_palette.colours(settings.read_touchosc(self.folder)["palette"])     # off the lock: a file
         title = self.patch_name or "MagicLumenSynth"
-
-        def layout():
-            if host.graph is None:          # closed since
-                return None
-            return touchosc_export.xml_for_patch(host.patch(), dict(host.graph.instances), title, palette,
-                                                 host.saved_patch(), thumbs=True)[0]   # TouchOSC gets no THUMB
-        return host.read(layout)
+        taken = touchosc_export.snapshot(host)
+        if taken is None:                   # closed since
+            return None
+        patch, instances, saved = taken
+        return touchosc_export.xml_for_patch(patch, instances, title, palette, saved, thumbs=True)[0]   # TouchOSC gets no THUMB
 
     def editing_refused(self):
         """Why a web controller page can't edit the layout now (the builder, ADR 0016), or "":
@@ -2631,12 +2631,19 @@ class App:
 
     def now_playing_status(self):
         """File > Settings > Now playing page: NowPlayingPage.status with "qrs", an SVG of each
-        link's QR code, or None before frames run."""
+        link's QR code, and "timers", the same for each Countdown's stage timer: [{"name", "urls",
+        "qrs"}], none while it isn't serving. None before frames run."""
         page = self.now_playing_page
         if page is None:
             return None
         out = page.status()
-        out["qrs"] = [qr.svg(url) for url in out["urls"]]
+        out["qrs"], out["timers"] = [qr.svg(url) for url in out["urls"]], []
+        for t in now_playing.timers(self.host.graph if self.host is not None else None) if out["urls"] else ():
+            urls = [timer_url(url, t["id"]) for url in out["urls"]]
+            try:
+                out["timers"].append({"name": t["name"], "urls": urls, "qrs": [qr.svg(url) for url in urls]})
+            except ValueError:              # an id too long for a QR code: the page's own link still opens it
+                log.info("no QR code for the stage timer of %s: its link is too long", t["name"])
         return out
 
     def new_now_playing_code(self):
