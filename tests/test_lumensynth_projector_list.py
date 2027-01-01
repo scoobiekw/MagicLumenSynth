@@ -403,8 +403,9 @@ def test_a_lines_on_covers_its_window_and_its_feed_and_shows_when_only_one_is_on
         until(app, lambda _: "map1" not in open_on(app) and "Old" not in feeds(), "neither")
         page.press("map2", "proj-on")
         until(app, lambda _: "Feed" not in feeds(), "the feed stopped")
-        sends = "[...document.querySelectorAll('.instance')].map(c => c.textContent)"
-        page.until(lambda _: any("Feed switched off" in text for text in page.js(sends)), "the card says so")
+        # its own card: map1's says it too. By then the page has a poll read after the press, so its switch stays off
+        card = "document.querySelector('.instance[data-id=\"map2\"]').textContent"
+        page.until(lambda _: "Feed switched off" in page.js(card), "its card says so")
         page.press("map2", "proj-on")
         until(app, lambda _: "Feed" in feeds(), "the feed again")
 
