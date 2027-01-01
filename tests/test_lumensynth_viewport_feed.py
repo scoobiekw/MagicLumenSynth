@@ -26,6 +26,7 @@ from test_lumensynth_projectors import PJ  # noqa: E402
 from test_lumensynth_projectors import Backend  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
+from test_lumensynth_save import sends_through  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 W, H = 64, 48
@@ -283,8 +284,7 @@ def test_a_line_is_on_when_all_it_has_is_on(ctx, patch, on, partly, window, feed
 @pytest.fixture
 def app(folder):  # noqa: F811
     with running(folder) as app:
-        app.host.sends.open_sender = Senders()      # sends on any platform (Spout won't open on Linux)
-        app.host.sends.unavailable = {}
+        sends_through(app, Senders())
         yield app
 
 

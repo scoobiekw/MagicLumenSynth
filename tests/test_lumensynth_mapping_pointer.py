@@ -29,6 +29,7 @@ from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
+from test_lumensynth_save import sends_through  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 S = 480                                 # the output, px: the ring's radius is 14.4
@@ -270,8 +271,7 @@ in_a_browser = pytest.mark.skipif(sys.platform != "win32" or page_probe.find_bro
 @pytest.fixture
 def app(folder):  # noqa: F811
     with running(folder) as app:
-        app.host.sends.open_sender = Senders()      # sends on any platform (Spout won't open on Linux)
-        app.host.sends.unavailable = {}
+        sends_through(app, Senders())
         app.on_frame_thread(lambda: app.host.load_patch(PAGE_PATCH))
         yield app
 

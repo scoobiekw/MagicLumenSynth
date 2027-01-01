@@ -20,6 +20,7 @@ from test_lumensynth_projectors import PJ2  # noqa: E402
 from test_lumensynth_projectors import Backend  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
+from test_lumensynth_save import sends_through  # noqa: E402
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
 # a patch as most are: a picture going to a Video Out
@@ -35,8 +36,7 @@ def app(folder):  # noqa: F811
     with running(folder) as app:
         app.host.sends.projectors.backend = Backend(monitors=[LAPTOP, PJ, PJ2])    # the app is on the laptop
         app.host.sends.projectors.enabled = True
-        app.host.sends.open_sender = Senders()      # sends on any platform (Spout won't open on Linux)
-        app.host.sends.unavailable = {}
+        sends_through(app, Senders())
         yield app
 
 

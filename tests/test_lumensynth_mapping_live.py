@@ -24,6 +24,7 @@ from lumensynth.viewer_feed import mapping_pictures  # noqa: E402
 from test_lumensynth_mapping import Senders  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
+from test_lumensynth_save import sends_through  # noqa: E402
 from test_lumensynth_viewer_feed import Socket  # noqa: E402
 from test_lumensynth_viewer_feed import frames_in  # noqa: E402
 
@@ -44,8 +45,7 @@ PATCH = {"format": 3, "canvas": [640, 360], "instances": [
 @pytest.fixture
 def app(folder):  # noqa: F811
     with running(folder) as app:
-        app.host.sends.open_sender = Senders()      # sends on any platform (Spout won't open on Linux)
-        app.host.sends.unavailable = {}
+        sends_through(app, Senders())
         app.on_frame_thread(lambda: app.host.load_patch(PATCH))
         yield app
 

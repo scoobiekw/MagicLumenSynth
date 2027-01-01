@@ -20,6 +20,7 @@ from test_lumensynth_projectors import LAPTOP  # noqa: E402
 from test_lumensynth_projectors import Backend  # noqa: E402
 from test_lumensynth_save import folder  # noqa: E402, F401
 from test_lumensynth_save import running  # noqa: E402
+from test_lumensynth_save import sends_through  # noqa: E402
 from test_lumensynth_screens import FakeGlfw  # noqa: E402
 
 needs_browser = pytest.mark.skipif(page_probe.find_browser() is None, reason="no Edge or Chrome to run headless")
@@ -62,8 +63,7 @@ def app(folder):  # noqa: F811
         app.host.sends.screens.backend = glfw        # before any patch with a Full Screen: no real window
         app.host.sends.projectors.backend = Backend(monitors=[LAPTOP, LEFT, RIGHT])
         app.host.sends.projectors.enabled = True
-        app.host.sends.open_sender = Senders()       # sends on any platform (Spout won't open on Linux)
-        app.host.sends.unavailable = {}
+        sends_through(app, Senders())
         app.host.memory = edit_room.Memory(app.host.ctx, read=lambda: None)     # an edit on air isn't refused for what other tests take
         yield app
 
