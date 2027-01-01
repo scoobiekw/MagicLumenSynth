@@ -736,9 +736,13 @@ It comes and goes as the two clocks drift, which is how the stutter was describe
 would not show in a one-minute test on a display that happens to sit at a good phase. It is
 unproven: it needs counting on the real output.
 
-- **Step 1, an hour's work:** the window's thread notes which frame each swap showed, and the
-  late-frame log gets a line for every frame shown once or three times. That settles whether
-  it happens.
+- **Step 1, built on `claude/present-log`:** the window's thread notes which of the sender's
+  frames each swap showed, and `logs\present.log` gets a line every ten seconds: the frames
+  counted, how many were up some other number of refreshes than usual, and how many were never
+  shown. That settles whether it happens. Its first reading, on the dev PC's own 60 Hz display
+  with a small window and the show's patch: 550 frames, 3 uneven and 6 never shown, with no
+  frame late. That is one display at one phase for 18 seconds; the show's display is the one
+  that matters.
 - **Step 2:** the display is the clock. The frame loop waits for the window's refresh, every
   second one at 30 fps on 60 Hz, and a finished frame waits for its own refresh. A frame that
   misses is repeated once, on purpose, and logged. The delay to the screen becomes constant.
@@ -786,8 +790,8 @@ on the page:
 2. **The page and the controllers updated less often.**
 3. **The side that is off air drawn every second or third frame.** Quality's `preview_every`
    does this already, as a fixed setting.
-4. **The heaviest generators drawn at half size.** A pass at half size costs about a quarter;
-   a manifest's target can already carry a `scale` (`graph.py:454`).
+4. **The heaviest generators drawn at half size.** Every instance has the switch already
+   (Half size, `graph.py:1477`); a pass at half size costs about a quarter.
 5. **The canvas's Quality, then its size.**
 
 It never gives up the output's rhythm. All five exist as settings or code today; the governor
@@ -800,16 +804,19 @@ measurements say about where quality costs:
 
 - **Bit depth is not a lever.** 8, 16 or 32 bits made no measurable difference (Part 1).
 - **Two generators are most of the card's time** on the laptop, 11 of 15.3 ms. Both are soft,
-  moving shapes, the kind of picture that loses least at half size. Not tried: the saving (to
-  about 3 ms) is an estimate.
+  moving shapes, the kind of picture that loses least at half size, and every instance already
+  has a Half size switch (#705: "about a quarter of the GPU's time"). In the patch measured it
+  is off on both, and on only for the three Delays. Switching it on for these two needs no
+  code. Not tried: the saving (to about 3 ms) is the switch's own estimate.
 - **Passes that change nothing** are still drawn (choice B): 3.9 of 8.1 ms at one end of the
   crossfader on the dev PC.
 - **A clip's codec** decides more than any setting: ProRes 4444 took 50 to 76 ms of CPU a
   frame against 6.5 to 7.7 for HAP Alpha, and 1.6 once HAP goes to the card compressed.
 
-So: a Detail setting per instance (full, half, quarter) whose default for a generator comes
-from its measured cost; each manifest carrying its module's cost at 1080p, shown on the node;
-and the card's time by instance, which `fader_sweep --gpu` prints, shown in the app.
+So the setting exists and what is missing is knowing where to use it: the card's time by
+instance, which `fader_sweep --gpu` prints, shown on each node in the app; Half size suggested,
+or on by default, for an imported shader that costs more than a few ms at the canvas's size;
+and the governor of section 3 switching it while playing.
 
 ### 5. Know before the show
 
@@ -840,10 +847,53 @@ A rewrite in another language (Part 3, A: the walk is the cost, not Python). A n
 API (J). Lower bit depth (K). Chasing single lines before the walk is decided (they are
 1.3 ms together, and the walk's 3 to 4 would take most of them with it).
 
+## Where the fixes stand (2027-01-01, early afternoon)
+
+The maintainer asked for the fixes that are worth making whatever the laptop showed, while the
+laptop test was set up. Five sessions built them, each on its own branch from this one, and each
+branch was then read by a reviewer that had not seen it (read only, nothing run). The reviews in
+full are in the sessions' shared notes, `branch-reviews-2027-01-01.md`. Nothing is merged.
+
+| Branch | What it does | State | What the review found |
+|---|---|---|---|
+| `claude/perf-hap-92ed40` | HAP clips go to the card compressed (choice G) | pushed; full suite passed; sweep median 13.0-15.9 → 6.8-7.3 ms on the dev PC | sound. A damaged frame falls back to FFmpeg one frame at a time, which rebuilds the texture mid-clip; a missing `cramjam` falls back silently |
+| `claude/perf-sources-f7b451` | no frame waits for a source to open; cameras copy their pictures on their own thread (F) | committed, full suite running | no blocking bug. The new path hands the interpreter over two or three times a picture; the tests run at a wait the show never uses |
+| `claude/perf-frame-waits-c9a015` | MIDI once a frame; shorter collector pauses; a late-frame log; page and controller work gives way to frames; changes name what they touched (D, H) | committed; the last four commits had only lint when reviewed | the right targets, and the most to check: diagnostics that have never run sit unguarded on the frame thread, where an exception stops the Output; work that gives way also sleeps through the swap; MIDI lights can go stale |
+| `claude/perf-full-screen-f69112` | the Full Screen drawn on the frame thread (E) | work in progress | park it: it moves every display fault (a handshake, a lid, a sleep) onto the frame thread, with no fallback, for a gain the laptop did not show |
+| `claude/try-graph-walk-a225e1` | a throwaway walk that keeps its answers (A) | pictures match over 14,000 frames; no timing yet; two unexplained crashes in its test programs | not reviewed: it is a trial |
+| `claude/present-log` | counts how many refreshes each frame of a Full Screen stays up (Part 5, 1) | pushed; its tests pass and it counts through a real window; reviewed, four findings fixed | a count that fails stops counting and never costs the picture; not yet run on the laptop |
+
+Read against what the laptop showed:
+
+- **The HAP and sources fixes are real savings that did not cause the show's stutter.** No clips
+  played during many of the stalls and no source failed to open.
+- **The frame-waits branch is the one aimed at the show's stutter**, if the stutter is other
+  threads taking the interpreter. It is also the least tested and the one that adds most to the
+  frame thread. Its late-frame log is what would say whether it is.
+- **Nothing on any branch touches the other suspect**, frames shown unevenly. The present log
+  counts it.
+- **Not on any branch:** a thread for every page request, the page's state built from a copy of
+  the whole patch under the host's lock, and the Viewers' cost.
+
 ## Proposed order of work
 
-Nothing here is started, and no ticket is published: issues in this repository are public, and
-the maintainer decides which to open.
+This list was written before the laptop was measured. "Where the fixes stand" says what has
+been built since; no ticket is published, since issues in this repository are public and the
+maintainer decides which to open. With the laptop's results the order I would take now is:
+
+1. **Count the uneven frames** on the laptop with the real app (`claude/present-log`, step 6 of
+   its `tools/laptop_test.ps1`), and get the late-frame log onto the laptop. Between them they
+   say which of the two remaining suspects the stutter is, or that it is both.
+2. **Switch Half size on** for Cosmic Worms and Bubbles With Light in the show patch. No code.
+3. **Land HAP and sources** once their checks pass; **finish frame-waits** with its diagnostics
+   guarded and a run of the whole app behind it.
+4. **The whole-app timing test** (Part 5, 6), so the next change is judged where the show runs.
+5. **The display as the clock** (Part 5, 1), if step 1 finds uneven frames; the Full Screen
+   rebuild is decided there and not before.
+6. **The governor's first two rungs** (Viewers, the page), then the walk (A), then the split
+   into two processes.
+
+The earlier list follows, unchanged.
 
 **First, measure.**
 
