@@ -73,6 +73,14 @@ def shown_on_the_wall(app, sid):
     return next(p["value"] for p in of(app)["params"] if p["id"] == f"{sid}_visible")
 
 
+def reaches(app, sid, shown):
+    """Whether the app comes to say the surface is `shown`: the page's row does so as it is pressed."""
+    end = time.monotonic() + 20
+    while shown_on_the_wall(app, sid) is not shown and time.monotonic() < end:
+        time.sleep(0.1)
+    return shown_on_the_wall(app, sid) is shown
+
+
 def press(page, row, control):
     page.evaluate(f"{ROWS}[{row}].querySelector('.row-{control}').click()")
 
@@ -118,10 +126,10 @@ def test_the_eye_the_handles_switch_and_the_padlock(app):
         # the eye: off the wall, and back
         press(page, 0, "eye")
         until(page, f"{ROWS}[0].classList.contains('off')")
-        assert shown_on_the_wall(app, "surface1") is False
+        assert reaches(app, "surface1", False)
         press(page, 0, "eye")
         until(page, f"!{ROWS}[0].classList.contains('off')")
-        assert shown_on_the_wall(app, "surface1") is True
+        assert reaches(app, "surface1", True)
 
         # the handles switch: left out of the pane, and nothing else changes
         before = of(app)["mapping"]

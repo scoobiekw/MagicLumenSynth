@@ -27,6 +27,7 @@ MMS_ROOT = os.path.join(ROOT, "reference")    # Magic Moire Studio, as the tests
 
 import app_state  # noqa: E402
 import app_window  # noqa: E402
+import late  # noqa: E402
 from gl_context import check_context  # noqa: E402
 from lumensynth import address_note  # noqa: E402
 from lumensynth import app as lumen_app  # noqa: E402
@@ -120,7 +121,7 @@ class App:
         self.controller_port = free_tcp_port()
         env = {**os.environ, "LUMENSYNTH_CONFIG_DIR": str(folder)}
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "lumensynth", "--no-window", "--size", "320x180",
+            [*late.ARGV, "--no-window", "--size", "320x180",
              "--port", str(port or free_tcp_port()), "--osc-port", str(self.osc_port),
              "--feedback-port", str(self.feedback_port), "--rtpmidi-port", str(self.rtpmidi_port),
              "--oscquery-port", str(self.oscquery_port), "--controller-port", str(self.controller_port),
