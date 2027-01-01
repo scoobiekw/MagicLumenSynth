@@ -174,6 +174,7 @@ class CueList:
     def reset(self):
         """None running: the next Go starts the first cue."""
         self.current = None         # the running cue's id
+        self.playing = None         # the Media it started: the cue may be given another while it runs
         self.at = -1                # its place when it started: where Go carries on if it is removed
         self.wanted = None          # the id of the cue to start on the next frame
 
@@ -246,26 +247,31 @@ class CueList:
         at = self.place(cues)
         gone = at is None and self.current is not None
         if gone:                                # removed from the list: its id may come round again
-            self.current = None
+            self.current = self.playing = None
         if to is None and cuts:
             to = self.launched(cues, cuts, deck)
         after = self.next(cues)
         if to is None and at is not None and cues[at].get("end") == "next" and after is not None:
-            if deck.over(cues[at]["media"], dt) and deck.can_show(cues[after]["media"]):
+            if deck.over(self.playing, dt) and deck.can_show(cues[after]["media"]):
                 to = after
         if to is not None:
-            playing, leaving = cues[to]["media"], cues[at]["media"] if at is not None else None
+            playing, leaving = cues[to]["media"], self.playing
             if leaving is not None and leaving != playing:
                 deck.line_up(leaving)
             deck.start(playing)
-            self.current, self.at = cues[to]["id"], to
+            self.current, self.playing, self.at = cues[to]["id"], playing, to
             at = to
         if at is not None:
-            deck.go_round(cues[at]["media"], cues[at].get("end") == "loop")     # its end can be changed as it runs
+            deck.go_round(self.playing, cues[at].get("end") == "loop")     # its end can be changed as it runs
         following = self.next(cues)
-        if following is not None and (at is None or cues[following]["media"] != cues[at]["media"]):
+        if following is not None and (at is None or cues[following]["media"] != self.playing):
             deck.line_up(cues[following]["media"])
         return gone or to is not None
+
+    def rename(self, old, new):
+        """The instance `old` is called `new` now."""
+        if self.playing == old:
+            self.playing = new
 
     def controls(self, cues):
         """[(address, [args])] for feedback."""

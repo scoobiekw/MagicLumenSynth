@@ -4194,6 +4194,7 @@ class Host:
                 self.fields[perform_module.FIELD] = perform_module.rename(self.fields[perform_module.FIELD], inst.id, new)
             if cues_module.FIELD in self.fields:            # and its cues
                 self.fields[cues_module.FIELD] = cues_module.rename(self.fields[cues_module.FIELD], inst.id, new)
+                self.cue_list.rename(inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             if new != inst.id:                              # Viewers following it follow it (#401)
@@ -4412,7 +4413,7 @@ class Host:
             at, following = self.cue_list.place(cues), self.cue_list.next(cues)
             return {"cues": [{**c, "problem": deck.problem(c["media"]) if cues_module.plays(c) else cues_module.UNKNOWN} for c in cues],
                     "current": 0 if at is None else at + 1, "next": 0 if following is None else following + 1,
-                    "remaining": None if at is None else deck.remaining(cues[at]["media"])}
+                    "remaining": None if at is None else deck.remaining(self.cue_list.playing)}
 
     def history(self):
         """What the node graph's Undo and Redo would take: {"undo": its step's label, or None,

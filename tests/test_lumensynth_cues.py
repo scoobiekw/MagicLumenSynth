@@ -128,6 +128,18 @@ def test_the_running_cue_is_kept_while_the_list_is_edited_around_it():
     assert runs.next([a]) is None
 
 
+def test_a_running_cue_given_another_media_still_goes_on_at_the_end_of_the_one_it_started():
+    runs, deck, (a, b, _) = cues.CueList(), FakeDeck(), three()
+    runs.handle("go", [], [a, b])
+    runs.step([a, b], 0.02, deck)
+    edited, deck.did = [{**a, "media": "c"}, b], []
+    assert not runs.step(edited, 0.02, deck) and ("once", "a") in deck.did and not any(m == "c" for _, m in deck.did)
+    deck.finished.add("a")
+    assert runs.step(edited, 0.02, deck) and runs.current == 2 and ("line up", "a") in deck.did
+    runs.handle("back", [], edited)
+    assert runs.step(edited, 0.02, deck) and ("start", "c") in deck.did    # started again, it plays its new one
+
+
 # ---------------------------------------------------------------- the patch's "cue_lists" field
 
 def rig(**fields):
@@ -404,6 +416,9 @@ def test_a_saved_list_a_rename_undo_and_the_feedback(host, clips):
     assert sent[cues.ADDRESS + "current"] == [1] and sent[cues.ADDRESS + "next"] == [2]
     host.rename_instance("m2", "walkin")
     assert host.patch()["cue_lists"][0]["cues"][1]["media"] == "walkin"
+    host.rename_instance("m1", "opener")                # the one that is playing: the list goes on from it all the same
+    step(host, 70)
+    assert host.cues()["current"] == 2 and host.cues()["remaining"] is not None
 
 
 def pressed(host, n):
