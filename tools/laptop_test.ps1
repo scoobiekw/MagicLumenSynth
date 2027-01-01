@@ -261,6 +261,11 @@ Invoke-Step 6 "the app itself, with its display counted" {
         while (Get-AppProcess) { Wait-Enter "The app is still running. Close it" }
     }
     $root = Update-Code
+    # The test's copy is newer than the show's exe and saves the patch and settings as it runs: keep what is there now.
+    $kept = Join-Path $Out "settings before step 6"
+    New-Item -ItemType Directory -Force $kept | Out-Null
+    Get-ChildItem $Settings -File -ErrorAction SilentlyContinue | Copy-Item -Destination $kept -Force
+    Write-Host "Your settings and current patch as they are now are copied to: $kept"
     $log = Join-Path $Settings "logs\present.log"
     $before = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
     $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4

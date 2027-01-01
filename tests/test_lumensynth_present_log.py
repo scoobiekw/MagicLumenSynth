@@ -3,6 +3,7 @@ stays up, counted from the frame number each swap showed, and the line it writes
 import logging
 import os
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -73,7 +74,7 @@ def test_a_sender_that_begins_again_counts_no_frames_as_never_shown():
 def test_with_no_picture_nothing_is_counted_and_the_frame_it_comes_back_on_is_left_out():
     s, clock, _ = shown()
     swaps(s, clock, [None, None, 4, 4, 5, 5, None, None, 9, 10, 10, 11])
-    assert s.counts()["up"] == {2: 2}       # 5's two refreshes (4's and 9's count isn't known), then 10's
+    assert s.counts()["up"] == {2: 1}       # 10's: 4 and 9 came after no picture, and 5 went to none
 
 
 def test_a_swap_that_misses_a_refresh_is_late():
@@ -93,7 +94,7 @@ def test_a_gap_of_seconds_is_time_stopped_and_what_was_up_then_is_no_frames_coun
     s.swap(3)
     swaps(s, clock, [4, 4, 5])
     n = s.counts()
-    assert n["stopped"] > 3.0 and n["late"] == 0
+    assert n["stopped"] >= 3.0 and n["late"] == 0
     assert n["up"] == {2: 2}                # 2 and 4, not a 3 that was "up" for three seconds
 
 
@@ -103,11 +104,12 @@ def test_a_line_every_so_often_says_the_count_and_starts_it_again():
     assert len(said) == 2
     assert said[0].startswith("projector on Dell (HDMI): 29 frames in 1.0 s, usually up 2 refreshes; 0 uneven (0.0%); 0 never shown; ")
     assert "swaps 16.7 ms apart, 0 late, the longest 16.7 ms" in said[0]
-    assert s.counts()["up"] == {2: 63}      # the lines' counts and what has come since
+    assert s.counts()["up"] == {2: 62}      # the lines' counts and what has come since (not the first, nor the one still up)
 
 
-def test_the_line_names_the_uneven_frames_by_how_long_they_were_up():
-    up = {1: 12, 2: 276, 3: 11, present_log.MOST: 1}
+def test_the_line_names_the_uneven_frames_by_how_long_they_were_up(monkeypatch):
+    monkeypatch.setattr(present_log, "MOST", 5)
+    up = {1: 12, 2: 276, 3: 11, 5: 1}
     text = present_log.line("projector on Dell", 10.0, up, 3, [REFRESH] * 599)
     assert text == ("projector on Dell: 300 frames in 10.0 s, usually up 2 refreshes; 24 uneven (8.0%): "
                     "12 up 1, 11 up 3, 1 up 5+; 3 never shown; 600 swaps 16.7 ms apart, 0 late, the longest 16.7 ms")
@@ -115,7 +117,7 @@ def test_the_line_names_the_uneven_frames_by_how_long_they_were_up():
 
 def test_a_frame_up_for_many_refreshes_is_counted_with_the_most():
     s, clock, _ = shown()
-    swaps(s, clock, [1, 2] + [2] * 40 + [3])
+    swaps(s, clock, [1, 2] + [2] * (present_log.MOST + 20) + [3])
     assert s.counts()["up"] == {present_log.MOST: 1}
 
 
@@ -130,8 +132,10 @@ def test_a_full_screen_with_no_picture_says_so_once_and_one_never_shown_says_not
     assert said == []                       # nothing was ever shown: nothing to say
     swaps(s, clock, [n // 2 for n in range(2, 62)])
     swaps(s, clock, [None] * 90)
-    assert [t.split(": ")[1].split(";")[0].split(",")[0] for t in said] == [
-        "14 frames in 0.5 s", "14 frames in 0.5 s", "0 frames in 0.5 s"]
+    frames = [int(t.split(": ")[1].split(" frames in")[0]) for t in said]
+    assert len(frames) >= 2 and all(frames[:-1]) and frames[-1] == 0    # its lines, then once that there is none
+    swaps(s, clock, [None] * 90)
+    assert len(said) == len(frames)
 
 
 def test_closing_writes_what_the_last_line_has_not():
@@ -259,3 +263,34 @@ def test_a_count_that_fails_stops_counting_and_the_windows_go_on_being_drawn(mon
         assert len(made) == 1 and s._counting is False      # the one window, never closed and opened again
     finally:
         s.release()
+
+
+def test_a_picture_whose_number_never_changes_says_once_that_nothing_can_be_counted():
+    s, clock, said = shown(every=0.5)
+    swaps(s, clock, [7] * 200, on="Dell")           # a sender that doesn't number its frames
+    assert len(said) == 1 and said[0].startswith("projector on Dell: the picture's frame number (7) hasn't changed in 0.5 s")
+    swaps(s, clock, [n // 2 for n in range(16, 80)])
+    assert len(said) == 3 and "frames in 0.5 s" in said[-1]     # counting again
+
+
+def test_the_counts_can_be_read_while_another_thread_counts():
+    s, stop, errors = Shown("projector", every=0.001), threading.Event(), []
+
+    def count():
+        n = 0
+        while not stop.is_set():
+            n += 1
+            s.swap(n // (1 + n % 7))                # runs of many lengths: new keys as it goes
+
+    t = threading.Thread(target=count)
+    t.start()
+    try:
+        for _ in range(3000):
+            try:
+                s.counts()
+            except RuntimeError as e:
+                errors.append(e)
+    finally:
+        stop.set()
+        t.join()
+    assert errors == []

@@ -36,6 +36,7 @@ first window's.
 import logging
 import os
 import statistics
+import threading
 import time
 from collections import Counter
 
@@ -47,7 +48,8 @@ NAME = "present.log"
 MAX_BYTES, BACKUPS = 2 * 1024 * 1024, 2
 FORMAT = "%(asctime)s %(process)d %(message)s"
 EVERY = 10.0        # s between a Full Screen's lines
-MOST = 5            # a frame up this many refreshes or more is counted with those up this many
+MOST = 40           # a frame up this many refreshes or more is counted with those up this many (a picture
+                    # that stood still; 30 fps on a 300 Hz display is 10)
 LONG = 1.5          # a swap this many usual gaps after the last one missed a refresh
 PAUSE = 1.0         # s: a longer gap isn't a swap's, the window was away
 
@@ -115,11 +117,16 @@ class Shown:
         self._swapped, self._since = None, None                 # when it last swapped, and when this line's count began
         self._up, self._never, self._gaps, self._stopped = Counter(), 0, [], 0.0    # this line's
         self._spoke = False                                     # the last line had frames
+        self._stuck = False                                     # said that the picture's number isn't changing
+        self._lock = threading.Lock()                           # counts() is another thread's
         self._total = {"up": Counter(), "never": 0, "swaps": 0, "late": 0, "stopped": 0.0}
 
     def swap(self, frame, waits=True, on=None):
         """The window has just swapped, showing the sender's frame number `frame` (None: no picture)."""
-        now = self.clock()
+        with self._lock:
+            self._swap(self.clock(), frame, waits, on)
+
+    def _swap(self, now, frame, waits, on):
         self._on, self._waits = on, waits
         if self._since is None:
             self._since = now
@@ -156,15 +163,24 @@ class Shown:
             middle = statistics.median(self._gaps)
             total["swaps"] += len(self._gaps)
             total["late"] += sum(1 for g in self._gaps if g > LONG * middle)
+        what = self.owner if self._on is None else f"{self.owner} on {self._on}"
         if frames or self._spoke:                   # with no picture: said once, then nothing until it is back
-            what = self.owner if self._on is None else f"{self.owner} on {self._on}"
             self.say(line(what, seconds, self._up, self._never, self._gaps, self._stopped, self._waits))
+        if not frames and self._frame is not None and self._ups > len(self._gaps) and not self._stuck:
+            self._stuck = True                      # the same number at every swap of this line's: said once
+            self.say(f"{what}: the picture's frame number ({self._frame}) hasn't changed in {seconds:.1f} s, so "
+                     "nothing can be counted: its sender has stopped, or doesn't number its frames")
         self._spoke = bool(frames)
+        self._stuck = self._stuck and not frames
         self._since = now
         self._up, self._never, self._gaps, self._stopped = Counter(), 0, [], 0.0
 
     def counts(self):
         """What it has counted since it began, this line's so far included."""
+        with self._lock:
+            return self._counts()
+
+    def _counts(self):
         total = self._total
         up = total["up"] + self._up
         frames, most = sum(up.values()), usual(up)
@@ -178,5 +194,6 @@ class Shown:
 
     def close(self):
         """Write what the last line hasn't: the Full Screens are closing."""
-        if self._since is not None and (self._up or self._gaps):
-            self._line(self.clock())
+        with self._lock:
+            if self._since is not None and (self._up or self._gaps):
+                self._line(self.clock())
