@@ -75,7 +75,8 @@ PARTS = ("low", "sweep", "middle", "high")
 def faders(patch, spec):
     """[(instance id, parameter id, low, high)] of a move's text: names on the Perform page or
     instance/parameter, joined by +, each with :low:high where its ends aren't 0 and 1."""
-    names = {row["name"].lower(): tuple(row["param"]) for row in patch.get("perform", []) if "param" in row}
+    names = {(row.get("name") or "/".join(row["param"])).lower(): tuple(row["param"])      # no name: its parameter's
+             for row in patch.get("perform", []) if "param" in row}
     found = []
     for part in spec.split("+"):
         name, *ends = part.strip().split(":")

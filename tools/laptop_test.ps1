@@ -3,6 +3,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File laptop_test.ps1            # asks before each step
 #   powershell ... -File laptop_test.ps1 -Patch "C:\path\show.json"     # another patch than the last one open
+#   powershell ... -File laptop_test.ps1 -Only 4                        # one step, added to the results so far
 #
 # 1  The computer: processor, graphics card, power, displays.
 # 2  The app's log: sources that didn't open during the last shows.
@@ -15,6 +16,7 @@ param(
     [int]$Fade = 40,         # s of crossfades in step 3
     [string]$Out = "",       # the results folder (default: on the desktop)
     [string]$Work = (Join-Path $env:USERPROFILE "LumenSynth test files"),
+    [int]$Only = 0,          # this step only
     [switch]$NoAsk           # no questions: every step, with the defaults
 )
 $ErrorActionPreference = "Stop"
@@ -24,8 +26,9 @@ $Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/claude/l
 $Settings = Join-Path $env:APPDATA "MagicLumenSynth"
 if (-not $Out) { $Out = Join-Path ([Environment]::GetFolderPath("Desktop")) "LumenSynth laptop test" }
 New-Item -ItemType Directory -Force $Out | Out-Null
-Start-Transcript -Path (Join-Path $Out "what happened.txt") -Force | Out-Null
+Start-Transcript -Path (Join-Path $Out "what happened.txt") -Append | Out-Null
 $Problems = @()
+$Log = $null                 # what the last program said, if it is the one that failed
 
 function Write-Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
 function Wait-Enter($text) { if (-not $NoAsk) { [void](Read-Host "$text, then press Enter") } }
@@ -37,13 +40,17 @@ function Invoke-Program($exe, $arguments, $log) {
     $ErrorActionPreference = "Continue"
     & $exe @arguments 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $log | Out-Host
     $script:Ended = $LASTEXITCODE
+    $script:Log = if ($LASTEXITCODE) { $log } else { $null }
 }
-function Invoke-Step($name, $body) {
+function Invoke-Step($number, $name, $body) {
     # A step that fails says why and the next one still runs.
+    if ($Only -and $Only -ne $number) { return }
+    $name = "Step $number of 4: $name"
     Write-Step $name
     try { & $body } catch {
         Write-Host "This step stopped: $($_.Exception.Message)" -ForegroundColor Yellow
         $script:Problems += "${name}: $($_.Exception.Message)"
+        if ($script:Log) { $script:Problems += @(Get-Content $script:Log -Tail 25); $script:Log = $null }
     }
 }
 function Get-AppSeconds { [double](Get-AppProcess | Measure-Object -Property CPU -Sum).Sum }
@@ -63,7 +70,7 @@ function Show-Phase($name, $seconds, $text) {
 
 Write-Host "LumenSynth laptop test. Results go to: $Out"
 
-Invoke-Step "Step 1 of 4: this computer" {
+Invoke-Step 1 "this computer" {
     $c = Get-CimInstance Win32_Processor | Select-Object -First 1
     $battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
     $info = @("processor: $($c.Name)",
@@ -82,7 +89,7 @@ Invoke-Step "Step 1 of 4: this computer" {
     }
 }
 
-Invoke-Step "Step 2 of 4: the app's log from the show" {
+Invoke-Step 2 "the app's log from the show" {
     $logs = @(Get-ChildItem (Join-Path $Settings "logs\lumensynth.log*") -ErrorAction SilentlyContinue)
     if (-not $logs) { throw "no log found in $Settings\logs" }
     $to = Join-Path $Out "logs"
@@ -95,7 +102,7 @@ Invoke-Step "Step 2 of 4: the app's log from the show" {
     $found | Select-Object -Last 5 | Out-Host
 }
 
-Invoke-Step "Step 3 of 4: the graphics card while the app runs" {
+Invoke-Step 3 "the graphics card while the app runs" {
     $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
     if (-not $smi) { throw "nvidia-smi isn't on this computer, so the card's clocks can't be read" }
     Write-Host "Start the app as at the show: the show patch, Full Screen on, cameras and NDI connected."
@@ -125,7 +132,7 @@ Invoke-Step "Step 3 of 4: the graphics card while the app runs" {
     }
 }
 
-Invoke-Step "Step 4 of 4: where a frame's time goes" {
+Invoke-Step 4 "where a frame's time goes" {
     Write-Host "This downloads what it needs the first time, then measures for a few minutes."
     if (-not (Test-Yes "Run it?")) { Write-Host "Skipped."; return }
     if (-not $NoAsk) {
@@ -171,17 +178,30 @@ Invoke-Step "Step 4 of 4: where a frame's time goes" {
         (Join-Path $root "requirements\app-windows.txt")) (Join-Path $Out "install.txt")
     if ($Ended) { throw "the packages didn't install (see above)" }
 
+    # A laptop with two graphics chips starts Python on the slow one. This asks for the NVIDIA card, for
+    # the programs this window starts only (what "Run with graphics processor" sets).
+    $env:SHIM_MCCOMPAT = "0x800000001"
     foreach ($kind in @("split", "stages")) {
         $extra = if ($kind -eq "split") { @("--gpu", "--lines", "40") } else { @("--stages") }
         Write-Host "Measuring ($kind), about a minute. Leave the computer alone."
         Invoke-Program $run (@((Join-Path $root "tools\fader_sweep.py"), "--patch", $measured, "--size", "1920x1080",
             "--fps", "30", "--json", (Join-Path $Out "sweep $kind.json")) + $extra) (Join-Path $Out "sweep $kind.txt")
-        if ($Ended) { throw "the $kind run ended with code $Ended (see above)" }
+        if ($Ended) { throw "the $kind run ended with code $Ended" }
+        if ((Get-Command nvidia-smi -ErrorAction SilentlyContinue) -and
+                -not (Select-String -Quiet -Path (Join-Path $Out "sweep $kind.txt") -Pattern "on NVIDIA")) {
+            throw ("it drew on the built-in graphics, not the NVIDIA card. In Windows Settings, System, Display, Graphics, " +
+                "add $python, choose High performance and run step 4 again")
+        }
     }
 }
 
 Write-Step "Finished"
-foreach ($p in $Problems) { Write-Host "Didn't work: $p" -ForegroundColor Yellow }
+if ($Problems) {
+    Write-Host "Something didn't work:" -ForegroundColor Yellow
+    $Problems | Out-Host
+    $Problems | Set-Clipboard
+    Write-Host "That message is on the clipboard: paste it into the chat." -ForegroundColor Yellow
+}
 Stop-Transcript | Out-Null
 $result = "$Out.zip"
 Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $result -Force
