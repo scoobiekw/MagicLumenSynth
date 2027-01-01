@@ -295,7 +295,7 @@ def test_a_locked_surface_says_why_and_a_mesh_too_dense_for_handles_takes_no_cli
 def test_delete_removes_the_whole_row_or_column_picked_and_never_the_surface_with_it(stage):
     s = stage
     s.edit({"op": "map_mesh", "id": "map1", "surface": "surface1", "rows": 4, "cols": 3})
-    s.until("!!document.querySelector('#mapping circle[data-key=\"surface1/2,1\"]')")
+    s.sized(4, 3)
     kept = [[s.on_output(r, c) for c in range(4)] for r in (0, 1, 3, 4)]
     x, y = s.handle("surface1/2,1")
     s.drag((x, y), (x, y))
