@@ -65,7 +65,7 @@ def main():
     parser.add_argument("--wait", type=float, default=60.0, help="most seconds to wait for the copies")
     args = parser.parse_args()
     folder = os.path.abspath(args.folder)
-    command = [args.exe] if args.exe.endswith(".exe") else [sys.executable, "-m", args.exe]
+    command = [os.path.abspath(args.exe)] if args.exe.endswith(".exe") else [sys.executable, "-m", args.exe]
     start = time.monotonic()
     p = subprocess.Popen([*command, "--check", PLACE], cwd=ROOT)
 
