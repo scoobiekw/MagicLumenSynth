@@ -12,6 +12,8 @@
 #    own, with a Python environment of its own. It needs Python 3.12 and offers to install it.
 # 5  The same with the patch's Full Screen on its display, then with its Viewers read back too. It covers that
 #    display for about a minute, and uses what step 4 downloaded and the patch it measured.
+# 6  The app itself, run from this branch with your own settings, while you play as at the show: how many
+#    refreshes of its display each frame stayed up (logs\present.log). It needs step 4's Python.
 param(
     [string]$Patch = "",
     [int]$Still = 20,        # s held still in step 3
@@ -19,13 +21,15 @@ param(
     [string]$Out = "",       # the results folder (default: on the desktop)
     [string]$Work = (Join-Path $env:USERPROFILE "LumenSynth test files"),
     [int]$Only = 0,          # this step only
+    [string]$Settings = "",  # step 6: another settings folder than your own (a trial that leaves yours alone)
+    [string[]]$AppArgs = @(),    # step 6: more arguments for the app
     [switch]$NoAsk           # no questions: every step, with the defaults
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"         # Invoke-WebRequest is many times slower with its bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/claude/laptop-test.zip"
-$Settings = Join-Path $env:APPDATA "MagicLumenSynth"
+$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/claude/present-log.zip"
+if ($Settings) { $env:LUMENSYNTH_CONFIG_DIR = $Settings } else { $Settings = Join-Path $env:APPDATA "MagicLumenSynth" }
 if (-not $Out) { $Out = Join-Path ([Environment]::GetFolderPath("Desktop")) "LumenSynth laptop test" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 Start-Transcript -Path (Join-Path $Out "what happened.txt") -Append | Out-Null
@@ -47,13 +51,37 @@ function Invoke-Program($exe, $arguments, $log) {
 function Invoke-Step($number, $name, $body) {
     # A step that fails says why and the next one still runs.
     if ($Only -and $Only -ne $number) { return }
-    $name = "Step $number of 5: $name"
+    $name = "Step $number of 6: $name"
     Write-Step $name
     try { & $body } catch {
         Write-Host "This step stopped: $($_.Exception.Message)" -ForegroundColor Yellow
         $script:Problems += "${name}: $($_.Exception.Message)"
         if ($script:Log) { $script:Problems += @(Get-Content $script:Log -Tail 25); $script:Log = $null }
     }
+}
+function Update-Code {
+    # This branch's code, downloaded afresh into the test's own folder: the folder it is in.
+    New-Item -ItemType Directory -Force $Work | Out-Null
+    $code = Join-Path $Work "code"
+    $file = Join-Path $Work "code.zip"
+    Write-Host "Downloading the test..."
+    Invoke-WebRequest $Zip -OutFile $file -UseBasicParsing
+    if (Test-Path $code) { Remove-Item -Recurse -Force $code }
+    Expand-Archive $file $code
+    (Get-ChildItem $code -Directory | Select-Object -First 1).FullName
+}
+function Get-PresentSummary($lines) {
+    # What the present log's lines add up to: the frames, the uneven ones, and the lines that had any.
+    $frames = 0; $uneven = 0; $never = 0; $counted = 0; $with = 0
+    foreach ($line in $lines) {
+        if ($line -match ": (\d+) frames in [\d.]+ s, usually up \d+ refresh(es)?; (\d+) uneven .*?; (\d+) never shown") {
+            $counted++
+            $frames += [int]$Matches[1]; $uneven += [int]$Matches[3]; $never += [int]$Matches[4]
+            if ([int]$Matches[3] -or [int]$Matches[4]) { $with++ }
+        }
+    }
+    $share = if ($frames) { [math]::Round(100.0 * $uneven / $frames, 1) } else { 0 }
+    "$frames frames counted in $counted lines of about 10 s: $uneven uneven ($share%), $never never shown; $with of the $counted lines had one"
 }
 function Get-AppSeconds { [double](Get-AppProcess | Measure-Object -Property CPU -Sum).Sum }
 function Show-Phase($name, $seconds, $text) {
@@ -164,14 +192,7 @@ Invoke-Step 4 "where a frame's time goes" {
         $python = Find-Python
         if (-not $python) { throw "Python 3.12 didn't install" }
     }
-    New-Item -ItemType Directory -Force $Work | Out-Null
-    $code = Join-Path $Work "code"
-    $file = Join-Path $Work "code.zip"
-    Write-Host "Downloading the test..."
-    Invoke-WebRequest $Zip -OutFile $file -UseBasicParsing
-    if (Test-Path $code) { Remove-Item -Recurse -Force $code }
-    Expand-Archive $file $code
-    $root = (Get-ChildItem $code -Directory | Select-Object -First 1).FullName
+    $root = Update-Code
     $venv = Join-Path $Work "python"
     $run = Join-Path $venv "Scripts\python.exe"
     if (-not (Test-Path $run)) { Invoke-Program $python @("-m", "venv", $venv) (Join-Path $Out "install.txt") }
@@ -228,6 +249,47 @@ Invoke-Step 5 "with Full Screen on" {
         Invoke-Program $run (@((Join-Path $root "tools\fader_sweep.py"), "--patch", $measured, "--size", "1920x1080",
             "--fps", "30", "--stages", "--full-screen", $display, "--json", (Join-Path $Out "sweep $kind.json")) + $extra) (Join-Path $Out "sweep $kind.txt")
         if ($Ended) { throw "the $kind run ended with code $Ended" }
+    }
+}
+
+Invoke-Step 6 "the app itself, with its display counted" {
+    $run = Join-Path $Work "python\Scripts\python.exe"
+    if (-not (Test-Path $run)) { throw "step 4 has to work first: it installs the Python this uses" }
+    Write-Host "This starts the app from the test's copy, with your own settings and the patch you last had open."
+    if (-not $NoAsk) {
+        Wait-Enter "Close the app if it is open, and have the projector's display, the cameras and NDI connected"
+        while (Get-AppProcess) { Wait-Enter "The app is still running. Close it" }
+    }
+    $root = Update-Code
+    $log = Join-Path $Settings "logs\present.log"
+    $before = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
+    $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
+    Write-Host ""
+    Write-Host "Play as at the show for five minutes or more: Full Screen on, the page open, the controllers you used." -ForegroundColor Green
+    Write-Host "Note when it stutters. Then close the app's window, and this carries on."
+    [console]::Beep(880, 250)
+    $started = Get-Date
+    $app = Start-Process -FilePath $run -ArgumentList (@("-m", "lumensynth") + $AppArgs) -WorkingDirectory $root -PassThru
+    $app.WaitForExit()
+    Write-Host "The app ran for $([math]::Round(((Get-Date) - $started).TotalMinutes, 1)) minutes."
+    $to = Join-Path $Out "logs"
+    New-Item -ItemType Directory -Force $to | Out-Null
+    Get-ChildItem (Join-Path $Settings "logs\*.log*") -ErrorAction SilentlyContinue | Copy-Item -Destination $to -Force
+    if (-not (Test-Path $log)) { throw "the app wrote no present log: a Full Screen has to be On and showing on a display" }
+    $stream = [IO.File]::Open($log, "Open", "Read", "ReadWrite")
+    try {
+        if ($stream.Length -ge $before) { [void]$stream.Seek($before, "Begin") }    # shorter: the file was started again
+        $lines = @((New-Object IO.StreamReader $stream, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n" | Where-Object { $_ })
+    } finally { $stream.Close() }
+    if (-not $lines) { throw "the present log has no lines from this run: a Full Screen has to be On and showing on a display" }
+    $lines | Out-File -Encoding utf8 (Join-Path $Out "present this run.txt")
+    $summary = Get-PresentSummary $lines
+    $summary | Out-File -Encoding utf8 (Join-Path $Out "present summary.txt")
+    Write-Host $summary -ForegroundColor Green
+    $lines | Select-Object -Last 6 | Out-Host
+    if (-not $NoAsk) {
+        Read-Host "Did it stutter? Type no, a little or a lot, and when if you noticed" |
+            Out-File -Encoding utf8 (Join-Path $Out "stutter in the app.txt")
     }
 }
 

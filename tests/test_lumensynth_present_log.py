@@ -237,3 +237,25 @@ def test_the_windows_thread_counts_each_full_screens_frames_and_writes_the_last_
     finally:
         s.release()
     assert said and said[-1].startswith("fs1 on Dell: ")
+
+
+def test_a_count_that_fails_stops_counting_and_the_windows_go_on_being_drawn(monkeypatch):
+    def broken(self, frame, waits=True, on=None):
+        raise RuntimeError("the count broke")
+    monkeypatch.setattr(present_log.Shown, "swap", broken)
+    monkeypatch.setattr(screens.log, "warning", lambda *a, **k: None)
+    g = CountingGlfw()
+    made = []
+    window = g.window
+    g.window = lambda *a, **k: made.append(window(*a, **k)) or made[-1]
+    s = Screens(backend=g)
+    try:
+        end = time.monotonic() + 5.0
+        while not made or made[0].draws < 50:
+            s.show("fs1", "Dell", "fit", screens.sender_name("fs1"))
+            s.end_frame({"fs1"})
+            time.sleep(0.005)
+            assert time.monotonic() < end, "the window stopped being drawn"
+        assert len(made) == 1 and s._counting is False      # the one window, never closed and opened again
+    finally:
+        s.release()

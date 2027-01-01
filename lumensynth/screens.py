@@ -159,6 +159,7 @@ class Screens:
         self._again = {}                # owner: when to open its window again, after it failed
         self._said = {}                 # a failure: when it was last logged
         self.shown = {}                 # owner: how evenly its display shows the frames (present_log.Shown)
+        self._counting = True           # until the count fails: it is a log, and must never cost the picture
 
     def available(self):
         return self.platform == "win32" or self.backend is not None
@@ -264,9 +265,25 @@ class Screens:
         finally:
             for owner in list(windows):
                 self._close(windows, owner)
-            for shown in self.shown.values():
-                shown.close()                   # the present log's last line
+            try:
+                for shown in self.shown.values():
+                    shown.close()               # the present log's last line
+            except Exception as e:
+                self._say("the present log's last line", e)
             glfw.terminate()
+
+    def _count(self, owner, w, waits):
+        """Note in the present log which frame `owner`'s window has just shown. If that fails, the
+        counting ends and the windows go on."""
+        if not self._counting:
+            return
+        try:
+            if owner not in self.shown:
+                self.shown[owner] = present_log.Shown(owner)
+            self.shown[owner].swap(getattr(w, "frame", None), waits, w.display)
+        except Exception as e:
+            self._counting = False
+            self._say("the present log (it stops counting)", e)
 
     def _say(self, what, error):
         """Log a failure, the same one at most every SAY_EVERY."""
@@ -375,9 +392,7 @@ class Screens:
             except Exception as e:
                 self._failed(windows, owner, w.display, e)
                 continue
-            if owner not in self.shown:
-                self.shown[owner] = present_log.Shown(owner)
-            self.shown[owner].swap(getattr(w, "frame", None), i == 0, w.display)
+            self._count(owner, w, i == 0)
         if not windows:
             time.sleep(0.05)
 
@@ -510,6 +525,16 @@ class _Window:
         glo = self.texture.glo if self.texture is not None else 0
         return self.receiver.receiveTexture(glo, GL_TEXTURE_2D, True, 0)
 
+    def _frame_number(self):
+        """The number the sender gave the frame just received (present_log), None with no picture or
+        where Spout can't say: a count, which must never cost the draw."""
+        try:
+            if self.texture is None or not self.receiver.isConnected():
+                return None
+            return self.receiver.getSenderFrame()
+        except Exception:
+            return None
+
     def draw(self, vsync):
         g = self.glfw
         g.make_context_current(self.win)
@@ -524,7 +549,7 @@ class _Window:
             self.texture = self.ctx.texture((self.receiver.getSenderWidth(), self.receiver.getSenderHeight()), 4)
             self.texture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
             self._receive()
-        self.frame = self.receiver.getSenderFrame() if self.texture is not None and self.receiver.isConnected() else None
+        self.frame = self._frame_number()
         w, h = g.get_framebuffer_size(self.win)
         self.ctx.screen.use()
         self.ctx.viewport = (0, 0, w, h)
