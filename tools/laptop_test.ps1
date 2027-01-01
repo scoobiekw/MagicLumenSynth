@@ -274,19 +274,28 @@ Invoke-Step 6 "the app itself, with its display counted" {
     Write-Host "Note when it stutters. Then close the app's window, and this carries on."
     [console]::Beep(880, 250)
     $started = Get-Date
-    $app = Start-Process -FilePath $run -ArgumentList (@("-m", "lumensynth") + $AppArgs) -WorkingDirectory $root -PassThru
+    $said = Join-Path $Out "app messages.txt"         # what the app says as it runs, its reason included if it stops
+    $app = Start-Process -FilePath $run -ArgumentList (@("-m", "lumensynth") + $AppArgs) -WorkingDirectory $root -PassThru -RedirectStandardError $said
+    $null = $app.Handle                               # without this Windows PowerShell forgets the exit code
     $app.WaitForExit()
+    $code = $app.ExitCode
     Write-Host "The app ran for $([math]::Round(((Get-Date) - $started).TotalMinutes, 1)) minutes."
     $to = Join-Path $Out "logs"
     New-Item -ItemType Directory -Force $to | Out-Null
     Get-ChildItem (Join-Path $Settings "logs\*.log*") -ErrorAction SilentlyContinue | Copy-Item -Destination $to -Force
-    if (-not (Test-Path $log)) { throw "the app wrote no present log: a Full Screen has to be On and showing on a display" }
-    $stream = [IO.File]::Open($log, "Open", "Read", "ReadWrite")
-    try {
-        if ($stream.Length -ge $before) { [void]$stream.Seek($before, "Begin") }    # shorter: the file was started again
-        $lines = @((New-Object IO.StreamReader $stream, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n" | Where-Object { $_ })
-    } finally { $stream.Close() }
-    if (-not $lines) { throw "the present log has no lines from this run: a Full Screen has to be On and showing on a display" }
+    $lines = @()
+    if (Test-Path $log) {
+        $stream = [IO.File]::Open($log, "Open", "Read", "ReadWrite")
+        try {
+            if ($stream.Length -ge $before) { [void]$stream.Seek($before, "Begin") }    # shorter: the file was started again
+            $lines = @((New-Object IO.StreamReader $stream, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n" | Where-Object { $_ })
+        } finally { $stream.Close() }
+    }
+    if ($code) { Write-Host "The app ended with an error (exit $code); what it said is in: $said" -ForegroundColor Yellow }
+    if (-not $lines) {
+        if ($code) { throw "the app stopped with an error (exit $code): $(@(Get-Content $said -Tail 3 -ErrorAction SilentlyContinue) -join ' | ')" }
+        throw "the present log has no lines from this run: a Full Screen has to be On and showing on a display"
+    }
     $lines | Out-File -Encoding utf8 (Join-Path $Out "present this run.txt")
     $summary = Get-PresentSummary $lines
     $summary | Out-File -Encoding utf8 (Join-Path $Out "present summary.txt")
