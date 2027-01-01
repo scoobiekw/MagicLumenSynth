@@ -28,6 +28,7 @@ loads. A Mapping's surfaces keep their own per-Mapping history (Host._map_histor
 from . import compositor
 from . import controller_flag
 from . import controller_layout
+from . import cues
 from . import groups
 from . import mapping
 from . import perform
@@ -42,16 +43,16 @@ UNDO, REDO = "undo", "redo"                 # the edit ops (a batch of their own
 LIMIT = 200                                 # steps kept
 LAYOUT = ("name", short_labels.FIELD, "position", "hidden", "labels", compositor.ORDER, mapping.COLOUR, mapping.LOCKED, mapping.KEYSTONE_LOCKED, performance_marks.FIELD, controller_flag.FIELD)   # a box's fields that are the graph's
 STRUCTURE = ("module", "version", *LAYOUT)
-FIELDS = (groups.FIELD, perform.FIELD, controller_layout.FIELD)     # the patch's fields a step keeps, beside its instances and wires
+FIELDS = (groups.FIELD, perform.FIELD, cues.FIELD, controller_layout.FIELD)     # the patch's fields a step keeps, beside its instances and wires
 
 
 def structure(patch):
     """What of `patch` the history keeps steps of: ({id: (module, version and its LAYOUT
-    fields)}, the wires as sorted (from, to) pairs, its Groups, its Perform view, its Layout
-    document)."""
+    fields)}, the wires as sorted (from, to) pairs, its Groups, its Perform view, its cues, its
+    Layout document)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
-    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch)), repr(controller_layout.of(patch))
+    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch)), repr(cues.lists(patch)), repr(controller_layout.of(patch))
 
 
 def _graph(patch):
@@ -60,6 +61,7 @@ def _graph(patch):
     it is), as the patch has them, not copied."""
     return {"instances": patch.get("instances", []), "wires": patch.get("wires", []),
             groups.FIELD: groups.of(patch), perform.FIELD: perform.of(patch),
+            cues.FIELD: cues.lists(patch),
             controller_layout.FIELD: controller_layout.of(patch)}
 
 
@@ -89,7 +91,7 @@ def restore(current, target):
         instances.append(kept)
     out = {**plain_copy({k: v for k, v in current.items() if k not in ("instances", "wires")}),
            "instances": instances, "wires": plain_copy(target.get("wires", []))}
-    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of), (controller_layout.FIELD, controller_layout.of)):
+    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of), (cues.FIELD, cues.lists), (controller_layout.FIELD, controller_layout.of)):
         out.pop(field, None)
         if of(target):
             out[field] = plain_copy(of(target))
@@ -121,6 +123,9 @@ def label(before, edits, after=None):
     picked = perform.label(edits)
     if picked is not None:
         return picked
+    cued = cues.label(edits)
+    if cued is not None:
+        return cued
     laid = controller_layout.label(edits)
     if laid is not None:
         return laid

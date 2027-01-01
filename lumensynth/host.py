@@ -90,7 +90,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
-    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap; with its
+                                           restart_same on, the same input on both is cut to again
+                                           (Graph.retaken)
     /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
                                            (armed), 0 once it lands; a Matrix's take too (#395)
     /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a
@@ -188,6 +190,12 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/transport/locate <s>       jump there (also .../position <s>, as feedback sends it)
     /lumensynth/transport/rate <x>         show seconds a second, -4..4
     /lumensynth/transport/loop <1|0>, /length <s>   at its length (0: open-ended) go back to 0 s
+    /lumensynth/cues/go, /back, /reset     the cue list (cues.py): start the next cue or the one before
+                                           (Triggers), or have the next Go start the first
+    /lumensynth/cues/start <id>            start the cue with that id, wherever it is in the list (what
+                                           a cue's MIDI button learns)
+    /lumensynth/cues/goto <n>              start cue n, 1 the first; feedback sends the running one at
+                                           /lumensynth/cues/current and the next at /next, 0: none
     /lumensynth/fullscreen/toggle          every projector that's on, off: Full Screens and
                                            projector windows; with none on, the ones it switched
                                            off back on (Ctrl+Shift+D, as Resolume's "disable
@@ -323,11 +331,14 @@ import moderngl
 import numpy as np
 
 from . import blackout as blackout_module
+from . import bus_router
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
 from . import compositor as compositor_module
 from . import controller_flag
 from . import controller_layout
+from . import cue_deck
+from . import cues as cues_module
 from . import edit_lock
 from . import edit_room
 from . import edits as edits_module
@@ -392,6 +403,7 @@ from .manifest import ManifestError
 from .manifest import NewerModule
 from .manifest import Registry
 from .measurements import Measurements
+from .media_host import MAX_STEP
 from .messages import PREFIX
 from .messages import ControlMonitor
 from .messages import IgnoredLog
@@ -440,9 +452,10 @@ PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instan
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
+CUT_AGAIN = 0                        # "the input it had" of a Take that cuts to the same input again: no input is 0
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
-HOST_IDS = ("transport", saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+HOST_IDS = ("transport", cues_module.ID, saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
 
 
@@ -828,12 +841,15 @@ class Host:
         self.clock.add_source(self.link)
         self.clock.update(self.time)
         self.transport = transport_module.Transport()   # the show position (transport.py, ADR 0002)
+        self.cue_list = cues_module.CueList()   # which cue is running (cues.py); the cues are the patch's
+        self._cues_time = None              # the time of the last frame it stepped to
         self.measurements = Measurements()  # what inputs measure (measurements.py), any thread
         self.dmx = None                     # DMX in (dmx.DmxIn, the app's; tests give fakes) for DMX In
         self.audio_settings = None          # callable: the Audio settings (the app's), an Audio In's default device
         self.measured = self.measurements.take()    # as of the last set_time
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
+        self._retaken = set()               # the Bus routers whose Take landed since the last frame on the input they were on
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.patches_opened = 0             # how many, ever: who keeps the running one's name sees another opened
         self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
@@ -1218,6 +1234,8 @@ class Host:
             self.clock.restart = restart
             self.clock.quantize = quantize
             self.transport.load(settings["transport"])
+            self.cue_list.reset()               # a patch opens with no cue running
+            self._cues_time = None
             self.fields = settings["fields"]
             self.measures_out = settings["measures_out"]
             self.measure_triggers = settings["measure_triggers"]
@@ -1244,6 +1262,11 @@ class Host:
                                          perform_module.FIELD: fields.pop(perform_module.FIELD)})
             if perform_module.FIELD in kept:
                 fields[perform_module.FIELD] = kept[perform_module.FIELD]
+        cued = {k: fields.pop(k) for k in (cues_module.FIELD, cues_module.OLD_FIELD) if k in fields}
+        if cued:                                    # the cue list plays only Media the patch has
+            kept = cues_module.prune({"instances": [{"id": i} for i in instances], **cued})
+            if cues_module.FIELD in kept:
+                fields[cues_module.FIELD] = kept[cues_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
                 "saved_colours": saved_colours_module.read(patch.get(saved_colours_module.FIELD)),
                 "clock": self.clock.read(patch.get("clock")),
@@ -1743,7 +1766,7 @@ class Host:
                     self._trimming = True
                 self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
             self._edit_lock.step(self.shown_outputs, time.monotonic())
-            self._land_triggers()
+            self._step_cues(self._land_triggers())
             self._apply_pending_edits()
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
             self.graph.blackout = self.blackout.step(self.clock.beat)     # the Outputs' level
@@ -1753,6 +1776,7 @@ class Host:
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
             self._place_viewports()
+            self.graph.retaken, self._retaken = self._retaken, set()
             self.graph.run(self.time, self.clock.reading())
             self._stage_pending()
             if self._precompile_due and self._staged is None:
@@ -2563,6 +2587,10 @@ class Host:
             done = self.transport.handle(name[len(transport_module.ADDRESS):], args)
             if done is not None:
                 return done
+        if name.startswith(cues_module.ADDRESS):
+            done = self.cue_list.handle(name[len(cues_module.ADDRESS):], args, cues_module.of(self.fields))
+            if done is not None:
+                return done
         if name == STAGE_WHITE_ADDRESS:
             v = first_number(args)
             if v is not None:
@@ -2779,7 +2807,11 @@ class Host:
             out = [*({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
                      for a, t in TEMPO_NAMES.items()),
                    *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
-                     for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO)))]
+                     for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO))),
+                   *({"address": cues_module.ADDRESS + t, "instance": None, "trigger": f"cue_{t}", "quantize": "immediate"}
+                     for t in (cues_module.TRIGGERS if cues_module.of(self.fields) else ())),
+                   *({"address": cues_module.ADDRESS + cues_module.START, "instance": None, "trigger": "cue_start",
+                      "quantize": "immediate", "args": ["cue"]} for _ in cues_module.of(self.fields)[:1])]
             for inst in (self.graph.instances.values() if self.graph else ()):
                 for p in inst.manifest.triggers:
                     out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
@@ -2925,20 +2957,25 @@ class Host:
     def _land_triggers(self):
         """Land the Triggers whose point the master clock has reached, in the order they were
         fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
-        (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them."""
+        (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them. Returns
+        the cuts the Bus routers' Programs were given: [(router id, the input it had, its new one)],
+        the one it had being CUT_AGAIN for a Take that cuts to the same input again (restart_same)."""
         beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
         self._release_held(live)
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
         self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
-        changed = False
+        changed, program, cuts = False, bus_router.BUSES[0], []
         for _, inst, tid, value in due:
             if id(inst) not in live:        # gone with a patch that loaded since: dropped
                 continue
             p = inst.manifest.parameter(tid)
             if p is None:                   # a per-port parameter whose port has gone since
                 continue
+            was = inst.values.targets[program] if is_bus_router(inst) else None
             if p.type != "trigger":
                 changed = self._land_value(inst, tid, value) or changed
+                if was is not None and tid == program:
+                    cuts.append((inst.id, was, inst.values.targets[program]))
                 continue
             inst.values.set(tid, [])
             if p.fade is not None:
@@ -2948,6 +2985,11 @@ class Host:
                 inst.values.set(p.swaps[0], [b])
                 inst.values.set(p.swaps[1], [a])
                 changed = True
+                if a == b and inst.values.targets.get(bus_router.RESTART):     # the same input: cut to it again
+                    self._retaken.add(inst.id)
+                    was = None if was is None else CUT_AGAIN
+                if was is not None:
+                    cuts.append((inst.id, was, inst.values.targets[program]))
             if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
                 for pid, value in self._held.pop(id(inst), (inst, {}))[1].items():
                     if inst.manifest.parameter(pid) is not None:
@@ -2956,6 +2998,7 @@ class Host:
                 fn(inst.id, tid)
         if changed:
             self._changed()
+        return cuts
 
     def _preset_message(self, name, args):
         """/lumensynth/<instance>/preset/save|recall <name>, else None."""
@@ -4299,6 +4342,9 @@ class Host:
                 self.fields[groups_module.FIELD] = groups_module.rename(self.fields[groups_module.FIELD], inst.id, new)
             if perform_module.FIELD in self.fields:         # its Perform view entries follow it
                 self.fields[perform_module.FIELD] = perform_module.rename(self.fields[perform_module.FIELD], inst.id, new)
+            if cues_module.FIELD in self.fields:            # and its cues
+                self.fields[cues_module.FIELD] = cues_module.rename(self.fields[cues_module.FIELD], inst.id, new)
+                self.cue_list.rename(inst.id, new)
             if "layout" in self.fields:                     # a Viewer's pane follows it
                 self.fields["layout"] = layout_module.rename(self.fields["layout"], inst.id, new)
             if new != inst.id:                              # Viewers following it follow it (#401)
@@ -4506,6 +4552,40 @@ class Host:
         with self.lock:
             return copy.deepcopy(perform_module.of(self.fields))
 
+    def _deck(self):
+        """What the cue list works the running patch through (cue_deck.Deck, host locked)."""
+        def fire(inst, tid):
+            inst.values.set(tid, [])
+            for fn in list(self.trigger_listeners):
+                fn(inst.id, tid)
+
+        def cut(router, n):             # now, in place of any cut still waiting for its beat or bar
+            self._queued = [q for q in self._queued if not (q[1] is router and q[2] == bus_router.BUSES[0])]
+            router.values.set(bus_router.BUSES[0], [n])
+        return cue_deck.Deck(self.graph, fire, cut)
+
+    def _step_cues(self, cuts):
+        """Start the cue whose time has come (host locked), once the frame's Triggers and the operator's
+        `cuts` (_land_triggers) have landed."""
+        cues, last = cues_module.of(self.fields), self._cues_time
+        self._cues_time = self.time
+        if not cues and self.cue_list.current is None:
+            return
+        dt = 0.0 if last is None else min(max(self.time - last, 0.0), MAX_STEP)    # as the Media step
+        if self.cue_list.step(cues, dt, self._deck(), cuts):
+            self._changed()
+
+    def cues(self):
+        """The cue list for the page (cues.py): {"cues": [{"id", "media", "end", "name"?, "problem" (why it
+        wouldn't play, or None)}], "current" and "next" (places, 1 the first; 0: none), "remaining"
+        (seconds left of the running one's clip, or None)}."""
+        with self.lock:
+            cues, deck = cues_module.of(self.fields), self._deck()
+            at, following = self.cue_list.place(cues), self.cue_list.next(cues)
+            return {"cues": [{**c, "problem": deck.problem(c["media"]) if cues_module.plays(c) else cues_module.UNKNOWN} for c in cues],
+                    "current": 0 if at is None else at + 1, "next": 0 if following is None else following + 1,
+                    "remaining": None if at is None else deck.remaining(self.cue_list.playing)}
+
     def history(self):
         """What the node graph's Undo and Redo would take: {"undo": its step's label, or None,
         "redo": likewise} (Edit > Undo Remove Pattern 3)."""
@@ -4599,6 +4679,9 @@ class Host:
         self.fields.pop(perform_module.FIELD, None)     # the Perform view as edited (a view too)
         if perform_module.of(edited):
             self.fields[perform_module.FIELD] = plain_copy(perform_module.of(edited))
+        self.fields.pop(cues_module.FIELD, None)        # the cue list as edited
+        if cues_module.lists(edited):
+            self.fields[cues_module.FIELD] = plain_copy(cues_module.lists(edited))
         self.fields.pop(controller_layout.FIELD, None)  # the Layout document as edited (the builder's, #688)
         if controller_layout.of(edited):
             self.fields[controller_layout.FIELD] = plain_copy(controller_layout.of(edited))
@@ -5433,6 +5516,7 @@ class Host:
                     (BEATS_PER_BAR, [int(self.clock.beats_per_bar)]), (CLOCK_SOURCE, [self._clock_source()])]
             out.append((BLACKOUT_ADDRESS, [int(self.blackout.on)]))
             out += self.transport.controls()
+            out += self.cue_list.controls(cues_module.of(self.fields))
             out += saved_colours_module.feedback(self.saved_colours)
             out += [(FRAME_RATE_ADDRESS, [str(self.frame_rate["rate"])]), (FPS_ADDRESS, [self.fps_readout]),
                     (BPM_ADDRESS, [f"{self.clock.bpm:.1f}"])]

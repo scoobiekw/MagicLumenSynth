@@ -21,7 +21,7 @@ the node graph by File > Shader manager…), the OSC monitor ("monitor", MagicLu
 latest OSC messages and mapped MIDI and controller controls, messages.ControlMonitor; the same,
 shown below the node graph by View > OSC monitor), Now playing ("now_playing", MagicLumenSynth#905:
 the running Media and their time remaining, now_playing.py; the same, shown below the parameters by
-View > Now playing), the Outputs window ("mapping", #66: only in a patch with a Viewport Out; it joins beside
+View > Now playing), the cue list ("cues", cues.py; the same, by View > Cues), the Outputs window ("mapping", #66: only in a patch with a Viewport Out; it joins beside
 the parameters, both kept at least their minimum width (MIN_WIDTH, at the window's WINDOW_WIDTH) by
 taking room from the rest of their row, or as their tab with no room there: MagicLumenSynth#409), the Matrix router's grid ("matrix": only in a patch with a Matrix; it joins below
 the parameters, and follows the selected Matrix as Outputs follows the selected Viewport Out),
@@ -50,15 +50,15 @@ import copy
 import math
 
 MAIN = "main"
-FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing")
+FIXED = ("clock", "groups", "parameters", "graph", "dmx", "audio", "shaders", "monitor", "now_playing", "cues")
 OPTIONAL = ("mapping", "matrix", "perform")     # panes only some patches have (the Outputs window, the Matrix grid,
                                                 # the Perform view once a parameter is picked for it, MagicLumenSynth#403)
 PANE_NAMES = {"clock": "Master clock", "parameters": "Parameters",
               "graph": "Node graph", "dmx": "DMX", "audio": "Audio", "groups": "Group library",
               "mapping": "Outputs", "matrix": "Matrix", "perform": "Perform",
-              "shaders": "Shader manager", "monitor": "OSC monitor", "now_playing": "Now playing"}     # what the page calls FIXED's and OPTIONAL's panes
+              "shaders": "Shader manager", "monitor": "OSC monitor", "now_playing": "Now playing", "cues": "Cues"}     # what the page calls FIXED's and OPTIONAL's panes
 STARTS_HIDDEN = {"dmx": ("clock", "bottom"), "audio": ("clock", "bottom"), "shaders": ("graph", "right"),
-                 "monitor": ("graph", "bottom"), "now_playing": ("parameters", "bottom")}    # a layout gains these hidden, shown beside
+                 "monitor": ("graph", "bottom"), "now_playing": ("parameters", "bottom"), "cues": ("parameters", "bottom")}    # a layout gains these hidden, shown beside
 RETIRED = {"looks": "groups", "canvas": "mapping"}      # a pane id that is gone: {old: the pane that took its place}
 JOINS_BESIDE = {"mapping": ("parameters", "right"), "matrix": ("parameters", "bottom"), "perform": ("parameters", "left")}     # a layout gains these beside that pane, where it shows
 VIEWER_PANE_PREFIX = "viewer:"      # a Viewer's pane: "viewer:<instance id>"

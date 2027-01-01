@@ -646,6 +646,8 @@ class Graph:
         self.drawn = {}         # instance id -> the number of its pass's last draw (what reads it holds on it)
         self.aired = set()      # those an Output sends (on_air.seen), set before a frame's passes: the tally (#396)
         self.sent = {}          # and the way there (on_air.sent): a new dict each frame, so any thread may read it
+        self.retaken = set()    # the Bus routers a Take cut to the input they were on (the Host's, each frame)
+        self.recut = set()      # those on air only through one of them: it cut from them, and back to them
         self.lit = set()        # those on air or previewed, the warm-up aside: the rest's tally is idle
         self._fresh = set()     # those whose outputs are this frame's: ran, or read (read()) since
         self.chosen = None      # the last Preview, (instance id, output port), for Viewers (viewers.py)
@@ -1019,6 +1021,7 @@ class Graph:
             # what an Output sends: the page's tally (#396), and a Media's off_air as it ticks (#904)
             sent = on_air.sent(self)
             self.sent, self.aired = sent, {iid for iid, _ in sent}
+            self.recut = (self.aired - {iid for iid, _ in on_air.sent(self, self.retaken)}) if self.retaken else set()
             if everything:
                 active = kept = set(self.instances)
                 read = None                     # every output is drawn

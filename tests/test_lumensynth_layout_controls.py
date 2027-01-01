@@ -574,6 +574,66 @@ def test_a_strip_edited_before_the_timing_popout_keeps_its_tempo_buttons_working
         assert (w["kind"], w["bind"], w["frame"]) == ("button", {"address": f"/lumensynth/{address}"}, [794 + 76 * k, 696, 70, 52])
 
 
+# --- the cue list's Go and Back, which only the user puts on a page
+
+GO, BACK = "/lumensynth/cues/go", "/lumensynth/cues/back"
+
+
+def test_go_and_back_are_offered_with_and_without_cues_and_never_laid_out(rig):
+    pp = rig.maker.pp
+    offered = layout_builder.offers(pp.patch, pp.instances)
+    assert "cue_lists" not in pp.patch and [offered[a]["name"] for a in (GO, BACK)] == ["Go", "Back"]
+    assert "cues" not in {w["id"] for w in offered.wholes}
+    cued = {**pp.patch, "cue_lists": [{"id": 1, "cues": [{"id": 1, "media": "logo1", "end": "next"}]}]}
+    xml = touchosc_export.xml_for_patch(cued, pp.instances)[0]
+    assert "/lumensynth/cues/" not in xml and xml == touchosc_export.xml_for_patch(pp.patch, pp.instances)[0]
+
+
+def test_go_and_back_are_added_as_buttons_that_send_one_press_and_can_be_named_and_rebound(rig):
+    offered = layout_builder.offers(rig.maker.pp.patch, rig.maker.pp.instances)
+
+    def edit(section, **op):
+        return layout_builder.edit(section, rig.fresh, {"page": "perform", **op}, offered)
+    section = None
+    for address, x in ((GO, 96), (BACK, 200)):
+        section, did = edit(section, do="add", bind={"address": address}, at=[x, 600])
+        assert did == f"Add {address.rsplit('/', 1)[1].capitalize()}"
+    _, nodes, notes = serve(rig, section)
+    assert notes == []
+    made = {w["bind"]["address"]: w for w, _ in added(rig, section, "perform")}
+    for address, text in ((GO, "Go"), (BACK, "Back")):
+        button, name = nodes[made[address]["id"]]
+        assert len(button[4][1]) == 1 and sends(button) == [address] and hears(button) == []
+        assert layout_tree._prop(button, "buttonType") == 0 and next(v[3] for v in name[3] if v[0] == "text") == text
+        assert layout_builder.can(made[address], offered) == ["bind", "label", "colour"]
+    wid = made[GO]["id"]
+    section, _ = edit(section, do="label", id=wid, label="Next clip")
+    _, nodes, _ = serve(rig, section)
+    assert next(v[3] for v in nodes[wid][1][3] if v[0] == "text") == "Next clip"
+    section, _ = edit(section, do="bind", id=wid, bind={"address": BACK})
+    _, nodes, notes = serve(rig, section)
+    assert notes == [] and sends(nodes[wid][0]) == [BACK]
+
+
+@pytest.mark.parametrize("tabs", [SIDES[1:2], SIDES[1:3], ["logo_router"], None], ids=["one tab", "two tabs", "another group's", "every tab"])
+def test_go_shows_and_sends_on_the_tabs_a_modules_button_to_press_would(rig, tabs):
+    offered = layout_builder.offers(rig.maker.pp.patch, rig.maker.pp.instances)
+    trigger = next(a for a, e in offered.items() if e["type"] == "trigger" and a not in (GO, BACK))
+
+    def made(address):
+        section, _ = layout_builder.edit(None, rig.fresh, {"page": "perform", "do": "add", "bind": {"address": address}, "at": [96, 600]}, offered)
+        (w, _), = added(rig, section, "perform")
+        if tabs:
+            section, _ = layout_builder.edit(section, rig.fresh, {"page": "perform", "do": "tabs", "id": w["id"], "tabs": tabs}, offered)
+            (w, _), = added(rig, section, "perform")
+        tree, nodes, notes = serve(rig, section)
+        assert notes == [] and w.get("tabs") == tabs
+        within = {id(c): layout_tree._name(n) for n in walked(tree) for c in n[5]}
+        return [(within[id(n)], layout_tree._prop(n, "visible"), layout_tree._prop(n, "tag") if n is nodes[w["id"]][0] else None,
+                 [(bool(m[0]), bool(m[1])) for m in n[4][1] if m[1]]) for n in nodes[w["id"]]]
+    assert made(GO) == made(trigger)
+
+
 # --- a control added to the Source panel goes with its source
 
 def shown_for(tree, node):

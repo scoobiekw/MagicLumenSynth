@@ -286,8 +286,12 @@ _Avoid_: scene, sequence, project, cue list
 A span of a Show's track during which one chain feeds that track's Compositor input; off its span, the chain is idle.
 _Avoid_: look (a saved chain), media (the module that plays a file), cue
 
+**Cue list**:
+A patch's Media to play in order (**View > Cues**, `cue_lists`), each with what happens at its end: the next cue, a loop, or its last frame held. Started with Go, or by the cue before ending. It works the Media and their Bus router from outside, by their own parameters and Triggers; no module knows of it. Lists are to nest, a cue playing another list (ADR 0020); so far a patch has one.
+_Avoid_: playlist, queue, Show (a timeline)
+
 **Cue**:
-A point on a Show that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go.
+A point on a Show that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go. In a **Cue list**, one of its entries: a Media and what happens at its end.
 _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marker
 
 ## Inputs and outputs
@@ -762,7 +766,7 @@ Formerly a saved chain on a Bus router input: see **Group** and **Swap**. Saved 
 _Avoid_: in new text, for a saved chain: say Group (in the Group library)
 
 **Take**:
-Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
+Swapping a Bus router's Program and Preview, as a hard cut; with the same input on both it changes nothing, unless its Restart Same is on: then it cuts from that input to itself, so a clip on air only through it that stops off air plays from its start again; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:

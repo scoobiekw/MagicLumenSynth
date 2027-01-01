@@ -35,6 +35,7 @@ pane **>** **Main window**, **Window 2** and so on or **New window**, or **Windo
 | **Shader manager** | Your shaders, plugins and presets |
 | **OSC monitor** | The messages arriving, and what each did |
 | **Now playing** | The clips that are running, and their [time remaining](performing.md#now-playing-time-remaining-for-the-crew) |
+| **Cues** | The [cue list](performing.md#play-clips-in-order-the-cue-list): clips played one after another, by themselves or with **Go** |
 
 The layout is saved in the patch, so a show opens the same way on another computer. **View > Reset layout** goes
 back to the default.

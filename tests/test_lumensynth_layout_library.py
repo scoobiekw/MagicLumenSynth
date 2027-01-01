@@ -137,7 +137,7 @@ def test_the_library_offers_all_that_add_did_and_every_count_is_what_the_level_s
 def test_a_control_is_reached_by_group_then_module_and_the_trail_goes_back(page):
     _, _, b = page
     heads = b.evaluate("[...document.querySelectorAll('#elist p')].map(e => e.textContent)")
-    assert heads == ["This page's tabs", "Groups", "Modules in no Group", "Not in the patch"]
+    assert heads == ["This page's tabs", "Groups", "Modules in no Group", "The show", "Not in the patch"]
     pick(b, "fader")
     go(b, "side_a")
     go(b, "side_a_s1_color")

@@ -126,6 +126,22 @@ The app follows the best tempo source it can find, in the order you set with **O
 On the controller these are behind **Timing**, left of the crossfader, with the global Quantize, the beats
 in a bar, and buttons that move the tempo by 1 BPM.
 
+## Play clips in order: the cue list
+
+The cue list plays Media one after another: an intro that runs straight into a loop, say, or a clip for each press of **Go**.
+
+1. Add a **Media** for each clip and wire each to an input of one **Bus router**, its **Program** to your Output.
+2. Open **View > Cues** and press **Add cue** for each clip. Pick what happens at its end: **Next cue** starts the next one by itself, **Loop** goes round until Go, **Hold last frame** waits for Go.
+3. Press **Go**. The cue starts from its beginning, on Program at once.
+
+The next cue waits at its first frame, so the change comes with no gap. **Back** starts the cue before, **▶** any cue, and **Reset** makes the next Go start the first (what is on screen stays). If you cut Program to something else by hand, the list waits rather than take it back. If the next clip can't open, the one before holds its last frame, and the pane says why.
+
+The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go, Back and each cue can be learned to a MIDI button of its own, which stays with its cue when you move it, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset`, `/goto <n>` (the nth cue) and `/start <id>`.
+
+**From the Bus router's buttons.** Cutting the Bus router's **Program** to an input that a cue plays starts that cue, and the list runs on from there. So the button of a Group such as Logo, in the app or on the web controller, launches its intro, and the loop follows. Pressing the button that is already lit starts its cue if none on that input is running, and leaves a running one alone. With the Bus router's **Restart Same** on, a **Take** with that input on both Program and Preview starts the running cue again. If several cues play the same input, it starts the first.
+
+**Go and Back on the web controller.** No layout has them until you add them. Open **Window > Layout editor**, go to the page you want them on and press **Library**. Under **The show**, open **Cue list** and click **Go** or **Back**, then drag it into place. Do this before the show: you can't edit while an Output is on a display ([The Layout Editor](web-controller.md#the-layout-editor)). There is no page that shows the list yet.
+
 ## Now playing: time remaining for the crew
 
 **View > Now playing** shows a pane of the clips that are running: the name of each, where it shows, its total run time, and,

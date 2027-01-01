@@ -331,6 +331,7 @@ function render(s) {
   dmxPanel.update(s);
   oscMonitorPanel.update();
   nowPlayingPanel.update();
+  cuesPanel.update(s);
   audioPanel.update();
   mappingPane.update(s);
   projectorList.update(s);              // the Outputs window's list, and the cards' lines

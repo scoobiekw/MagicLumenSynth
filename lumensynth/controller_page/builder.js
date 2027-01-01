@@ -543,7 +543,7 @@ function places() {
   const wholes = new Map(has.wholes.map(o => [o.id, {name: `${o.label}, whole: a card of ${o.count} control${o.count === 1 ? "" : "s"}`, whole: o.id, kind: "container", colour: own}]));
   const groups = new Map(), loose = [];
   for (const m of has.modules) {
-    const at = {key: m.id, label: m.group ? m.short : m.label, words: `${m.label} ${m.id}`, head: m.group ? "" : "Modules in no Group", whole: wholes.get(m.id), rows: rows(m), kids: []};
+    const at = {key: m.id, label: m.group ? m.short : m.label, words: `${m.label} ${m.id}`, head: m.group ? "" : m.head || "Modules in no Group", whole: wholes.get(m.id), rows: rows(m), kids: []};
     if (!m.group) { loose.push(at); continue; }
     if (!groups.has(m.group.id)) groups.set(m.group.id, {key: m.group.id, label: m.group.name, words: m.group.id, head: "Groups", whole: wholes.get(m.group.id), rows: [], kids: []});
     groups.get(m.group.id).kids.push(at);

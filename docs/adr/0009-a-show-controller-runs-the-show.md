@@ -1,6 +1,6 @@
 # 0009. A show controller runs the show; the in-app timeline is deferred
 
-Status: accepted (2026-12-13). Context: #324 (Chataigne as show controller), `docs/media-server.md`
+Status: accepted (2026-12-13), amended by 0020 (the app has a cue list). Context: #324 (Chataigne as show controller), `docs/media-server.md`
 section 6, steps 5, 6 and 9. Amends 0001 and 0002 where they assume the Show is built in the app.
 
 ## Context

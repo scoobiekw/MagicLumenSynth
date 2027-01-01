@@ -127,10 +127,14 @@ B.CHOICE = (self, env, text) => {
     show(address !== null);
     relabel();
   };
+  let sent = true;                      // whether this touch has sent its choice: a Program's lit step sends again, tapped
   env.onValueChanged = key => {
-    if (key !== "x" || quiet) return;
+    if (key === "touch" && self.values.touch) sent = false;
+    const again = key === "touch" && !self.values.touch && !sent;
+    if ((key !== "x" && !again) || quiet) return;
     if (address === null) parse();
-    if (address === null) return;
+    if (address === null || (again && (kind !== "inputs" || !address.endsWith("/program")))) return;
+    sent = true;
     const choice = choices[Math.floor(self.values.x)];
     if (choice === undefined) return;
     if (kind === "names") sendOSC(address, choice); else sendOSC(address, tonum(choice));
