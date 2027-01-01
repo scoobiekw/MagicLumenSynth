@@ -1,6 +1,6 @@
-"""The frame thread's standing with Windows' scheduler (#703): steadier frame starts under load.
+"""The frame thread's standing with Windows' scheduler (#703), and its CPU time (ThreadCpu).
 
-frame_thread() is a context manager run_live wraps its frames in, on the frame thread. It
+frame_thread(), for steadier frame starts under load, is a context manager run_live wraps its frames in, on the frame thread. It
 registers the thread as an MMCSS "Games" task (avrt.dll), which Windows' multimedia scheduler
 runs ahead of normal threads for most of each period, and falls back to the thread's highest
 normal priority (SetThreadPriority) where MMCSS isn't available. On a fully loaded PC this took
@@ -11,6 +11,7 @@ fails, the frames run as they are."""
 import contextlib
 import ctypes
 import sys
+import time
 
 MMCSS_TASK = "Games"            # a task in HKLM\...\Multimedia\SystemProfile\Tasks
 THREAD_PRIORITY_HIGHEST = 2     # the fallback: the highest priority of a normal process's threads
@@ -65,3 +66,46 @@ def _priority(k):
     if not k.SetThreadPriority(thread, THREAD_PRIORITY_HIGHEST):
         return None, None
     return "priority", lambda: k.SetThreadPriority(k.GetCurrentThread(), before)
+
+
+class ThreadCpu:
+    """The calling thread's CPU time in seconds, from Windows' cycle counter (time.thread_time
+    there moves in 15.6 ms steps); elsewhere time.thread_time. Made on the thread it is for, which
+    it keeps busy for about `spin` seconds to learn how many cycles a second of it is."""
+
+    def __init__(self, spin=0.25):
+        self.per_second = None
+        if sys.platform == "win32":
+            k = ctypes.PyDLL("kernel32")                # keeps the GIL: letting it go for a call this short
+            k.GetCurrentThread.restype = ctypes.c_void_p    # can cost the wait to have it back
+            k.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
+            self._cycles = ctypes.c_uint64()
+            self._query, self._thread, self._into = k.QueryThreadCycleTime, k.GetCurrentThread(), ctypes.byref(self._cycles)
+            t = self._tick()                            # spin: this thread's cycles per second of its own
+            a = self.count()                            # CPU time, from one step of its coarse clock to
+            end = t                                     # another, so time it was kept off the CPU isn't counted
+            while end - t < spin:
+                end = self._tick()
+            self.per_second = (self.count() - a) / (end - t)
+
+    @staticmethod
+    def _tick():
+        """Spin until time.thread_time steps; the new value."""
+        t = time.thread_time()
+        while True:
+            now = time.thread_time()
+            if now != t:
+                return now
+
+    def count(self):
+        """The thread's CPU time so far, in a unit of its own: seconds() makes seconds of it."""
+        if self.per_second is None and sys.platform != "win32":
+            return time.thread_time()
+        self._query(self._thread, self._into)           # (GetCurrentThread's is a constant: this thread)
+        return self._cycles.value
+
+    def seconds(self, count):
+        return count / self.per_second if self.per_second else count
+
+    def now(self):
+        return self.seconds(self.count())

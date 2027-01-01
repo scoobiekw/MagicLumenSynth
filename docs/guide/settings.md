@@ -51,6 +51,49 @@ The status line's frame rate is red or amber.
 3. Hide Viewers, or lower their rate in **File > Settings > Rendering**.
 4. Set **Quality** lower in the same tab.
 
+To see which frames were late, and why, read the next section.
+
+### Which frames were late, and why
+
+The app writes a line for every frame that took too long. Open the folder with **Help > Show the log folder** and read
+`late-frames.log`. Older runs are in `late-frames.log.1` and up.
+
+When you quit the app it adds a summary. Start there, at the end of the file:
+
+```text
+== 2026-12-31 23:58:10  3 h 12 min, 345,600 frames, 41 late (0.0119 %), the longest 212.4 ms at 2026-12-31 21:14:03
+   causes: Camera In (camera1) 19, garbage collection 9, landing live edits 5, others 8
+   when: 2026-12-31 21:14 17, 2026-12-31 22:40 6, others 18
+```
+
+Then look up the minutes it names. Each late frame is one line:
+
+```text
+2026-12-31 21:14:03  frame 129702: 212.4 of 33.3 ms, CPU 11.0 | cause: Camera In (camera1) 198.2 (usually 0.4) | slowest: … | opening: camera 'USB Video'
+```
+
+| Part | What it says |
+|---|---|
+| `212.4 of 33.3 ms` | The frame took 212.4 ms, and had 33.3 |
+| `CPU 11.0` | How much of that the app was at work. Much less than the whole means it was kept waiting |
+| `cause` | The step that took the most over what it usually takes: a module by its name, or a part of the app |
+| `slowest` | The three longest steps, which may be slow in every frame |
+| `woke` | Modules that started to run in this frame |
+| `made` | New pictures in the graphics card's memory, and shaders compiled |
+| `a new graph` | A patch was loaded, or a live edit landed |
+| `collection` | Python tidied its memory, which stops the whole app. `full` is the long kind |
+| `opening`, `opened` | A camera, NDI or other source that the app was opening |
+| `log` | What `lumensynth.log` said during the frame, such as a clip being opened |
+
+Some causes are waits:
+
+- **waiting for the host's lock**: another part of the app, which it names, was busy with the patch.
+- **waiting to start**: the frame was due, but another part of the app or another program had the computer.
+- **showing it on the projectors**: the screen took longer than usual to accept the picture.
+
+In a bad minute only the first ten late frames get lines of their own. One more line counts the rest, and the worst of
+them follows it.
+
 ### A laptop with two graphics chips
 
 The status line says "GPU: drawing on …" when the app is on the slow one. In Windows, open **Settings > System > Display >

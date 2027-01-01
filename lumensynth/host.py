@@ -385,6 +385,10 @@ from .clock import QUANTIZE
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .clock import MasterClock
 from .fades import Fades
+from .frame_log import NO_FRAME
+from .frame_log import VALUES
+from .frame_log import FrameState
+from .frame_log import no_mark
 from .gl_pool import Pool
 from .gl_pool import texture_bytes
 from .graph import STAGE_WHITE
@@ -882,6 +886,7 @@ class Host:
         self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
         self._jobs_lock = threading.Lock()
         self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
+        self.mark = no_mark                 # called with each step of a frame as it begins (frame_log.FrameLog)
         self.frame_due = False              # run_live waits for the lock to run a frame (breathe)
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
@@ -1711,7 +1716,9 @@ class Host:
         seconds = float(seconds)
         with self.lock:
             if self.midi_map.waiting:
+                self.mark("applying MIDI messages")
                 self._apply_midi()
+                self.mark(VALUES)
             beat = self.clock.beat
             self.clock.update(seconds)
             self.measured = self.measurements.take()
@@ -1736,6 +1743,12 @@ class Host:
         finally:
             self._in_jobs = False
 
+    def frame_state(self):
+        """What the frame log compares from one frame to the next (frame_log.FrameState). Frame thread."""
+        g, r = self.graph, self.receives
+        return FrameState(g.ran, self.pool.made, self.programs.compiled, tuple(r.opening), tuple(r.receivers),
+                          g.instances) if g is not None else NO_FRAME
+
     def present(self):
         """Show the frame run_frame just drew in the projector windows (their swaps, one of which
         waits for its screen's refresh). The frame thread calls it after each frame once it has
@@ -1751,6 +1764,7 @@ class Host:
                 jobs, self._jobs = self._jobs, []
                 for job in jobs:
                     job.taken = True
+            self.mark("applying OSC messages")
             self._in_jobs = True          # a live edit they send is staged, as one from another thread's (#735)
             try:
                 for job in jobs:          # OSC's batches (at_next_frame): before a patch they load
@@ -1759,6 +1773,7 @@ class Host:
                 self._in_jobs = False
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
+                self.mark("loading a patch")
                 try:
                     self.load_patch(pending[1])
                 except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room
@@ -1766,11 +1781,13 @@ class Host:
                                 PATCH_LOAD, pending[0], e)
             size, self._pending_canvas = self._pending_canvas, None
             if size is not None:
+                self.mark("resizing the canvas")
                 ok, why = self._resize(size)
                 if not ok:
                     log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self.mark("looking at the graphics card's memory")
             if self._staged is None:                    # (an edit half built holds memory it gives back)
                 if self.memory.look():
                     shapes = self.graph.shapes()
@@ -1778,9 +1795,12 @@ class Host:
                     self.pool.keep(edit_room.spares(self._pictures, self.pool.spare_bytes, self.memory.free), shapes)
                     self._trimming = True
                 self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
+            self.mark("stepping the cues")
             self._edit_lock.step(self.shown_outputs, time.monotonic())
             self._step_cues(self._land_triggers())
+            self.mark("landing live edits")
             self._apply_pending_edits()
+            self.mark("choosing what to draw")
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
             self.graph.blackout = self.blackout.step(self.clock.beat)     # the Outputs' level
             self.graph.watching = self.watching
@@ -1790,9 +1810,12 @@ class Host:
             self.graph.show = self.transport.reading()
             self._place_viewports()
             self.graph.retaken, self._retaken = self._retaken, set()
+            self.graph.mark = self.mark
             self.graph.run(self.time, self.clock.reading())
+            self.mark("building a live edit")
             self._stage_pending()
             if self._precompile_due and self._staged is None:
+                self.mark("compiling the Group library")
                 try:
                     self.precompile()
                 except Exception:           # (a driver's error drawing them): the frames go on

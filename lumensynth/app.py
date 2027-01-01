@@ -521,6 +521,8 @@ from .dmx import DmxIn
 from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
 from .feedback import OscFeedback
+from .frame_log import NAME as FRAME_LOG
+from .frame_log import FrameLog
 from .gamepad import GamepadInput
 from .gpu_apps import GpuApps
 from .graph import STAGE_WHITE
@@ -1002,7 +1004,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = readback = controller_readback = collector = None
+        previews = readback = controller_readback = frame_log = collector = None
         try:
             host.clock.held = self.hold_clock
             self.host = host
@@ -1057,15 +1059,20 @@ class App:
             def each_frame(n):
                 self.frame = n
                 self.watchdog.beat()
+                host.mark("running the page's requests")
                 self._run_jobs()
+                host.mark("drawing the shaders' pictures")
                 self.shader_thumbs.step(host)   # none while an Output is on air
+                host.mark("sending values to the controllers")
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
                 if self.oscquery is not None:
                     self.oscquery.tick()
+                host.mark("reading the Viewers back")
                 self._viewers(host, readback, n)
                 self.controller_feed.request(controller_readback, host, n)
                 if preview_frame(n):
+                    host.mark("reading the previews back")
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
                 if host.graph is not cost_seen[0]:      # a patch loaded, or this one at a new canvas
@@ -1081,13 +1088,17 @@ class App:
             collector = Collector(on_air=lambda: bool(host.shown_outputs())     # (a Spout or Syphon one may be shown)
                                   or any(o.get("sending") for o in host.sends.status.values()))
             collector.tidy()                    # no frame has run yet, so it costs none
+            frame_log = FrameLog(os.path.join(logfile.folder(self.folder), FRAME_LOG), host)
+            frame_log.start(f"MagicLumenSynth {APP_VERSION}, {host.renderer}")
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
-                     meter=self.meter, before_frame=before_frame, collector=collector)
+                     meter=self.meter, before_frame=before_frame, frame_log=frame_log, collector=collector)
         except Exception:
             log.exception("the frames stopped")
             raise
         finally:
             self.watchdog.stop()
+            if frame_log is not None:
+                frame_log.close()
             if collector is not None:
                 collector.close()
             self._ready.set()
