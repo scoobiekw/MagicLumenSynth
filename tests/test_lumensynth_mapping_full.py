@@ -127,6 +127,7 @@ def test_view_mapping_fills_the_window_with_and_without_a_mapping(app):
         assert page.shown("#blackoutBadge")
         assert page.js("$('blackoutBadge').getBoundingClientRect().bottom <= innerHeight")
         page.key("B", "KeyB", 66, modifiers=CTRL | SHIFT)
+        page.until("$('blackoutBadge').hidden")                 # its line goes too, and the buttons below move up (#986)
 
         # Esc: not out of a mask being drawn, then back to the panes
         page.press("[...document.querySelectorAll('#mapping .map-left button')].find(b => b.textContent === 'Draw mask')")
