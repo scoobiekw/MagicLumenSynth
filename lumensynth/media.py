@@ -33,6 +33,10 @@ still image is one frame (duration 0). An audio file is decoded whole, as float3
 (at most AUDIO_LIMIT seconds).
 
 Frames are RGBA uint8, top row first, sRGB, straight alpha: what shaders/LumenSource.glsl reads.
+Opened with `blocks`, for a card that takes them (pixel_upload.takes_blocks), a HAP clip's frames are
+instead the compressed blocks in the file (hap.py), which the card decodes to the same picture: no
+decoding here but Snappy's, and a quarter of the upload. A frame that doesn't read so, and a kind
+of HAP that hap.py doesn't take, comes as RGBA from FFmpeg, like every other codec's.
 """
 import bisect
 import logging
@@ -44,6 +48,9 @@ import time
 import wave
 
 import numpy as np
+
+from . import hap
+from . import pixel_upload
 
 log = logging.getLogger(__name__)
 
@@ -238,9 +245,10 @@ class Media:
     """A file being opened, then open (see the module docstring). Every method but the
     attributes is for the Player's thread, or tests, once `ready`."""
 
-    def __init__(self, path, fps=30.0):
+    def __init__(self, path, fps=30.0, blocks=False):
         self.path = path
         self.fps = float(fps) if fps and fps > 0 else 30.0
+        self.blocks = blocks        # whether frame() may give pixel_upload.Blocks; once open, whether it does
         self.ready = threading.Event()
         self.error = None
         self.kind = None
@@ -255,6 +263,7 @@ class Media:
         self._pts = []
         self._index = {}            # pts -> frame index
         self._decoded = None        # the decoder after the last frame read, and that frame's index
+        self._reading = None        # the same of the packets read without decoding (Blocks)
         self._files = []
         self._still = None
         self.closed = False
@@ -312,7 +321,13 @@ class Media:
     def _open_video(self, container):
         stream = container.streams.video[0]
         base = stream.time_base
-        packets = [(p.pts, p.is_keyframe) for p in container.demux(stream) if p.pts is not None]
+        ctx = stream.codec_context
+        packets, blocks = [], self.blocks and ctx.name == "hap"
+        for p in container.demux(stream):
+            if p.pts is not None:
+                if blocks and not packets:
+                    blocks = hap.readable(p)
+                packets.append((p.pts, p.is_keyframe))
         if not packets:
             container.close()
             self.error = "no frames in it"
@@ -327,7 +342,7 @@ class Media:
         step = 1.0 / float(rate) if rate else (self.times[-1] / max(1, len(self.times) - 1) if len(self.times) > 1 else 1 / 30)
         self.duration = self.times[-1] + step if len(self.times) > 1 else 0.0
         self.intra = all(key for _, key in packets)
-        ctx = stream.codec_context
+        self.blocks = blocks and self.intra
         self.codec = NAMES.get(ctx.name, ctx.name)
         self.size = (ctx.width, ctx.height)
         stream.thread_type = "AUTO" if not self.intra else "SLICE"
@@ -380,6 +395,12 @@ class Media:
     def frames(self):
         return len(self.times) if self.kind in ("video", "sequence", "still") else 0
 
+    @property
+    def frame_bytes(self):
+        """What a frame takes in memory."""
+        w, h = self.size or (1, 1)
+        return pixel_upload.blocks_bytes(pixel_upload.BC3, (w, h)) if self.blocks else w * h * 4
+
     def index_at(self, seconds):
         """The frame showing at `seconds` into the file."""
         if self.frames <= 1:
@@ -387,8 +408,9 @@ class Media:
         return max(0, min(self.frames - 1, bisect.bisect_right(self.times, seconds) - 1))
 
     def frame(self, n, keep=None):
-        """Frame n as RGBA uint8. keep(i, frame) is called with each frame decoded on the way
-        (a long-GOP stream decodes from the keyframe before n)."""
+        """Frame n as RGBA uint8, or as pixel_upload.Blocks (see the module docstring). keep(i,
+        frame) is called with each frame decoded on the way (a long-GOP stream decodes from the
+        keyframe before n)."""
         if self.kind == "still" and self._still is not None:
             return self._still[1]
         if self.kind == "sequence":
@@ -397,9 +419,30 @@ class Media:
             image = _load_image(self._files[n])
             self._still = (n, image)
             return image
+        if self.blocks:
+            try:
+                return self._blocks(n)
+            except hap.Damaged as e:        # FFmpeg may yet make something of it, or say what is wrong
+                log.info("Media %s: frame %d: %s", self.path, n, e)
         return self._video_frame(n, keep)
 
+    def _blocks(self, n):
+        """Frame n's packet, read and unpacked (hap.Damaged if it isn't there, or isn't right)."""
+        want, self._decoded = self._pts[n], None        # this moves the file on under the decoder
+        reading, self._reading = self._reading, None
+        if reading is None or reading[1] != n - 1:
+            self._container.seek(want, stream=self._stream, backward=True, any_frame=False)
+            reading = (self._container.demux(self._stream), None)
+        for packet in reading[0]:
+            if packet.pts is not None and packet.pts >= want:
+                if packet.pts > want:
+                    break
+                self._reading = (reading[0], n)
+                return hap.blocks(packet, self.size)
+        raise hap.Damaged("it isn't where the file says")
+
     def _video_frame(self, n, keep):
+        self._reading = None
         want = self._pts[n]
         decoded = self._decoded
         key = self._keys[max(0, bisect.bisect_right(self._keys, want) - 1)]
@@ -447,9 +490,10 @@ class Media:
             self._container = None
 
 
-def open_media(path, fps=30.0, wait=False):
-    """A Media for `path`, opening on a thread of its own (wait: here, now)."""
-    media = Media(path, fps)
+def open_media(path, fps=30.0, wait=False, blocks=False):
+    """A Media for `path`, opening on a thread of its own (wait: here, now). `blocks`: its frames may
+    be pixel_upload.Blocks."""
+    media = Media(path, fps, blocks)
     if wait:
         media.open()
     else:
@@ -468,10 +512,10 @@ class Player:
 
     def __init__(self, media):
         self.media = media
-        self.cache = {}             # frame index -> RGBA
+        self.cache = {}             # frame index -> RGBA, or Blocks
         self.wanted = None          # (index, heading)
         self.kept = frozenset()     # the frames a loop goes round to: never dropped
-        self.shown = None           # (index, RGBA): what latest() last gave
+        self.shown = None           # (index, frame): what latest() last gave
         self.error = None
         self._lock = threading.Condition()
         self._stop = False
@@ -479,8 +523,7 @@ class Player:
         self._thread.start()
 
     def _capacity(self):
-        w, h = self.media.size or (1, 1)
-        return max(CACHE_MIN, min(CACHE_MAX, CACHE_BYTES // max(1, w * h * 4)))
+        return max(CACHE_MIN, min(CACHE_MAX, CACHE_BYTES // max(1, self.media.frame_bytes)))
 
     def want(self, n, heading=1, wraps_to=None):
         with self._lock:
@@ -490,7 +533,7 @@ class Player:
                 self._lock.notify()
 
     def latest(self):
-        """(index, RGBA) of the frame wanted if decoded, else the nearest cached to it, else
+        """(index, frame) of the frame wanted if decoded, else the nearest cached to it, else
         the last shown; None before the first."""
         with self._lock:
             if self.wanted is not None and self.cache:
