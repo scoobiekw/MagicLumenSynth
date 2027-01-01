@@ -218,7 +218,7 @@ class TestThePane:
             for kind in ("mousePressed", "mouseReleased"):
                 pane.page.call("Input.dispatchMouseEvent", type=kind, x=at[0], y=at[1], button="left", clickCount=n)
             if n == 1:
-                pane.shows({"rings": "open"}, seconds=0.7)
+                pane.shows({"rings": "open"})
         assert pane.until(lambda: pane.page.evaluate("document.querySelector('#instances .box[data-id=rings] input.rename')?.value") == "Rings")
 
     def test_what_is_wrong_shows_on_a_line_and_a_quick_click_away_wins(self, app, pane):
