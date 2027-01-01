@@ -11,6 +11,7 @@ Outputs renamed, no Full Screen window; the patch file is read, never written.
     python tools/fader_sweep.py --moves "comp/opacity1:1:0"            # any float, from its first value to its second
     python tools/fader_sweep.py --media clip1=a.mov,clip2=b.mov --set side_a_src1/program=1,side_b_src1/program=2
     python tools/fader_sweep.py --viewers 640x360 --gpu --json out.json
+    python tools/fader_sweep.py --lines 30                             # and which functions and lines the time is in
     python tools/fader_sweep.py --stages                               # and which steps the slow frames spend it in
     python tools/fader_sweep.py --fps 1000                             # unpaced: the card at full clock
 
@@ -111,6 +112,73 @@ class Plan:
         return n, name, t - at, k
 
 
+class Sampler(threading.Thread):
+    """Where the frame thread is while it works on a frame, looked at from a thread of its own about
+    a thousand times a second (sys._current_frames): each look counts the line the frame thread is
+    at, a call into C included (the line's own time), and every function on its stack (the
+    function's time with what it calls). A share of the looks is a share of the frame's time: cProfile
+    can't say this, since on Python 3.12 it counts every thread. The interpreter switches threads
+    every 0.2 ms meanwhile, so a look lands close to when it was asked for. A call into C that keeps
+    the interpreter (moderngl's, SpoutGL's, cyndilib's) can't be looked at while it runs: its time
+    lands on the line where the interpreter is next let go, usually the line after the call. So read
+    a line's time as "this line or the call just before it", and a function's time as exact."""
+
+    def __init__(self, thread, every=0.0005):
+        super().__init__(name="fader-sweep-sampler", daemon=True)
+        self.thread, self.every = thread, every
+        self.working = False            # the frame thread is inside a frame's work
+        self.looks = []                 # (when, the line, the functions on the stack)
+        self.stop = threading.Event()
+
+    def run(self):
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(0.0002)
+        try:
+            while not self.stop.wait(self.every):
+                if not self.working:
+                    continue
+                frame = sys._current_frames().get(self.thread)
+                if frame is None or not self.working:
+                    continue
+                line = (frame.f_code.co_filename, frame.f_lineno, frame.f_code.co_name)
+                stack = set()
+                while frame is not None:
+                    stack.add((frame.f_code.co_filename, frame.f_code.co_firstlineno, frame.f_code.co_name))
+                    frame = frame.f_back
+                self.looks.append((time.perf_counter(), line, stack))
+        finally:
+            sys.setswitchinterval(interval)
+
+
+def where(path):
+    """A source file's path as the tables show it: from the repository, or from its package."""
+    path = path.replace("\\", "/")
+    root = fp.ROOT.replace("\\", "/") + "/"
+    if path.startswith(root):
+        return path[len(root):]
+    return path.split("site-packages/")[-1].split("/Lib/")[-1]
+
+
+def looks_table(looks, frames, most):
+    """{"lines": [[ms a frame, "file:line function"]], "functions": [...]} of the `most` biggest, from
+    the looks that fell in `frames`: a share of the looks times the frames' mean work."""
+    if not looks or not frames:
+        return None
+    ms = 1000 * sum(f["work"] for f in frames) / len(frames) / len(looks)
+    lines, functions, files = {}, {}, {}
+    for _, line, stack in looks:
+        lines[line] = lines.get(line, 0) + 1
+        files[where(line[0])] = files.get(where(line[0]), 0) + 1
+        for fn in stack:
+            functions[fn] = functions.get(fn, 0) + 1
+
+    def top(counts):
+        rows = sorted(counts.items(), key=lambda kv: -kv[1])[:most]
+        return [[round(n * ms, 3), f"{where(path)}:{line} {name}"] for (path, line, name), n in rows]
+    by_file = sorted(((round(n * ms, 3), name) for name, n in files.items()), reverse=True)[:most]
+    return {"looks": len(looks), "files": by_file, "lines": top(lines), "functions": top(functions)}
+
+
 class Hand(threading.Thread):
     """The hand on the faders: sends each part's values from a thread of its own."""
 
@@ -194,17 +262,21 @@ class Collections:
 
 
 class ReadCost(FrameCost):
-    """live.FrameCost, keeping each frame's GPU time: {frame: seconds}."""
+    """live.FrameCost, keeping each frame's GPU time, {frame: seconds}, and each instance's passes'
+    in it, {frame: {instance id: seconds}} (an instance that held its picture counts as what its
+    pass cost when it last drew, as the Canvas wizard counts it)."""
 
     def __init__(self, ctx):
         super().__init__(ctx, frames=1)
-        self.by_frame, self._n = {}, 0
+        self.by_frame, self.passes, self._n = {}, {}, 0
 
     def begin(self):
         self._gpu.clear()
+        read = self._pending[0] if len(self._pending) >= self.lag else ()
         super().begin()
         if self._gpu:
             self.by_frame[self._n - self.lag] = self._gpu[-1]
+            self.passes[self._n - self.lag] = {key: self._last[key] for key, _ in read if key in self._last}
         self._n += 1
 
 
@@ -278,10 +350,13 @@ def measure(args, host, moves):
     frames, collections, clocks, stop, steps = [], Collections(), [], threading.Event(), fp.Timers()
     steps.thread = threading.get_ident()
     cost = ReadCost(host.ctx) if args.gpu else None
+    sampler = Sampler(threading.get_ident()) if args.lines else None
     state = {"made": host.pool.made, "programs": host.programs.compiled, "ran": set()}
 
     class Meter(fp.Meter):
         def add(self, start, end):
+            if sampler is not None:
+                sampler.working = False
             g = host.graph
             ran = set(g.ran)
             drew = {i for i in ran if i not in g.held}
@@ -297,6 +372,8 @@ def measure(args, host, moves):
 
     def set_time(self, seconds):
         meter.begin()
+        if sampler is not None:
+            sampler.working = True
         if cost is not None:
             cost.begin()
         if viewers is not None:
@@ -313,6 +390,8 @@ def measure(args, host, moves):
     gc.callbacks.append(collections)
     threading.Thread(target=clock_log, args=(stop, clocks), daemon=True).start()
     hand.start()
+    if sampler is not None:
+        sampler.start()
     if args.stages:
         wrap_steps(steps)
         inner_plain, inner = inner, Host.__dict__["set_time"]
@@ -334,6 +413,9 @@ def measure(args, host, moves):
     finally:
         hand.stop.set()
         stop.set()
+        if sampler is not None:
+            sampler.stop.set()
+            sampler.join(1.0)
         Host.set_time = inner_plain
         steps.undo()
         gc.callbacks.remove(collections)
@@ -345,11 +427,12 @@ def measure(args, host, moves):
         for n, s in cost.by_frame.items():
             if 0 <= n < len(frames):
                 frames[n]["gpu"] = s
-    return results(args, host, plan, frames, collections.rows, clocks, hand, t0)
+                frames[n]["passes"] = cost.passes.get(n, {})
+    return results(args, host, plan, frames, collections.rows, clocks, hand, t0, sampler.looks if sampler else [])
 
 
 # ---------------------------------------------------------------- results
-def results(args, host, plan, frames, collected, clocks, hand, t0):
+def results(args, host, plan, frames, collected, clocks, hand, t0, looks=()):
     period = 1.0 / args.fps
     for f, after in zip(frames, [*frames[1:], None]):
         f["interval"] = after["start"] - f["start"] if after is not None else None
@@ -384,7 +467,23 @@ def results(args, host, plan, frames, collected, clocks, hand, t0):
             if args.stages:
                 parts[name]["steps"] = steps_table(some)
         worst = sorted(mine, key=lambda f: -f["work"])[:args.worst]
-        out["moves"][spec] = {"parts": parts, "worst": [
+        where_at = {}
+        for label, names in (("at the ends", ("low", "high")), ("in the fade", ("sweep", "middle"))):
+            some = [f for f in mine if f["part"] in names]
+            spans = [(f["start"], f["start"] + f["work"]) for f in some]
+            inside = [look for look in looks if any(a <= look[0] <= b for a, b in spans)] if looks else []
+            if inside:
+                where_at[label] = looks_table(inside, some, args.lines)
+        card = {}
+        for label, names in (("at the low end", ("low",)), ("in the fade", ("sweep", "middle")), ("at the high end", ("high",))):
+            some = [f["passes"] for f in mine if f["part"] in names and f.get("passes")]
+            if some:
+                ids = {i for passes in some for i in passes}
+                rows = sorted(((1000 * sum(p.get(i, 0.0) for p in some) / len(some), i) for i in ids), reverse=True)
+                card[label] = {"passes": round(sum(len(p) for p in some) / len(some), 1), "ms": round(sum(ms for ms, _ in rows), 3),
+                               "by_instance": [[round(ms, 3), i, host.graph.instances[i].manifest.id if i in host.graph.instances else ""]
+                                               for ms, i in rows[:args.gpu_rows]]}
+        out["moves"][spec] = {"parts": parts, "where": where_at, "card": card, "worst": [
             {"work_ms": round(1000 * f["work"], 2), "cpu_ms": round(1000 * f["cpu"], 2), "part": f["part"], "into": round(f["into"], 2),
              "drew": f["drew"], "woke": f["woke"], "textures": f["made"],
              "programs": f["compiled"], "gc_ms": f["gc"],
@@ -446,6 +545,16 @@ def show(out):
                 print(f"   steps, {name}: ms in the faster half | in the slowest tenth | calls   (each includes those it calls)")
                 for step, (fast, slow, calls) in p["steps"].items():
                     print(f"     {fast:8.3f} |{slow:8.3f} |{calls:7.1f}   {step}")
+        for label, c in move["card"].items():
+            print(f"   {label}, the card's ms a frame by instance: {c['ms']:.2f} in {c['passes']} passes")
+            for ms, inst, module in c["by_instance"]:
+                print(f"     {ms:8.3f}   {inst} ({module})")
+        for label, table in move["where"].items():
+            for kind, what in (("files", "the lines' own time, summed"), ("functions", "with what they call"),
+                               ("lines", "their own time, a call into C included")):
+                print(f"   {label}, ms a frame by {kind[:-1]} ({what}; {table['looks']} looks)")
+                for ms, name in table[kind]:
+                    print(f"     {ms:8.3f}   {name}")
         for f in move["worst"]:
             print(f"     {f['work_ms']:7.2f} ms ({f['cpu_ms']:.2f} CPU) {f['part']} at {f['into']:.2f} s, drew {f['drew']}"
                   + (f", {f['textures']} textures or framebuffers made" if f["textures"] else "")
@@ -489,6 +598,9 @@ def main(argv=None):
                     f"display's refresh, on the display of this name (which it covers), or {SMALL!r}: in a small window in the corner of the "
                     "first display. Without it a Full Screen is swept as a Video Out")
     ap.add_argument("--stages", action="store_true", help="time the frame's steps too, in the usual frames and in the slowest tenth")
+    ap.add_argument("--lines", type=int, default=0, metavar="N", help="say where the frame thread's time goes: its N biggest functions and "
+                    "lines, at the ends and in the fade, from looking at it about a thousand times a second")
+    ap.add_argument("--gpu-rows", type=int, default=12, help="with --gpu: how many instances to list by the card's time (default 12)")
     ap.add_argument("--worst", type=int, default=4, help="how many of a move's worst frames to explain (default 4)")
     ap.add_argument("--json", help="write the results to this file")
     args = ap.parse_args(argv)

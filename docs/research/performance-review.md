@@ -1,6 +1,6 @@
 # A performance review: fader moves, hot paths and the founding decisions
 
-Research and recommendation, 2027-01-01, for the maintainer to decide on. Nothing in the app was
+Research, 2027-01-01, for the maintainer to decide on. Nothing in the app was
 changed: the fixes below were tried as throwaway prototypes patched in at run time, to get real
 numbers. The code was read at `81eccd6a`. The question:
 
@@ -17,44 +17,48 @@ below).
 
 ## The short answer
 
-**The frame's own work is small. The frame drops come from the frame thread waiting for something
-else**: the graphics card, another thread, a camera that isn't there, the garbage collector. With
-those waits taken out, the show patch's frame is 5 to 10 ms at 1080p on the dev PC, in a fade or
-out of one. With them in, the same frame has a p95 of 18 to 38 ms and a worst of 40 to 60.
+This is a review, not a fix list: nothing should be built from it until the show laptop has been
+measured and the choices in Part 3 are decided.
 
-What was measured, in the order it matters for a show like that night's:
+**A frame has three costs, and each one goes back to an early choice.** The show patch, two
+cameras, an NDI source and shaders, mid-crossfade, 1080p30, on the dev PC:
 
-1. **The Full Screen output doubles the slow frames.** Its picture goes to its window over Spout,
-   and the window is drawn by a second thread with a GL context of its own. Mid-fade on the show's
-   mix of sources, p95 is 18 to 30 ms with the Full Screen as it is, against 10 to 12 ms with a
-   plain Video Out. Drawn on the frame thread in a window that shares the host's context (the way a
-   Mapping's projector window is drawn already), p95 is 11 to 13 ms.
-2. **A fade doubles the work, and the first step of it is a hitch.** Both sides draw in full from
-   the first step to the last: 31 instances draw at either end and 48 in between. The step that
-   wakes a side is one frame of 22 to 25 ms.
-3. **A camera that isn't connected stops the frame for about 20 ms every 2 seconds.** Each retry
-   makes the frame thread wait for the camera list.
-4. **The Spout send waits for the card to finish the frame**: 11 ms at the median and 26 ms at p95
-   at 30 fps, where the card has clocked itself down. Sending last frame's picture at the start of
-   the next frame took a crossfade over four clips from 15-21 ms to 7 ms at the median and from
-   29-38 ms to 12 ms at p95. (This helps Video Out. It does not help the Full Screen as it is.)
-5. **With the page open, the garbage collector pauses every thread for 13 to 17 ms** once or twice
-   every few seconds. Freezing the loaded patch's objects (one call) cut the pause to 2 to 4 ms.
-6. **ProRes 4444 costs 50 to 76 ms of CPU a frame to decode**, HAP Alpha 6 to 8. Five ProRes clips
-   mid-fade overload eight cores, with frames of 55 to 118 ms. HAP frames handed to the card as
-   the compressed textures they already are took the same crossfade from 21 ms to 7.
+| Cost | How much | The early choice behind it |
+|---|---|---|
+| Python deciding what to draw | about 5 ms of the frame thread's 8 to 9.6 ms (54 to 63 percent; 68 percent in the bundled instrument) | the walk works everything out again every frame, for all 119 instances and 2,070 parameters |
+| The graphics card drawing it | 4.1 ms for 18 passes at full clocks, 8.5 ms at the clocks it falls to at 30 fps | a wire is a canvas-size picture and a module is a full-screen pass; the frame is paced by sleeping, so the card idles |
+| Waiting | slow frames (p95) of 18 to 38 ms, worst 40 to 60 | one lock and one interpreter for every thread; pictures leave through Spout, even to the app's own window; sources are read inside the walk |
 
-**The decisions.** Python, OpenGL 3.3 through moderngl, one pass per module, CPU decoding and the
-data model all hold up: a rewrite of any of them would save 1 to 3 ms a frame and none of the
-stalls. The decision that does not hold up is the **threading model as it has grown**: the frame
-thread shares the interpreter and the card with the Full Screen's thread, the page's server,
-decoders and device opens, and it waits for each of them. The rule to adopt is that nothing the
-frame thread does may wait for another thread or for the card. It can be reached in small steps,
-listed under "Proposed order of work".
+What the measurements say about each:
 
-**The one decision needed**: whether to rebuild the Full Screen output on the projector-window
-path (ticket 1 below). It is the largest single gain for a show that uses only the Full Screen,
-it is a medium-sized change, and it touches the one output the show depends on.
+1. **Python's share is larger than the earlier research found**, and larger than the first
+   version of this report said. It is not the language's speed so much as what the walk does:
+   it asks of every instance, every frame, whether it rests, cuts, holds or draws, and builds
+   every running instance's parameter values again. Compiling the same code (Cython, as the
+   release builds do) saves 0.4 to 0.6 ms of it. A walk that keeps its answers until something
+   changes them is estimated to save 3 to 4 ms, and has not been tried.
+2. **The card takes two to three times as long for the same passes at 30 fps as at 120**,
+   because it clocks down between frames: a pass that only copies its input costs 0.13 ms at
+   full clocks and 0.45 to 0.55 ms at 30 fps. Quality (8, 16 or 32 bits) made no measurable
+   difference and the canvas size little. The number of passes is the lever: at one end of the
+   crossfader 6 of the 11 passes drawn show their input unchanged, 3.9 of the card's 8.1 ms.
+3. **The frame drops are waits**: for the Full Screen's second thread (p95 10-12 → 18-30 ms),
+   for the card in the Spout send (11 ms median, 26 p95), for a camera that isn't connected
+   (20 ms every 2 s; the bundled instrument does this too on a PC without its camera), for the
+   garbage collector with a page open (13 to 17 ms), for the page's server to let go of the
+   interpreter.
+
+**What holds up**: OpenGL 3.3 through moderngl (about 60 microseconds of CPU a pass), 16-bit
+float pictures, CPU decoding as such (no hardware decoder takes HAP or ProRes), one process.
+
+**What does not**: the walk as an every-frame interpreter, a pass for every module whatever it
+does, sleep pacing that lets the card idle, every thread under one lock, Spout as the only way
+out, and sources copied on the frame thread. Part 3 takes each in turn: what it forced later,
+what it costs now, what could replace it, and whether that can be done in steps.
+
+**What is needed from the maintainer**: the laptop measurement below. It says whether the
+laptop is short of CPU, of card, or of neither, and that decides which choice to prototype
+first.
 
 ## How it was measured
 
@@ -77,6 +81,18 @@ it is a medium-sized change, and it touches the one output the show depends on.
 - **Repeats**: results here vary by 10 to 20 percent from run to run, and by more when the card
   changes its clocks. Where two runs exist, both are given as a range.
 
+- **Lines and functions**: `fader_sweep --lines N` looks at the frame thread about a thousand
+  times a second while it works (`sys._current_frames`) and counts the line it is at and every
+  function on its stack. cProfile can't do this: on Python 3.12 it counts every thread. A call
+  into C that keeps the interpreter lock is seen at the line after it, so the calls that matter
+  (Spout's send, NDI's copy, the upload) were also timed one by one. The looking itself adds
+  about 5 to 15 percent to a frame.
+- **The card's time by instance**: `fader_sweep --gpu` keeps the timer query the app already
+  puts round each instance's passes. An Output's encode is not inside one.
+- **Compiled code**: `tools/compile_graph.py` built `graph`, `params`, `routers` and `on_air`
+  with Cython 3.3 into a scratch copy, and the same sweep ran from it, turn about with the
+  plain one.
+
 Two mixes of sources were used:
 
 - **Clips**: four 1080p30 clips, two a side, and a fifth as the logo. HAP Alpha or ProRes 4444.
@@ -85,7 +101,145 @@ Two mixes of sources were used:
   no clips. The cameras were virtual cameras and the NDI source was full NDI at 1080p30, not
   NDI|HX: see "What could not be measured".
 
-## Part 1: what a fader move costs
+## Part 1: where a frame's time goes, level by level
+
+The show patch with the show's mix of sources, a Video Out, 1080p30, host alone. "At the ends"
+is the crossfader at rest on either side, "in the fade" the sweep and the held middle.
+
+### The frame thread, by kind of work
+
+From 1,028 looks at the ends and 1,503 in the fade. Each row is the lines' own time in that
+file, in ms a frame:
+
+| Where | at the ends | in the fade | What it is |
+|---|---|---|---|
+| `graph.py`, without its draw calls | 1.59 | 2.36 | the walk: which instances run, rest, cut or hold; wires followed; uniforms set |
+| `params.py` | 1.59 | 1.64 | every instance's glides, rates and modulators moved on; every running instance's values built |
+| `on_air.py` | 0.29 | 0.57 | what feeds an Output that is on air |
+| `manifest.py`, `routers.py`, `services.py`, `clock.py`, `host.py`, `cues.py` | 0.69 | 0.65 | lookups |
+| **Python deciding what to draw** | **4.2 (63%)** | **5.2 (54%)** | |
+| `receives.py` | 0.38 | 1.63 | NDI's copy of a frame out of the NDI library: 1.21 ms a new frame, timed apart |
+| `sends.py` | 0.82 | 1.20 | Spout's `sendTexture`: 1.60 ms median timed apart (`setFrameSync` after it: 0.00) |
+| `pixel_upload.py`, moderngl | 0.68 | 0.80 | a 1080p frame copied to the card: 0.46 ms; GL calls |
+| `graph.py` `_pass` | 0.29 | 0.54 | the draw calls of 11 to 18 passes |
+| **Calls that leave Python** | **2.2** | **4.2** | |
+| the frame | 6.65 | 9.59 | without the looking, the medians are 3.8 at the low end, 7.4 at the high end and 7.9 to 8.1 in the fade |
+
+The bundled Performance instrument, the same way: 3.8 ms at the ends and 4.7 in the fade, of
+which 2.6 and 3.1 ms are the same five Python rows (68 percent).
+
+### By function
+
+In the fade, with what each calls (ms a frame):
+
+| Function | ms | |
+|---|---|---|
+| `Host.run_frame` | 7.43 | |
+| `Graph._run_these` (every instance) | 5.73 | |
+| `Graph._hold_key` | 2.56 | 2.08 of it is NDI In and Camera In taking their frame, which they do from inside the walk |
+| `Graph._pass` | 2.09 | uniforms, binds, the draw |
+| an Output's `after` | 1.14 | 1.04 the Spout send |
+| `Host.set_time` | 1.09 | `Graph.advance` 0.95: all 119 instances' parameters move on, drawn or not |
+| `Graph.passes_through` and `resting` | 0.97 | asked again for every wire followed |
+| `on_air.sent` and `live_outputs` | 1.24 | |
+| `Graph.values` (`ParamValues.now`) | 0.60 | a new dict of every parameter for each instance that draws |
+| `Graph.through` | 0.60 | |
+| `Graph._describe`, `_cut`, `_neutral`, `_copy_loops` | 0.35 to 0.43 each | |
+
+The functions' own time, largest first: `NdiReceiver.latest` 1.28, `SpoutSender.send` 1.20,
+`ParamValues.advance` 0.63, `Graph._pass` 0.54, `ParamValues.now` 0.47, the walk's generator
+expressions 0.31, `_run_these` 0.26, `PixelUpload.write` 0.24, `ParamValues.modulated` 0.23,
+`_through` 0.19, `_set` 0.19.
+
+### Single lines
+
+Lines that are worth a look by themselves (in the fade, ms a frame):
+
+| Line | ms | What it does |
+|---|---|---|
+| `params.py:671-672` | 0.33 | `advance`: each glide looks its parameter up again to ask whether it runs per bar |
+| `params.py:687-695` | 0.40 | `now`: the loop over every parameter of every instance that draws |
+| `graph.py:1084` | 0.13 | `_run_these`: rests and bypassed asked once more for each instance |
+| `manifest.py:548` | 0.10 to 0.12 | `parameter()`: a miss in the dict falls to a search of every parameter, lowercasing each |
+| `receives.py:142` | 0.10 | a source's frame rate: a sum over its last frames' times, every frame |
+| `routers.py:35` | 0.07 to 0.12 | `routers.of`, asked of every instance several times a frame |
+| `graph.py:371` | 0.05 | an instance's `send`: a search of its services with `isinstance`, at each call |
+| `graph.py:907` | 0.09 to 0.19 | `_set`: every uniform written every pass, changed or not |
+
+Each is a tenth of a millisecond. Together the ones above are about 1.3 ms. They are symptoms
+of one choice (Part 3, the walk), and fixing them one by one would leave it in place.
+
+### Compiled against plain Python
+
+The same sweep from the Cython build, turn about with the plain one, two runs each:
+
+| Part | plain | compiled | saved |
+|---|---|---|---|
+| low end | 3.79 to 3.84 | 3.38 to 3.43 | 0.4 |
+| sweep | 8.07 to 8.10 | 7.43 to 7.52 | 0.6 |
+| middle | 7.87 to 7.97 | 7.25 to 7.34 | 0.6 |
+
+About 10 percent of the Python in those four files. Cython compiles this code as it is written:
+dicts, sets and generator expressions stay what they are. (A third plain run lost its NDI source
+and is left out.)
+
+### The graphics card, by instance
+
+The card's time for each instance's passes, ms a frame, paced at 30 fps and at 120:
+
+| | 30 fps | 120 fps |
+|---|---|---|
+| low end | 8.1 in 11 passes | 2.2 to 2.6 |
+| in the fade | 8.5 in 17.8 passes | 4.1 in 18.4 |
+| high end | 6.1 in 13 passes | 3.0 |
+| a Mixer or Geometry that shows its input unchanged (`mirror1_mix`, `side_a_fx`, `comp_geo`) | 0.45 to 0.55 each | 0.12 to 0.14 each |
+| the Plasma generator | 1.5 to 2.3 | 0.37 to 0.39 |
+| a Compositor with two layers | 0.5 to 0.8 | 0.30 to 0.34 |
+| a Geometry that moves its picture | 0.5 to 0.74 | 0.45 to 0.48 |
+| an NDI In or Camera In (its conversion pass) | 0.12 to 0.28 | 0.13 to 0.14 |
+
+- **The card is two to three times slower on the same work at 30 fps.** Between frames it has
+  nothing to do, and it lowers its clocks. The bundled instrument shows the same: 8.5 ms in the
+  fade for 10 passes, 3.2 ms of it one generator.
+- **Quality makes no measurable difference**: in the fade at 120 fps, 4.22 ms at Low (8 bits),
+  4.13 at Medium (16-bit float), 3.92 at High (32-bit float). At 30 fps the order was even
+  reversed (9.0, 8.5, 6.2): the heavier the work, the higher the card keeps its clocks.
+- **Canvas size makes little**: 1280x720 has 2.25 times fewer pixels and took 6.2 ms against
+  8.5 in the fade at 30 fps.
+- **Passes that change nothing.** At the low end, `crossfader`, `mirror1_mix`, `mirror2_mix`,
+  `mirror3_mix`, `side_a_fx` and `comp_geo` are drawn and, by the passes audit's reading of
+  the patch, show their input unchanged: 3.9 of the card's 8.1 ms at 30 fps, 0.74 of 2.4 at
+  120. (Not checked pixel by pixel.)
+- On the show laptop's card, taken as half as fast, the fade's passes would be 8 to 17 ms.
+  That is an estimate: "One measurement on the show laptop".
+
+### The control path
+
+One call at a time on the loaded patch, with no frames running:
+
+| Call | median | worst | Under `Host.lock` |
+|---|---|---|---|
+| one MIDI CC mapped to the crossfader (`MidiMap.message`) | 0.67 ms | 2.2 | yes |
+| one MIDI CC nothing is mapped to | 0.57 ms | 1.6 | yes: every message lists the patch's Triggers first (`host.py:1895`) |
+| `Host.controls()`, the full listing | 9.1 ms | 19.6 | yes |
+| `Host.patch()` | 1.3 ms | 2.1 | yes |
+| `Host.moving_controls()` | 0.74 ms | 0.9 | yes |
+| an OSC message | one batch a frame: 0.5 to 0.9 ms in `set_time` for all of them | | applied by the frame thread |
+
+A MIDI fader sends a hundred or more messages a second: 60 to 70 ms a second of the lock and
+the interpreter for each fader moving, about 2 ms a frame, taken from the frame thread at
+moments of its choosing. OSC was given its one batch a frame in #329. MIDI was not.
+
+### The page
+
+- **In the browser** (`tools/page_profile.py`, the show patch): 2.6 ms to render a poll, 4.1 at
+  worst, 47 polls in 6 s, 9,213 elements, 56 DOM writes for a poll in which nothing changed.
+  The browser's side is light.
+- **In the app**: each poll's state takes 9 to 20 ms of Python to build (40 to 70 at worst),
+  seven or eight times a second: 70 to 160 ms of every second in which the server's thread
+  holds the interpreter in 5 ms slices. Part 2, "The page", has what that does to the frames.
+
+## Part 2: what a fader move costs
 
 ### The path of one message
 
@@ -173,8 +327,8 @@ One run each. An effect's Mix or a Mirror costs a pass or two, under 1 ms. The l
 side (Crossfader, Master) are the ones that cost.
 
 The bundled instrument at 1080p, with its own pattern sources: 3.0 ms at rest, 3.6 in a crossfade
-(p95 5.6), 3.7 with four faders at once. Its frames show the same single spikes of 20 to 26 ms,
-which were not traced in that patch.
+(p95 5.6), 3.7 with four faders at once. Its frames show the same single spikes of 20 to 26 ms:
+its Camera In names a camera too, and on a PC without it the retry below stops a frame every 2 s.
 
 ### The show's mix, and the Full Screen
 
@@ -255,43 +409,212 @@ Two prototypes:
 With the shorter interval the page's state took twice as long to build (19 to 34 ms at the
 median): the frames got steadier at the page's expense. One run each.
 
-## Part 2: the hot paths, by group
+## Part 3: the early choices, and what each one forced
 
-One table, ranked by the time saved in the frames that were slow. "Measured" means a prototype or
-a timing in this review; "estimated" means code reading, mostly by the audits, with no timing.
-Sizes: S a day or less, M a few days, L a week or more.
+Each of these was right, or cheap, when it was made. Each then shaped what was built on it.
+In the order of what they cost a frame now:
+
+| Choice | What it forced later | Costs now | Verdict |
+|---|---|---|---|
+| A. The walk works everything out every frame | rest, cut, hold and on-air rules asked per instance per frame; parameters as Python objects moved on one by one | about 5 ms a frame of Python | **Change the walk, keep the language**: prototype a walk that keeps its answers |
+| B. A wire is a canvas-size picture, a module is a full-screen pass | a pass to show an input unchanged; the texture pool; pictures handed out when a side wakes; the rules in A, which exist to skip passes | 4 to 8.5 ms of card for 18 passes here; a 22-25 ms first step of a fade | **Keep the model, stop drawing passes that change nothing, prototype fusing** |
+| C. The frame is paced by sleeping | the card idles and clocks down; every wait for the card is two to three times longer | the card's 4.1 ms becomes 8.5 | **Check the driver's setting on the laptop first** |
+| D. One lock and one interpreter for every thread | the page, MIDI, decoders and device opens can each stop the frame | late frames; 13-17 ms collections; 0.67 ms a MIDI message | **Change**, in steps |
+| E. Pictures leave through Spout | the Full Screen got a second thread and GL context to receive its own picture; the send waits for the card | p95 10-12 → 18-30 ms with a Full Screen; 11 ms median in the send | **Change** for the app's own windows; defer the send for the rest |
+| F. Sources are read inside the walk | the frame thread copies every camera and NDI frame twice and waits for opens | 1.7 ms a 1080p source frame; 20 ms every 2 s for a missing camera | **Change**: the source's own thread fills the upload |
+| G. Clips are decoded on the CPU to RGBA | 8.3 MB a frame a clip across the bus; decoders compete with the frame for cores | 2.2-3.3 ms of uploads with four clips; ProRes overloads eight cores | **Keep** the decoding, **change** what is uploaded (HAP as BC3) |
+| H. The page asks for the whole state, often | a full build 7-8 times a second; Viewers read back from the card | 6 ms a frame and the pauses in D, with a page open | **Change**, smallest step first |
+| I. A patch pins its modules' versions | a fix to a module doesn't reach a saved patch: the show patch's Mixers are 0.1.0, which draw when landed | part of B's unchanged passes | **Keep** pinning; tell the performer when a pinned module has a cheaper version |
+| J. OpenGL 3.3 through moderngl | nothing that costs | 60 microseconds of CPU a pass | **Keep** |
+| K. 16-bit float pictures | 16.6 MB a wire | no measurable time | **Keep** |
+| L. One process | D | | **Keep** until D's steps are done, then measure again |
+
+### A. The walk works everything out every frame
+
+- **Then**: a dozen instances. Asking each "do you draw?" every frame was the simplest thing
+  that is always right.
+- **What it forced**: as patches grew, drawing everything became too slow for the card (B), so
+  the walk learned to skip: bypassed, resting, cuts, holds, what is on air (ADRs 0017 and
+  0018). Every one of those is a question asked again each frame of each instance, in Python,
+  with a memo that lasts one frame. Parameters are objects with a glide, a rate and a modulator
+  each, and all 2,070 are visited every frame.
+- **Now**: 5.2 ms of a 9.6 ms frame in the fade, 4.2 of 6.65 at rest, 2.6 to 3.1 of the bundled
+  instrument's 3.8 to 4.7. Almost none of the answers change from one frame to the next: in a
+  held fade nothing about the patch's shape changes at all.
+- **Options**:
+  1. *A walk that keeps its answers.* Work out the frame's plan (which instances draw, from
+     which pictures, with which uniforms) when a value crosses a point that changes it, a patch
+     edit lands or a source starts. Each frame: move on only the parameters that are moving,
+     write only the uniforms that changed, replay the plan. Estimated 3 to 4 ms saved in the
+     fade. In Python, and in steps (parameters first, then rest and cut, then on air). The
+     risk is the one ADR 0017 already names: an answer kept too long shows a stale picture.
+  2. *Compile what there is* (shipped, #699): 0.4 to 0.6 ms. Typed Cython for `params.py`
+     alone, which is arithmetic: perhaps 1 ms more, estimated.
+  3. *Rewrite the host's core* in Rust or C++: the same 4 to 5 ms ceiling as option 1, months
+     of work, and every module's service to carry across. Not before option 1 is tried.
+  4. *A newer Python*: 3.15's interpreter is 15 to 20 percent faster on its own benchmark,
+     about 0.7 ms here. Blocked by python-rtmidi (no wheel past 3.12) and glcontext.
+- **Verdict**: the earlier research (#646, #699) measured the starter rig, where this was 1 ms,
+  and concluded Python was not where the time goes. On a 119-instance patch it is more than
+  half the frame. Prototype option 1 on the bundled instrument before deciding anything about
+  the language.
+
+### B. A wire is a canvas-size picture, a module is a full-screen pass
+
+- **Then**: the simplest model a module author can hold, and the one ISF and the Resolume
+  plugins share.
+- **What it forced**: a module that has nothing to do still needs its output to exist, so it
+  either draws a copy or the walk routes around it (A's rules). A fade's first step hands out
+  32 to 43 pictures at once. Feedback, Delay and Viewers each keep more.
+- **Now**: the card's time is the number of passes, not their format or size. 18 passes mid-
+  fade; 6 of the 11 at rest change nothing. Loading this patch makes 155 pictures.
+- **Options**:
+  1. *Never draw a pass that changes nothing*: the newer Mixer and Compositor cut when landed
+     (I); an instance on a Re-entry wire can't rest (`graph.py:1630`). 0.7 ms of card at full
+     clocks, 3.9 at 30 fps clocks, at the low end here.
+  2. *Fuse runs of one-pixel-at-a-time modules* (colour, mix, key, level) into one shader built
+     when the plan is: up to 13 fewer passes mid-fade by the audit's count. Large, and it
+     wants A's plan first: a plan is where a fused shader would be built.
+  3. *Smaller pictures where nothing reads the full one*: little to gain, by the 720p run.
+- **Verdict**: keep the model. Do option 1 as fixes, prototype option 2 after A's.
+
+### C. The frame is paced by sleeping
+
+- **Then**: `run_live` sleeps until the next frame is due. It is simple and it doesn't depend
+  on a display.
+- **What it forced**: at 30 fps a frame's work is 8 ms in 33, so the card has nothing to do
+  three quarters of the time and lowers its clocks. Then everything that waits for the card
+  (E's send, a Viewer's readback, a Full Screen's swap) waits two to three times longer, and
+  the frames around a change of clocks are the slow ones: 29.9 ms at the median with the memory
+  clock at 810 MHz against 17.9 at 7000, in one sweep.
+- **Options**: the driver's "Prefer maximum performance" for the app (free, not tried here: a
+  driver setting of the maintainer's). Or the app keeps the card awake itself. Or frames paced
+  by the Full Screen's display. Only the first is cheap.
+- **Verdict**: measure the first on the laptop. If it steadies the frames it goes in the show
+  checklist and the release notes, and the app can set it for itself later (NVAPI).
+
+### D. One lock and one interpreter for every thread
+
+- **Then**: one frame thread and a page. A lock round the host was enough.
+- **What it forced**: every later thread (the OSC and MIDI inputs, the web controller, the
+  page's server, decoders, device opens, the Full Screen's window) shares the interpreter, and
+  most take the lock. OSC got one batch a frame (#329). The others didn't.
+- **Now**: frame starts up to 17 ms late with a page open; a full collection stops every
+  thread for 13 to 17 ms; a MIDI message holds the lock 0.67 ms; the page's state is 70 to
+  160 ms a second of interpreter.
+- **Options**, each a small step: MIDI applied as OSC is, one batch a frame. The collector
+  frozen after a load (13-17 → 2.5-3.9 ms, measured). A shorter switch interval (worst late
+  start 38-50 → 35-38 ms, measured). The page's state built from a snapshot the frame thread
+  hands over. Last, the page's server in a process of its own, which is L.
+- **Verdict**: change, in that order. The rule to write into CODING_STANDARDS.md: nothing the
+  frame thread does may wait for another thread.
+
+### E. Pictures leave through Spout
+
+- **Then**: Spout was the first output, and the Full Screen was built on it: a window that
+  receives the app's own sender needs no shared GL context.
+- **What it forced**: a second thread and context, both holding the interpreter while they
+  wait for the card; and a send that locks a Direct3D texture, which waits for everything the
+  card has queued.
+- **Now and options**: Part 2, "The show's mix, and the Full Screen". A Mapping's projector
+  window already does it the other way (`projectors.py`).
+- **Verdict**: change for the app's own windows. For Spout receivers, send a frame later or on
+  a fence, and decide the extra delay with the maintainer.
+
+### F. Sources are read inside the walk
+
+- **Then**: a source is a service of an instance, so it is asked for its frame when the walk
+  reaches it (`Service.hold_key`).
+- **What it forced**: the frame thread copies each NDI frame out of the NDI library (1.21 ms at
+  1080p), copies it again to the card (0.46 ms), and waits up to 50 ms for a device to open.
+- **Now**: 1.7 ms a new 1080p frame a source. Three 1080p sources at 30 fps would be 5 ms a
+  frame (the cameras here were 640x480, so that is an estimate).
+- **Options**: each source's own thread copies its frame straight into a buffer the card reads
+  (one copy, off the frame thread); the walk only asks "is there a new one?".
+- **Verdict**: change. It also removes the wait for an open.
+
+### G. Clips are decoded on the CPU to RGBA
+
+- No hardware decoder takes HAP or ProRes on an NVIDIA card; NVDEC's HEVC path drops alpha.
+  FFmpeg has a ProRes decoder on Vulkan compute since 8.1, of unknown speed on this generation
+  of card: watch it.
+- **HAP is a GPU texture format.** FFmpeg's decoder un-Snappies it and then decompresses BC3 to
+  RGBA on the CPU, and the app uploads 8.3 MB. Handing the card the BC3 blocks took the sweep's
+  median from 20.8 to 7.3 ms with no other change; the picture differs from FFmpeg's by 0.0006
+  on average (0.03 at most). The prototype read files without Snappy; the real thing needs a
+  Snappy decoder (cramjam has wheels and releases the interpreter lock).
+- **ProRes 4444 is the wrong codec for five clips at once**: 50 to 76 ms of CPU a 1080p frame
+  against 6.5 to 7.7 for HAP Alpha. `to_hap` is reported to have failed on the show laptop on
+  2026-12-31: if that pushed clips to ProRes, fixing it is a performance fix.
+- **NDI|HX** is decoded by the NDI runtime, on NVDEC where there is an NVIDIA card, so it shares
+  the card with the frame. Not measured: no HX source here.
+
+### H. The page asks for the whole state, often
+
+- The browser's side is light (2.6 ms a poll). The app's side is not: D.
+- A page costs frames even when nobody touches it: 6 ms a frame with ten Viewers.
+- Steps, in order: Viewers at 10 to 15 fps, or hidden, while an Output is on air. A fader move
+  that doesn't reopen the poll's slow parts. One readback for all the Viewers due on a frame.
+  Last, changes pushed over the socket the Viewer feed already has.
+
+### I. A patch pins its modules' versions
+
+- Pinning keeps a saved patch looking as it did. It also keeps it as slow as it was: the show
+  patch's Mixers and Compositors are 0.1.0 and the bundled instrument's are not.
+- Keep pinning. The page could say "a newer version of this module draws less" and offer it.
+
+### J, K, L. What holds
+
+- **OpenGL 3.3 through moderngl.** 1.1 ms of CPU for a frame's 18 passes and uploads. The waits
+  are in Direct3D's lock and the card's clocks, which Vulkan and wgpu share; wgpu cannot import
+  a shared Direct3D texture, so Spout would lose its zero-copy path. Newer GL calls are
+  reachable through ctypes on the same context, as `gl_sync.py` and the BC3 prototype do.
+  moderngl 6 is an incompatible beta that nothing here needs.
+- **16-bit float pictures.** No measurable time against 8 bits.
+- **One process.** Every wait in D has a cheaper cure than a second process. Measure again
+  after those.
+
+## Part 4: every change, ranked
+
+One table, ranked by time saved. "Measured" means a prototype or a timing in this review;
+"estimated" means worked out from a measured cost, or from code reading by the audits. Sizes:
+S a day or less, M a few days, L a week or more. Letters are Part 3's choices.
 
 | # | Change | Saves | Where | Basis | Size, risk |
 |---|---|---|---|---|---|
-| 1 | Full Screen drawn on the frame thread in a window sharing the host's context, no Spout hop | show's mix mid-fade: p95 18-30 → 11-13 ms, median 1 ms | waiting (card, other thread) | measured, small window | M, medium: its window, keys, start-up guard and display handling move |
-| 2 | Spout sends deferred: last frame's picture sent at the start of the next, this frame's work flushed at its end | clips mix: sweep median 15-21 → 7.3, p95 29-38 → 12.5, worst 42-59 → 29-34 | waiting (card) | measured, 3 runs | S, low: up to one frame more delay to Spout receivers (none if sent once a fence says the card is done) |
-| 3 | Never wait on the frame thread for a source to open | a 19-25 ms frame every 2 s, per missing camera | waiting (device) | measured | S, low |
-| 4 | HAP frames uploaded as the BC3 textures they are | clips mix: sweep median 20.8 → 7.3, p95 29 → 9; the copy a frame 0.53 → 0.16 ms a clip; 8.3 → 2.1 MB a frame | CPU and card | measured, on files without Snappy | M, medium: a Snappy decoder (cramjam), HAP and HAP Q too |
-| 5 | `gc.freeze()` after a patch loads and after an edit lands | each full collection 13-17 → 2.5-3.9 ms, with a page open | CPU, every thread | measured | S, low |
-| 6 | Viewers slowed or hidden on air; one readback for all that are due | a page with ten Viewers: median 6.9 → 13.0 ms on the fixed app; 22-29 → 30-42 ms on 2026-12-31 | CPU and card | measured | S for a setting, M to share readbacks |
-| 7 | Clip decoders: threads capped, below normal priority; HAP advised over ProRes 4444 for shows | five ProRes clips mid-fade: p95 35-38, worst 67-118 ms; a decode costs 50-76 ms of CPU a frame against 6.5-7.7 | CPU | measured (decoders in another process: median 29 → 9 ms at below normal priority) | S, low |
-| 8 | Waking a side: pictures only for the instances that will draw, and sources pre-rolled | the first step of a fade: 22-25 ms → an estimated 10-12 | CPU, card | the hitch is measured, the saving estimated | M, low |
-| 9 | Thread switch interval 0.5 ms | late frame starts with the page open: worst 38-50 → 35-38 ms | waiting (interpreter) | measured, 1 run | S, low: the page's own work slows |
-| 10 | The card kept at full clocks for the app (NVIDIA "Prefer maximum performance") | unknown; frames at the low memory clock took 30 ms against 18 | card | the effect is measured, the setting was not tried | none to try by hand |
-| 11 | NDI In: the capture off the frame thread, one copy not two | 1.0 ms a new NDI frame here, of it 0.25 the upload; estimated 0.5-0.9 saved | CPU | the cost is measured, the saving estimated | M, low |
-| 12 | Fewer passes: mixers repinned to 0.4.0 (a landed Mixer cuts: 4 passes), looped instances rest when neutral (2), no clear before an opaque full-screen draw, an ISF's result at Quality's depth | estimated 0.3-0.6 ms of card here, 0.6-1.2 on the laptop, and 250 MB a frame less memory traffic | card | estimated | S to M; landing zones change a fader's feel |
-| 13 | Per-frame Python: no tick for the 20 Media with no file, owners cached, `_instance` without its linear search, Compositor lists not re-sent | estimated 0.2-0.5 ms | CPU | estimated | S, low |
-| 14 | Control path: a MIDI message without the patch walk; no full listing for a Range, glide or clock message; a fader move that doesn't reopen the poll's slow parts; `last_patch.json` without indent | estimated 0.4-1 ms a MIDI message; 7 ms a full listing; 12-15 ms a poll against 6 | CPU, other threads | estimated | S to M, low |
-| 15 | Shaders: Edges 53 reads a pixel (8 would do at width 2), Feedback 23, RGB shift's per-frame constants | estimated 0.02-0.2 ms each while up | card | estimated | M; not bit-exact |
-| 16 | A frame log: every frame over its budget written down with what was different about it | nothing; it answers "what were the stalls" after a show | | | S, low |
+| 1 | A walk that keeps its answers (A) | 3 to 4 ms of every frame on the show patch, 2 on the bundled instrument | CPU | the cost is measured, the saving estimated | L, medium: stale pictures if an answer is kept too long |
+| 2 | Full Screen drawn on the frame thread in a window sharing the host's context (E) | show's mix mid-fade: p95 18-30 → 11-13 ms, median 1 ms | waiting | measured, small window | M, medium |
+| 3 | Spout sends that don't wait for the card (E) | clips mix: sweep median 15-21 → 7.3, p95 29-38 → 12.5, worst 42-59 → 29-34 | waiting | measured, 3 runs | S, low: up to one frame more delay to receivers |
+| 4 | The card kept at full clocks (C) | the same passes in 4.1 ms against 8.5; every wait for the card shorter | card | the effect is measured, the driver's setting was not tried | none to try by hand |
+| 5 | No pass that changes nothing (B, I) | 3.9 of the card's 8.1 ms at rest at 30 fps, 0.7 of 2.4 at full clocks | card | measured by instance; "changes nothing" is the audit's reading | S to M; landing zones change a fader's feel |
+| 6 | Never wait on the frame thread for a source to open (F) | a 19-25 ms frame every 2 s, per missing camera; in the bundled instrument too | waiting | measured | S, low |
+| 7 | HAP frames uploaded as the BC3 textures they are (G) | clips mix: sweep median 20.8 → 7.3, p95 29 → 9 | CPU and card | measured, on files without Snappy | M, medium |
+| 8 | Sources copied once, on their own threads (F) | 1.2 to 1.7 ms a new 1080p frame a source | CPU | the cost is measured, the saving estimated | M, low |
+| 9 | `gc.freeze()` after a patch loads (D) | each full collection 13-17 → 2.5-3.9 ms, with a page open | every thread | measured | S, low |
+| 10 | Viewers slowed or hidden on air; one readback for all that are due (H) | a page with ten Viewers: median 6.9 → 13.0 ms | CPU and card | measured | S for a setting, M to share readbacks |
+| 11 | Clip decoders capped and below normal priority; HAP advised over ProRes 4444 (G) | five ProRes clips mid-fade: p95 35-38, worst 67-118 ms | CPU | measured | S, low |
+| 12 | Waking a side: pictures only for the instances that will draw, sources pre-rolled (B) | the first step of a fade: 22-25 ms → an estimated 10-12 | CPU, card | the hitch is measured, the saving estimated | M, low |
+| 13 | MIDI applied once a frame, as OSC is (D) | 0.67 ms of the lock a message; about 2 ms a frame a moving fader | waiting | measured a message | S, low |
+| 14 | Fused one-pixel-at-a-time passes (B) | up to 13 passes mid-fade: an estimated 1.5 to 5 ms of card | card | estimated | L, high; after 1 |
+| 15 | Typed Cython for `params.py` (A) | an estimated 1 ms; nothing if 1 is done | CPU | estimated | M, low |
+| 16 | Thread switch interval 0.5 ms (D) | late frame starts with the page open: worst 38-50 → 35-38 ms | waiting | measured, 1 run | S, low: the page's own work slows |
+| 17 | The hot single lines of Part 1 | about 1.3 ms together; most of it gone if 1 is done | CPU | measured by line | S each, low |
+| 18 | The page's state from a snapshot; a fader move that doesn't reopen the poll's slow parts (D, H) | 70-160 ms a second of interpreter on another thread | waiting | the cost is measured | M, low |
+| 19 | Shaders: Edges 53 reads a pixel, Feedback 23, RGB shift's per-frame constants | estimated 0.02-0.2 ms each while up | card | estimated | M; not bit-exact |
+| 20 | A frame log: every frame over its budget written down with what was different about it | nothing; it answers "what were the stalls" after a show | | | S, low |
 
 Totals by group, mid-fade on the show patch on this PC:
 
 | Group | Items | Now | After |
 |---|---|---|---|
-| Waiting on the card or another thread | 1, 2, 3, 9, 10 | p95 18-38 ms, worst 40-60 | p95 11-13, worst 12-30 |
-| Media and sources | 4, 7, 8, 11 | 2.2-3.3 ms of uploads a frame with clips; a 22-25 ms first step; 55-118 ms frames with ProRes | under 1 ms of uploads for HAP; a first step of about 10 |
-| The page and its Viewers | 5, 6, 14 | 6 ms a frame and a 13-17 ms pause every few seconds | an estimated 2-3 ms and 3 ms pauses |
-| Passes and shaders | 12, 15 | 0.6 ms of CPU for 18 passes; the card's share is not known apart from the waits | an estimated 0.5-1 ms less on the laptop |
-| Python in the frame | 13 | about 3 to 4 ms a frame of Python and driver calls | an estimated 0.2-0.5 ms less |
+| Python deciding what to draw | 1, 15, 17 | 5.2 ms a frame | an estimated 1.5 to 2 |
+| The card | 4, 5, 14, 19 | 8.5 ms for 18 passes at 30 fps | 4.1 at full clocks; an estimated 2.5 to 3.5 with fewer passes |
+| Waiting | 2, 3, 6, 9, 13, 16, 18 | p95 18-38 ms, worst 40-60 | p95 11-13, worst 12-30 |
+| Sources and clips | 7, 8, 11, 12 | 1.7 ms a 1080p source frame; 2.2-3.3 ms of uploads with clips; a 22-25 ms first step | under 1 ms a frame; a first step of about 10 |
+| The page and its Viewers | 10, 18 | 6 ms a frame with a page open | an estimated 2-3 |
 
-The small savings do add up, to about 1 to 2 ms a frame (groups four and five, and the control
-path). The waits are ten times that, and only in the frames that drop.
+The first two groups are the frame's own work: together about 13.7 ms now, and an estimated 4 to
+5.5 after. The third is what made the drops.
 
 ### Ruled out
 
@@ -314,128 +637,6 @@ path). The waits are ten times that, and only in the frames that drop.
   thread, so its "4.1 ms in `_video_frame`" and "4.1 ms in `lock.acquire`" are the decode threads'
   time, not the frame's.
 
-## Part 3: the decisions
-
-| Decision | Verdict | Gain a frame | Cost to move | In steps? |
-|---|---|---|---|---|
-| Python for the frame loop | **Keep** | a rewrite: 1 to 3 ms, no stall removed | months, and every module's service | not needed |
-| OpenGL 3.3 through moderngl | **Keep**, and call newer GL through ctypes where it pays | Vulkan or wgpu: none measurable | a rewrite of every pass and service | yes: one call at a time, as fences are done |
-| One shader pass per module | **Keep**; cut the passes that copy first, then **prototype** fusing | 0.5 to 1 ms on the laptop, estimated | L for fusing, S for the cuts | yes |
-| Threading and process model | **Change** | the stalls: p95 from 18-38 ms to 11-13 | S to M a step | yes: tickets 1 to 5 |
-| The data model (patch, graph, parameters) | **Keep** | known hot spots only: under 1 ms | | |
-| CPU video decoding | **Keep** for decoding; **change** how HAP reaches the card | HAP: 13 ms mid-fade with four clips; ProRes: none to be had | M | yes |
-| The page and its polling | **Change**, smallest step first | 3 to 6 ms a frame and the pauses, with a page open | S for the first steps, L to stop polling | yes |
-
-### Python for the frame loop: keep
-
-- With the waits taken out, the frame thread uses 4.6 ms of CPU at rest and 6.2 mid-fade on the
-  show patch. 1.4 to 2.1 ms of that is copying clip frames, which no language makes faster. The
-  rest, 3 to 4 ms, is the walk, the services and the GL calls.
-- The graph walk is compiled already in the release builds (Cython, #699): 1.0 ms less on the rig
-  under load, 0.2 on a heavier patch. That measurement was not repeated on a quiet PC here. It no
-  longer decides anything: the ceiling for compiling or rewriting more is the 3 to 4 ms above,
-  and a realistic share of it is 1 to 2.
-- #646 found compiling not worth shipping and #699 shipped it. Both were right about the size: a
-  millisecond or less. Neither could see the waits, because both measured the frame's own work.
-- What Python does cost is the **interpreter lock**. Another thread that holds it (the page's
-  state build, a full collection, the Full Screen's Spout call) stops the frame thread. moderngl
-  and SpoutGL's send hold it through their calls, so a wait for the card is a wait for every
-  thread. That is an argument about threads, not about the language: next decision but two.
-- **Newer Python**: 3.15's Windows builds have a faster interpreter, 15 to 20 percent on its own
-  benchmark. That would be about half a millisecond here. python-rtmidi has no wheel past 3.12,
-  and glcontext none for 3.15. The free-threaded build also lacks cyndilib and OpenCV wheels. Not
-  now; replacing python-rtmidi is the step that would unblock it. Newer Python brings no shorter
-  GC pauses: the incremental collector was withdrawn after 3.14.4.
-
-### OpenGL 3.3 through moderngl: keep
-
-- A pass costs 35 microseconds of CPU (0.64 ms for 18). There is nothing for a thinner API to
-  save.
-- The waits are in the Direct3D lock Spout takes and in the card's clocks. Vulkan and wgpu have
-  the same card and a worse road to Spout: wgpu's C API cannot import a shared Direct3D texture.
-- What newer GL would give (persistent mapping, compressed uploads, fences) is reachable through
-  ctypes on the same context, as `gl_sync.py` does for fences. The BC3 prototype did exactly that.
-  macOS stops at GL 4.1, so each such call needs its 3.3 fallback.
-- moderngl 6 is a beta and an incompatible rewrite. Nothing here needs it.
-
-### One pass per module: keep, cut the copies, prototype fusing
-
-- Mid-fade the show patch makes 20 full-screen draws: 6 do real work, 8 work on one pixel at a
-  time, 6 copy their input unchanged (the audit's count, from the code). About 800 MB a frame
-  moves through the card's memory, 250 MB of it in the copies.
-- The CPU side of a pass is small. The card's side is memory traffic, and it matters most exactly
-  when the card has clocked its memory down, which is when frames were slow.
-- First the cheap cuts, none of which changes the model: the show patch pins Mixer 0.1.0 and
-  Compositor 0.1.0, which draw even when landed (0.4.0 cuts); an instance on a Re-entry wire can't
-  rest or cut (`graph.py:1630`, `1667`); a clear before every opaque draw; an ISF's last pass is
-  32-bit float whatever Quality says.
-- Fusing runs of pixel-at-a-time modules into one shader would remove up to 13 passes and 515 MB.
-  It is a large change with a high risk (every Viewer tap and hold rule crosses it). Prototype it
-  on the instrument's fixed chain before deciding.
-
-### Threading and process model: change
-
-Every stall measured was the frame thread waiting:
-
-| It waits for | How long | Seen in |
-|---|---|---|
-| the card, in the Spout send | 11 ms median, 26 p95, 35 p99 at 30 fps | every frame with a Spout sender |
-| the Full Screen's thread | p95 up from 10-12 to 18-30 ms | every frame with a Full Screen |
-| a camera's open | 19-25 ms every 2 s | a Camera In whose camera is missing |
-| a full collection | 13-17 ms | a page open |
-| the interpreter, held by the page's server | frame starts up to 17 ms late | a page open |
-| the decoders, for the CPU | frames of 55-118 ms | five ProRes clips |
-
-The rule: **the frame thread never waits for another thread or for the card.** Each step is small:
-
-1. Full Screen on the frame thread's own path (ticket 1).
-2. Opens never waited for (ticket 2).
-3. Sends deferred (ticket 5).
-4. The collector frozen after load (ticket 3).
-5. Decoders capped and below normal priority (ticket 8).
-6. Then, as a prototype: the page's state built from a snapshot the frame thread hands over, so
-   the server's thread never holds `Host.lock` or long stretches of the interpreter. A second
-   process for the page's server is the larger form of the same idea; measure the snapshot first.
-
-### The data model: keep
-
-- 119 instances, 48 running, cost about 1.5 ms of walk a frame. The model (instances, wires,
-  parameters, bare instances with no pictures, ADR 0017 and 0018) is what makes 71 of them free.
-- Its hot spots are lookups, not structure: `Host._instance` lowercases every id to find one
-  (`host.py:1823`), `moving_controls` walks 1,912 parameters 30 times a second for each adapter,
-  and any change that isn't a plain value makes a full listing (7 ms, documented). All are
-  estimates from reading; none was timed here.
-- Nested cue lists (#994) will add work per frame in `cues.py` and `host.py`: time
-  `_step_cues` in `fader_sweep --stages` when they land.
-
-### CPU decoding: keep it, change the upload
-
-- No hardware decoder takes HAP or ProRes on an NVIDIA card. FFmpeg has a ProRes decoder on Vulkan
-  compute since 8.1; its speed on this generation of card is unknown and PyAV's wheels may not
-  carry it. Watch it, don't build on it.
-- **HAP is a GPU texture format.** FFmpeg's decoder un-Snappies it and then decompresses BC3 to
-  RGBA on the CPU, and the app uploads 8.3 MB. Handing the card the BC3 blocks skips the second
-  half of the decode and three quarters of the upload. Measured: the sweep's median 20.8 → 7.3 ms
-  without any other fix; the picture differs from FFmpeg's by 0.0006 on average (0.03 at most).
-  The prototype read files encoded without Snappy; the real thing needs a Snappy decoder
-  (cramjam has wheels and releases the interpreter lock).
-- **ProRes 4444 is the wrong codec for five clips at once.** 50 to 76 ms of CPU a 1080p frame,
-  against 6.5 to 7.7 for HAP Alpha. Mid-fade with four clips and a logo that is 7 to 11 cores.
-  `to_hap` is reported to have failed on the show laptop on 2026-12-31: if that pushed clips to
-  ProRes, fixing it is a performance fix.
-- **NDI|HX** is decoded by the NDI runtime, on NVDEC where there is an NVIDIA card. It then
-  shares the card with the frame. Not measured: no HX source here.
-
-### The page and its polling: change, smallest step first
-
-- A page costs the show frames even when nobody touches it: 6 ms a frame with ten Viewers, a
-  13-17 ms pause every few seconds, and late frame starts.
-- Steps, in order: freeze the collector (S). Viewers at 10 to 15 fps, or hidden, while an Output
-  is on air, as a setting (S). A fader move that doesn't reopen the poll's slow parts (S to M).
-  One readback for all the Viewers due on a frame (M). Last, pushing changes over the socket the
-  Viewer feed already has, in place of the poll (L): only if the steps before it leave a cost
-  worth it.
-
 ## One measurement on the show laptop
 
 It needs nothing from this branch. In a PowerShell window, start this:
@@ -456,52 +657,55 @@ What each outcome would mean:
 
 | In `gpu.csv` or the log | Conclusion |
 |---|---|
-| `pstate` at P5 to P8 and the memory clock low while holding still, both jumping when the fade starts | the card idles at 30 fps and changes state mid-fade. Set "Prefer maximum performance" for the exe in the NVIDIA Control Panel and run it again: if the hitches go, that setting belongs in the show checklist, and ticket 5 matters more |
-| clocks high and steady, utilization under about 60 percent | the card is not the limit. The stalls are the waits inside the app: tickets 1, 2 and 3 |
+| `pstate` at P5 to P8 and the memory clock low while holding still, both jumping when the fade starts | the card idles at 30 fps and changes state mid-fade. Set "Prefer maximum performance" for the exe in the NVIDIA Control Panel and run it again: if the hitches go, that setting belongs in the show checklist, and choices C and E matter more |
+| clocks high and steady, utilization under about 60 percent | the card is not the limit. The stalls are the waits inside the app: choices D, E and F |
 | utilization near 100 percent, or the temperature over about 85 °C with the clocks falling | the laptop is at its limit or throttling: a smaller canvas or lower Quality, and check its power mode and that it is plugged in |
-| the log has "no camera called" or "isn't answering" lines from the show | the 2-second stall (ticket 2) happened that night |
+| the log has "no camera called" or "isn't answering" lines from the show | the 2-second stall (choice F) happened that night |
 | none of the above, and it still hitches | run `python tools/fader_sweep.py --patch <the patch> --size 1920x1080 --fps 30 --full-screen <the display's name> --stages` from a checkout of this branch: it names the step the slow frames are in |
+
+With the branch on the laptop, `python tools/fader_sweep.py --patch <the patch> --size 1920x1080 --fps 30 --gpu --lines 40`
+gives the laptop's own version of Part 1: Python's share, the card's time by instance, and the
+lines. If the card's time in the fade is near 15 ms, the card is the laptop's limit and B and C
+come first. If the frame thread's CPU time is, A does.
 
 ## Proposed order of work
 
-Draft tickets. None is published: issues in this repository are public, and the maintainer decides
-which to open.
+Nothing here is started, and no ticket is published: issues in this repository are public, and
+the maintainer decides which to open.
 
-1. **Full Screen draws on the frame thread.** Give `fullscreen_out` the projector-window path
-   (`projectors.py`): a window whose context shares the host's, drawn after the frame's sends,
-   swapped after `Host.lock` is let go. No Spout sender, no second thread. Keep its keys, its
-   start-up guard and its display names. Done when `fader_sweep --full-screen` shows p95 within
-   2 ms of a Video Out's.
-2. **The frame thread never waits for a source to open.** `Receives._receiver` waits
-   `OPEN_GRACE` only for a source's first open, never for a retry; better, not at all. Done when
-   a patch naming a missing camera has no frame longer for it.
-3. **Freeze the collector after a patch loads.** `gc.collect()` then `gc.freeze()` after a load
-   and after a live edit lands, off the frame's path. Done when a full collection with the page
-   open is under 5 ms.
-4. **A frame log.** Each frame over its budget is logged with its time, its CPU time, what woke,
-   what was made, a collection if one ran, and the slowest step. Cheap enough to leave on.
-5. **Spout sends that don't wait.** Send last frame's encoded texture at the start of the next
-   frame and flush at the end of this one; or send as soon as a fence says the card is done.
-   Decide the extra delay (up to one frame) with the maintainer.
-6. **Viewers on air.** A setting for the Viewers' rate while an Output is on air (or none), and a
-   fader move that doesn't reopen the poll's slow parts.
-7. **HAP as compressed textures.** Read HAP, HAP Alpha and HAP Q packets, un-Snappy them off the
-   frame thread, upload with `glCompressedTexSubImage2D`. Fall back to FFmpeg's decode where the
-   card has no BC3.
-8. **Clip decoders that leave room.** Cap FFmpeg's threads per clip, run them below normal
-   priority, and say in the Media docs that ProRes 4444 costs eight times HAP's CPU. Look at
-   `to_hap` on the show laptop.
-9. **Waking a side.** Pictures only for the instances that will draw (`graph.py:1071`), spares
-   reserved for a side, clips pre-rolled when a fader starts to move.
-10. **Fewer passes.** Mixers repinned in the show patch, looped instances allowed to rest, the
-    redundant clears, ISF depth.
-11. **NDI In off the frame thread.** Capture on the receiver's own thread, one copy into the
-    upload.
-12. **The control path, measured first.** Time a MIDI message, a full listing and a poll under a
-    fader sweep, then fix what is over 0.5 ms.
-13. **Prototypes, to decide on**: fused pixel-at-a-time passes; the page's state from a snapshot.
+**First, measure.**
 
-Tickets 1 to 4 are the ones to have before the next show. 2, 3 and 4 are a day each.
+1. The laptop measurement above.
+2. `fader_sweep --gpu --lines 40` on the laptop, once this branch is on it: the laptop's own
+   split between Python, the card and waiting. Everything after this depends on that split.
+
+**Then prototype the choices that cascade**, each as a throwaway that returns a number, the way
+the fixes in this review were tried:
+
+3. **A walk that keeps its answers** (A), on the bundled instrument: the parameters first
+   (move on only what moves, build values only when one changed), then rest and cut. It is the
+   largest item, and B's fusing and much of D sit on top of it.
+4. **Sources on their own threads** (F): an NDI In that fills the upload buffer from its
+   receiver's thread.
+5. **MIDI once a frame** (D).
+6. **The card's clocks** (C), if the laptop shows them moving: the driver's setting by hand.
+
+**Then the fixes**, as draft tickets, none before the steps above say which matter:
+
+7. Full Screen draws on the frame thread (E). Done when `fader_sweep --full-screen` shows p95
+   within 2 ms of a Video Out's.
+8. The frame thread never waits for a source to open (F).
+9. Freeze the collector after a patch loads (D).
+10. A frame log: each frame over its budget, with its time, its CPU time, what woke, what was
+    made, a collection if one ran, and the slowest step.
+11. Spout sends that don't wait (E), with the extra delay decided first.
+12. No pass that changes nothing (B, I): Mixers repinned in the show patch, looped instances
+    allowed to rest, the page saying when a pinned module has a cheaper version.
+13. Viewers on air (H).
+14. HAP as compressed textures (G).
+15. Clip decoders that leave room; `to_hap` on the show laptop (G).
+16. Waking a side (B).
+17. The walk, for real, if 3 earned it (A). Fused passes prototyped after it (B).
 
 ## Prototypes
 
@@ -519,6 +723,9 @@ sessions' shared notes folder (`performance-review-prototypes`), with the script
 | freeze | `gc.collect(); gc.freeze()` a few seconds after start |
 | switch interval | `sys.setswitchinterval(0.0005)` |
 | decoders elsewhere | five ProRes clips decoded in a second process, at normal and below normal priority |
+| calls apart | `sendTexture`, `setFrameSync`, NDI's `capture_video` and `get_array`, and the upload's two writes, each timed by itself |
+| control calls | `MidiMap.message`, `Host.controls`, `patch`, `triggers` and `moving_controls` timed on the loaded patch |
+| compiled copy | `tools/compile_graph.py` into a scratch folder, with Cython installed beside it, not in the project's environment |
 
 ## What could not be measured
 
@@ -527,10 +734,15 @@ sessions' shared notes folder (`performance-review-prototypes`), with the script
 - **NDI|HX.** The NDI source here was full NDI. HX is decoded on the card.
 - **Real UVC cameras.** The cameras here were virtual ones. Real ones decode MJPEG on threads.
 - **The Full Screen covering a display.** Its window was 480x270 px, on a 60 Hz display.
-- **The release build.** Everything ran from source, so the walk was plain Python.
+- **The release build.** Everything but the compiled comparison ran from source, so the walk
+  was plain Python: 0.4 to 0.6 ms more than a release build's.
+- **A walk that keeps its answers.** Its saving is an estimate: what is left of the Python
+  when the questions it asks every frame are asked only on a change. No prototype yet.
+- **Pixel-exact checks** that the passes called unchanged in Part 1 are.
 - **The card's power setting.** The driver's setting was not changed on this PC.
-- **MIDI.** No controller was attached; its per-message cost is an estimate.
-- **The bundled instrument with the prototypes**, and its 20 to 26 ms spikes.
+- **MIDI from a device.** No controller was attached: the message's cost was timed by calling
+  the mapping directly.
+- **The bundled instrument with the prototypes.**
 - **The whole app with the real Full Screen.** The Full Screen was measured on the host alone.
 
 ## Follow-ups noticed, not part of this
