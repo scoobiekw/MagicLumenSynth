@@ -1595,9 +1595,10 @@ class App:
         if graph is None:                               # no GL, or the app is stopping
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
                     "interface": dict(self.interface), "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches)}
+        selection = dict(self.selection)        # read before the boxes, so the one it names is among them
         kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
         try:
-            return self._state(host, kept)
+            return self._state(host, kept, selection)
         except ValueError:
             if host.graph is graph:
                 raise
@@ -1614,7 +1615,7 @@ class App:
             self._deltas.update(self.state(self._kept))
             return self._deltas.since(since)
 
-    def _state(self, host, kept):
+    def _state(self, host, kept, selection):
         """state()'s work with a host. Slow parts (kept.slow, kept.listed) are what tells the
         host's listeners, or a page's post, when it changes; everything else is read now."""
         status, patch = host.status(), kept.slow("patch", host.patch)
@@ -1696,7 +1697,7 @@ class App:
                 "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
-                "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": dict(self.selection),
+                "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": selection,
                 "thumbs_paused": self.thumbs_paused,
                 "edit_lock": host.edit_lock(), "edit_refused": host.edit_refused(), "gpu_apps": self.gpu_apps.text,
                 "projector_screens": [dict(s, app=s["name"] in host.sends.projectors.app_screens)
