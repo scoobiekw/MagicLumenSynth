@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------- Viewers (#75)
 // A plain pane per Viewer. Its pictures come over a WebSocket (viewer_feed.py) as raw RGB, bottom
-// row first, and are drawn with WebGL. The page tells the host which panes it shows and at what
+// row first, and are drawn with WebGL, or on a 2D canvas in a browser that has none. The page tells the host which panes it shows and at what
 // size: those run (Host.watch); a hidden page shows none. Clicking an instance's head makes it the
 // last Preview. Clicking a pane that shows a Tracker's picture picks the dye's hue there (a Key's
 // picture: its key colour)
@@ -8,7 +8,7 @@
 // whole, letterboxed by object-fit: contain). window.viewerReport() is what the self-test reads.
 // The Outputs window's live pictures (#952) come the same way, onto canvases of its own (viewerPanes.own).
 const viewerPanes = (() => {
-  const panes = {};                         // viewer id -> {box, canvas, gl, label, draws: [times], cap, tracker}
+  const panes = {};                         // viewer id -> {box, canvas, paint, label, draws: [times], cap, tracker}
   let ws = null, root = null, sig = "", sentShow = "";
   const owned = [];         // another pane's own pictures (#952): {canvas, key() (null: none now), drew(key or null)}
   function pick(p, e) {                     // a click on a pane: the point of the picture, to its Tracker or Key
@@ -20,8 +20,28 @@ const viewerPanes = (() => {
   }
   const VS = "attribute vec2 p; varying vec2 uv; void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
   const FS = "precision mediump float; varying vec2 uv; uniform sampler2D t; void main(){ gl_FragColor = texture2D(t, uv); }";
-  function glFor(canvas) {
+  // What draws a canvas's pictures: a function of a picture's width, height and RGB bytes, bottom row first
+  function painter(canvas) {
     const gl = canvas.getContext("webgl", {antialias: false, alpha: false});
+    return gl ? glPainter(canvas, gl) : flatPainter(canvas, canvas.getContext("2d"));
+  }
+  function fit(canvas, w, h) {
+    if (canvas.width === w && canvas.height === h) return false;
+    canvas.width = w; canvas.height = h;
+    return true;
+  }
+  function flatPainter(canvas, g) {         // no WebGL (no GPU, or its driver is blocked): slower, the same picture
+    return (w, h, rgb) => {
+      fit(canvas, w, h);
+      const out = g.createImageData(w, h), d = out.data;
+      for (let y = 0, o = 0; y < h; y++)
+        for (let i = (h - 1 - y) * w * 3, end = i + w * 3; i < end; i += 3, o += 4) {
+          d[o] = rgb[i]; d[o + 1] = rgb[i + 1]; d[o + 2] = rgb[i + 2]; d[o + 3] = 255;
+        }
+      g.putImageData(out, 0, 0);
+    };
+  }
+  function glPainter(canvas, gl) {
     const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
     const pr = gl.createProgram();
     gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
@@ -35,7 +55,11 @@ const viewerPanes = (() => {
                           [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
       gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    return gl;
+    return (w, h, rgb) => {
+      if (fit(canvas, w, h)) gl.viewport(0, 0, w, h);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, rgb);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
   }
   function showing() {
     const out = {};
@@ -61,10 +85,8 @@ const viewerPanes = (() => {
     const mine = owned.find(o => o.key() === id), p = mine || panes[id];
     if (!p) return;
     if (mine && !w) return mine.drew(null);     // no picture there now (viewer_feed.py)
-    const gl = p.gl || (p.gl = glFor(p.canvas));
-    if (p.canvas.width !== w || p.canvas.height !== h) { p.canvas.width = w; p.canvas.height = h; gl.viewport(0, 0, w, h); }
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(data, 16 + n));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    p.paint = p.paint || painter(p.canvas);
+    p.paint(w, h, new Uint8Array(data, 16 + n));
     if (mine) return mine.drew(id);
     p.draws.push(performance.now()); p.count++;
     if (p.draws.length > 400) p.draws.splice(0, 200);
@@ -86,7 +108,7 @@ const viewerPanes = (() => {
       const label = Object.assign(document.createElement("span"), {className: "caption"});     // in its pane's bar (tiles)
       box.append(canvas);
       root.append(box);
-      panes[v.id] = {box, canvas, gl: glFor(canvas), label, draws: [], count: 0, cap: v.refresh_cap, tracker: null};
+      panes[v.id] = {box, canvas, paint: painter(canvas), label, draws: [], count: 0, cap: v.refresh_cap, tracker: null};
       canvas.addEventListener("click", e => pick(panes[v.id], e));
       resized.observe(box);
     }

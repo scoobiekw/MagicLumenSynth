@@ -11,9 +11,9 @@
 #mapping .proj-line.selected { background: #7fb4ff22; box-shadow: inset 2px 0 0 var(--accent); }
 #mapping.map-all .proj-line.off .proj-name { color: var(--dim); text-decoration: line-through; }     /* not drawn: hidden, or another solo */
 #mapping .proj-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
-#mapping .proj-row .proj-name { flex: 1; min-width: 0; }
+#mapping .proj-row .proj-name { flex: 1 1 auto; min-width: 0; }
 #mapping .proj-row > :not(.proj-name) { flex: none; }
-#mapping .proj-size { white-space: nowrap; }
+#mapping .proj-row > .proj-size { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* in a wide font it gives way, before the name */
 #mapping .proj-tools { gap: 3px; }
 #mapping .proj-row .gap { flex: 1; }
 #mapping .proj-tools button { min-width: 22px; padding: 0 4px; }

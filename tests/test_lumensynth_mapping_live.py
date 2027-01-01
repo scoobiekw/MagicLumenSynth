@@ -147,7 +147,8 @@ def press(browser, name):
 
 
 @needs_browser
-def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(app):
+@pytest.mark.parametrize("webgl", [True, False], ids=["webgl", "no webgl"])
+def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(app, webgl):
     def keys():
         return sorted(k for k in app.viewer_feed.shown() if k.startswith("mapping:"))
 
@@ -155,7 +156,8 @@ def test_the_pane_draws_its_live_picture_and_asks_for_none_when_it_shows_none(ap
         press(browser, name)
 
     assert app.edit([{"op": "map_fit", "id": "map1", "fit": True}])["ok"]       # the Camera view is a fitted output's
-    with page_probe.Browser(app.url, gpu=False) as browser:
+    with page_probe.Browser(app.url, gpu=False, webgl=webgl) as browser:
+        assert webgl or browser.evaluate("document.createElement('canvas').getContext('webgl')") is None
         page_probe.settle(browser, len(PATCH["instances"]))
         page_probe.open_output(browser)
         until(lambda: browser.evaluate("mappingReport().live") == "mapping:map1")

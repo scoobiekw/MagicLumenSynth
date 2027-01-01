@@ -45,6 +45,9 @@ def patch(canvas, size, maps=None, spacing=0.002, **fields):
 
 
 def floats(texture):
+    """The texture's numbers, top row first, once the frame drawn into it is done: Mesa's llvmpipe
+    (CI's Linux) can read one it is still drawing, and give all or some of the frame before."""
+    texture.ctx.finish()
     w, h = texture.size
     kind = {"f2": np.float16, "f4": np.float32}[texture.dtype]
     return np.frombuffer(texture.read(), kind).reshape(h, w, 4)[::-1]     # top row first

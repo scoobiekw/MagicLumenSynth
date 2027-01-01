@@ -408,8 +408,10 @@ def test_two_new_outputs_names_can_be_told_apart_and_nothing_runs_over_a_rows_ed
     with page_probe.Browser(app.url, gpu=False, size=(1500, 950)) as b:
         page = Window(app, b, 4)
         page.wait("document.querySelectorAll('#mapping .proj-list > li').length === 3", "the rows")
-        cut = page.js("[...document.querySelectorAll('#mapping .proj-name')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)")
-        assert cut == []
+        for font in ("", "Verdana, DejaVu Sans"):           # this computer's own, and one as wide as Linux's
+            page.js(f"document.body.style.fontFamily = '{font}'")
+            cut = page.js("[...document.querySelectorAll('#mapping .proj-name')].filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent)")
+            assert cut == [], font
         over = page.js("""[...document.querySelectorAll('#mapping .proj-list > li')].flatMap(li => {
           const edge = li.getBoundingClientRect().right;
           return [...li.querySelectorAll('button, select, label')].filter(e => e.offsetParent && e.getBoundingClientRect().right > edge)
