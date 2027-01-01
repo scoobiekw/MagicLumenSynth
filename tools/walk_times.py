@@ -89,9 +89,12 @@ class Hand(threading.Thread):
 
 
 def lfos(host, most):
-    """[address] of up to `most` floats of the instances that ran last, spread over them, for an LFO each."""
+    """[address] of up to `most` floats of the instances that ran last, spread over them, for an LFO each: none
+    that decides what draws (a Router's, a Mixer's, an Opacity), so that every walk draws the same."""
     rows, g = [], host.graph
-    each = [[p for p in g.instances[i].manifest.parameters if p.type == "float" and p.range and p.id != "mix" and not p.weighs]
+    each = [[p for p in g.instances[i].manifest.parameters if p.type == "float" and p.range and not p.weighs
+             and p.id != "mix" and not p.id.startswith("opacity")]
+            if g.instances[i].manifest.id not in ("router", "matrix", "mixer", "compositor", "media", "viewer") else []
             for i in sorted(g.ran)]
     for n in range(max(map(len, each), default=0)):
         for iid, floats in zip(sorted(g.ran), each):
