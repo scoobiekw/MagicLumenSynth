@@ -73,7 +73,8 @@ def test_copies_go_in_a_hap_folder_or_under_the_one_chosen(tmp_path):
     deep, alone = convert.Clip(os.path.join(root, "deep", "a.mov"), root), convert.Clip(os.path.join(root, "a.mov"))
     assert deep.folder() == os.path.join(root, "HAP", "deep") and deep.folder(out) == os.path.join(out, "Clips", "deep")
     assert alone.folder() == os.path.join(root, "HAP") and alone.folder(out) == out
-    assert convert.Clip("D:\\a.mov", "D:\\").folder(out) == os.path.join(out, "D") or os.name != "nt"
+    if os.name == "nt":                     # a whole drive dropped
+        assert convert.Clip("D:\\a.mov", "D:\\").folder(out) == os.path.join(out, "D")
 
 
 def test_what_ffmpeg_says_of_a_file_is_read():
@@ -209,12 +210,24 @@ def test_stop_ends_a_clip_under_way_and_drops_its_part(tmp_path):
 
 
 # ------------------------------------------------------------ the window
+def tk_root(tries=5):
+    """A Tk root. On a busy Windows PC, Tcl now and then can't read one of its own files ("couldn't read file
+    ...sizegrip.tcl"), which is there a moment later."""
+    for left in reversed(range(tries)):
+        try:
+            return tk.Tk()
+        except tk.TclError as e:
+            if not left or "couldn't read file" not in str(e):
+                raise
+            time.sleep(0.2)
+
+
 @pytest.fixture
 def shown_window():
     """The window, off the screen."""
     if os.name != "nt":
         pytest.skip("the window is checked on Windows")
-    root = tk.Tk()
+    root = tk_root()
     root.geometry("700x600-6000+0")
     w = window.Window(root, FFMPEG)
     w.listen()
