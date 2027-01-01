@@ -84,6 +84,7 @@ def needs_gl():
 
 STARTUP = 90            # seconds the app may take to start: macOS CI draws the rig on a software renderer
 REQUEST_TIMEOUT = 30    # seconds a request may wait (an edit recompiles the patch there at a few frames a second)
+OPEN_TIMEOUT = 60       # and one that opens a big patch: the app itself gives up after 30 (App.on_frame_thread), and says why
 
 PORT_TRIES = 5          # launches on fresh ports when another process takes one first (#285)
 
@@ -149,11 +150,16 @@ class App:
     def json(self, path):
         return json.loads(self.get(path)[0])
 
-    def post(self, path, body):
+    def post(self, path, body, timeout=REQUEST_TIMEOUT):
         req = urllib.request.Request(self.url + path, json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
+
+    def log(self):
+        """The app's log, for an error: after 5 s without a frame it has what each thread was doing (stall.py)."""
+        with open(os.path.join(self.folder, "logs", "lumensynth.log"), encoding="utf-8", errors="replace") as f:
+            return f.read()
 
     def control(self, address, *args):
         return self.post("/api/control", {"address": address, "args": list(args)})

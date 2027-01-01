@@ -377,20 +377,37 @@ def test_bye_ends_the_session_and_the_master_fails_over_at_once(host):
     assert host.status()["clock"]["leader"] == "tap"
 
 
+def is_free(port):
+    """Whether UDP `port` can be had on every interface, as RtpMidiServer takes it, and on 127.0.0.1, where the
+    tests send to it: Windows gives a program either one while another program has the other."""
+    for address in ("0.0.0.0", "127.0.0.1"):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.bind((address, port))
+            except OSError:
+                return False
+    return True
+
+
 def free_port_pair():
     """A UDP port whose next port is free too (rtpMIDI's control and data ports)."""
     for _ in range(50):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as a:
-            a.bind(("127.0.0.1", 0))
-            port = a.getsockname()[1]
-            if port < 65535:
-                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as b:
-                    try:
-                        b.bind(("127.0.0.1", port + 1))
-                    except OSError:
-                        continue
-                return port
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        if port < 65535 and is_free(port) and is_free(port + 1):
+            return port
     pytest.skip("no two free UDP ports in a row")
+
+
+def start_on_free_ports(server):
+    """Start an RtpMidiServer on a free pair of ports; returns the first. Free ports are handed out in a row, so a
+    test running beside this one can be given the second before the server has it: then another pair is tried (#944)."""
+    for _ in range(10):
+        port = free_port_pair()
+        if server.start(port):
+            return port
+    raise AssertionError(server.error)
 
 
 @pytest.fixture
@@ -406,8 +423,7 @@ def test_a_computer_on_the_network_opens_a_session_and_its_clock_reaches_the_hos
     source = rtpmidi_source()
     host.clock.add_source(source)
     server = RtpMidiServer(host, source, now=lambda: 3.0, name="Magic LumenSynth")
-    port = free_port_pair()
-    assert server.start(port)
+    port = start_on_free_ports(server)
     try:
         for p in (port, port + 1):
             peer.sendto(exchange("IN", token=7, name="Studio Mac"), ("127.0.0.1", p))

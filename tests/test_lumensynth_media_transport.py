@@ -364,7 +364,7 @@ PLACES = (f"(() => {{ const r = e => {BAR}.querySelector(e).getBoundingClientRec
 def until(page, expression, wanted, seconds=15):
     end = time.monotonic() + seconds
     while (got := page.evaluate(expression)) != wanted:
-        assert time.monotonic() < end, f"{expression}: {got!r}, not {wanted!r}"
+        assert time.monotonic() < end, f"{expression}: {got!r}, not {wanted!r}, at {page.where()}"
         time.sleep(0.05)
 
 
