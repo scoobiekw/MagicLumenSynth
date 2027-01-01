@@ -272,7 +272,7 @@ def report(host):
 
 
 def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None, meter=None,
-             before_frame=None):
+             before_frame=None, collector=None):
     """Run frames paced at `fps` (a number, or a function asked for it before each frame), the clock following the wall clock, for `seconds` (None:
     until Ctrl+C or `stop`, a threading.Event, is set). A frame that starts more than half a
     frame late counts as late, and the frames after it keep their pace from there rather than
@@ -284,6 +284,7 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     took (before_frame, the frame and each_frame). After that, with the lock free, the frame
     is presented (Host.present: the projector windows' swaps, which wait for a screen's refresh),
     so that wait is neither in the meter's time nor in anyone's wait for the lock (#506).
+    collector: a collector.Collector, which may use the time left before the next frame.
     On Windows the calling thread runs the frames as an MMCSS task (frame_timing, #703).
     Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
@@ -331,6 +332,8 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
             due += period
             if frames == 1:
                 report(host)
+            if collector is not None:
+                collector.step(host.graph, due - time.perf_counter())
     except KeyboardInterrupt:
         pass
     finally:

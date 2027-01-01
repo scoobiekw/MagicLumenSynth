@@ -512,6 +512,7 @@ from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
+from .collector import Collector
 from .compositor import is_compositor
 from .controller_feed import ControllerFeed
 from .countdown import LABELS as COUNTDOWN_LABELS
@@ -1001,7 +1002,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = readback = controller_readback = None
+        previews = readback = controller_readback = collector = None
         try:
             host.clock.held = self.hold_clock
             self.host = host
@@ -1077,13 +1078,18 @@ class App:
                     cost_seen[:] = [host.graph, tuple(host.size), now_ids]
                     self.cost.reset()
 
+            collector = Collector(on_air=lambda: bool(host.shown_outputs())     # (a Spout or Syphon one may be shown)
+                                  or any(o.get("sending") for o in host.sends.status.values()))
+            collector.tidy()                    # no frame has run yet, so it costs none
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
-                     meter=self.meter, before_frame=before_frame)
+                     meter=self.meter, before_frame=before_frame, collector=collector)
         except Exception:
             log.exception("the frames stopped")
             raise
         finally:
             self.watchdog.stop()
+            if collector is not None:
+                collector.close()
             self._ready.set()
             self._stop_inputs()
             if previews is not None:
