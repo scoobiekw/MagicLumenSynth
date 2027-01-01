@@ -12,8 +12,9 @@ load and the card's clocks falls on all of them alike. Scenes:
   fade    the --fader up and down once a second, 100 messages a second, as a controller sends them
   mods    a sine LFO on --mods floats of the instances that run
   flip    the worst case: an instance's Bypass switched before every frame, so nothing kept holds
-A frame's numbers: wall ms of its work under Host.lock, the frame thread's CPU ms in it, and the CPU ms of
-Host.set_time (the parameters) and of Graph.run (the walk, with its draws) apart. Each round gives a median
+A frame's numbers: wall ms of its work under Host.lock, the frame thread's CPU ms in it, the same without Spout's
+sends and the clips' uploads (alike on every walk, and as uneven as the card's clocks), and of that the CPU ms of
+Host.set_time (the parameters) and of Graph.run (the walk, with its draws). Each round gives a median
 and a p95; what is printed is their range over the rounds, and the median of each round's difference from
 level 0 in the same round."""
 import argparse
@@ -35,18 +36,35 @@ from lumensynth import kept_params  # noqa: E402
 from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
 from lumensynth.live import run_live  # noqa: E402
+from lumensynth.pixel_upload import PixelUpload  # noqa: E402
+from lumensynth.sends import SpoutSender  # noqa: E402
 
 SCENES = ("rest", "fade", "mods", "flip")
+SAID = {"wall": "wall time", "cpu": "the frame thread's CPU", "walk": "the frame thread's CPU without Spout's sends and the clips' uploads"}
 STEPS = {0: "as it is", 1: "1 parameters", 2: "2 rest, cut, hold", 3: "3 the order", 4: "3b wiring"}
 
 
 class Apart:
-    """CPU seconds in Host.set_time and Graph.run, of the frame being run."""
+    """CPU seconds in Host.set_time and Graph.run, of the frame being run, and in what every walk does alike and
+    the card's state makes uneven: Spout's sends and the clips' uploads."""
 
     def __init__(self, cpu):
-        self.cpu, self.set_time, self.run = cpu, 0.0, 0.0
+        self.cpu, self.set_time, self.run, self.outside = cpu, 0.0, 0.0, 0.0
+        for owner, name in ((SpoutSender, "send"), (PixelUpload, "write")):
+            self.leave_out(owner, name)
         for owner, name, into in ((Host, "set_time", "set_time"), (Graph, "run", "run")):
             self.wrap(owner, name, into)
+
+    def leave_out(self, owner, name):
+        plain, cpu = getattr(owner, name), self.cpu
+
+        def timed(*args, **kwargs):
+            at = cpu.now()
+            try:
+                return plain(*args, **kwargs)
+            finally:
+                self.outside += cpu.now() - at
+        setattr(owner, name, timed)
 
     def wrap(self, owner, name, into):
         plain, cpu = getattr(owner, name), self.cpu
@@ -104,13 +122,16 @@ def lfos(host, most):
 
 
 def play(host, cpu, apart, scene, args, faders, addresses, flipped):
-    """One stretch of `scene`: [(wall, cpu, set_time's, run's)], its first --settle seconds left out."""
+    """One stretch of `scene`: [(wall, cpu, cpu without sends and uploads, set_time's, run's without them, how many
+    instances drew)], its first --settle seconds left out."""
     rows, stop = [], threading.Event()
 
     class Meter(fp.Meter):
         def add(self, start, end):
-            rows.append((start, end - start, self.cpu.now() - self._cpu_at, apart.set_time, apart.run,
+            cpu_ = self.cpu.now() - self._cpu_at
+            rows.append((start, end - start, cpu_, cpu_ - apart.outside, apart.set_time, apart.run - apart.outside,
                          len(host.graph.ran - host.graph.held)))
+            apart.outside = 0.0
     meter = Meter(cpu)
     say = host.apply_control_message
     for iid, pid, lo, hi in faders:
@@ -231,8 +252,8 @@ def summarise(found, args):
         plain = found[scene, args.levels[0]]
         for level in args.levels:
             parts, row = found[scene, level], {"scene": scene, "level": level}
-            row["drew"] = round(statistics.fmean(r[4] for part in parts for r in part), 1)
-            for k, name in enumerate(("wall", "cpu", "set_time", "run")):
+            row["drew"] = round(statistics.fmean(r[5] for part in parts for r in part), 1)
+            for k, name in enumerate(("wall", "cpu", "walk", "set_time", "run")):
                 for q, said in ((0.5, "median"), (0.95, "p95")):
                     mine = [at([r[k] for r in part], q) for part in parts]
                     theirs = [at([r[k] for r in part], q) for part in plain]
@@ -244,15 +265,15 @@ def summarise(found, args):
 
 
 def show(table, errors, counted):
-    for name in ("cpu", "wall"):
-        print(f"\n{name} ms a frame: range of the rounds' medians, and p95s; saved against the first level: median (least to most)")
+    for name in ("walk", "cpu", "wall"):
+        print(f"\n{SAID[name]}, ms a frame: range of the rounds' medians, and p95s; saved against the first level: median (least to most)")
         for r in table:
             s, p = r[f"{name} median saved"], r[f"{name} p95 saved"]
             print(f"  {r['scene']:5} {STEPS.get(r['level'], r['level']):18} {'-'.join(f'{x:.2f}' for x in r[f'{name} median']):>12}"
                   f"  saved {s[1]:5.2f} ({s[0]:.2f} to {s[2]:.2f})   p95 {'-'.join(f'{x:.2f}' for x in r[f'{name} p95']):>12}"
                   f"  saved {p[1]:5.2f} ({p[0]:.2f} to {p[2]:.2f})"
                   + (f"   set_time {'-'.join(f'{x:.2f}' for x in r['set_time median'])} run {'-'.join(f'{x:.2f}' for x in r['run median'])}"
-                     f" drew {r['drew']}" if name == "cpu" else ""))
+                     f" drew {r['drew']}" if name == "walk" else ""))
     print(f"\ncounted {counted}")
     if errors:
         print(f"ERRORS {errors}")
