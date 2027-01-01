@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import warnings
 from urllib.parse import urlparse
 
 BROWSERS = [
@@ -44,8 +45,15 @@ def find_browser():
     return None
 
 
+LOAD_WAIT = 30.0        # seconds a browser may take to get its page before another is started (Browser.__enter__)
+
+
 class ProbeError(Exception):
     pass
+
+
+class NoPage(ProbeError):
+    """The browser runs, but doesn't list its page; the error says what it lists."""
 
 
 class _Socket:
@@ -130,13 +138,23 @@ class Browser:
         self.path = browser or find_browser()
         if not self.path:
             raise ProbeError("no Edge or Chrome to run headless")
-        self.proc = self.ws = self.browser_ws = self.log = None
+        self.proc = self.ws = self.browser_ws = self.log = self.profile = None
         self.next_id = 0
 
     def __enter__(self):
-        self.profile = tempfile.mkdtemp(prefix="page-probe-")
+        """Start the browser and wait for its page. The first browser on a fresh machine now and then never gets it:
+        on CI's Linux it stayed on about:blank, or never listed a page, for as long as the test waited, while every
+        later one in the same job got its page (#918, #923). So another is started, once, with a warning: pytest
+        lists it even for a test that passes."""
         try:
-            self._start()
+            showed = self._opens()
+            if showed:
+                warnings.warn(f"the browser still shows {showed}, not {self.url}, after {LOAD_WAIT:g} s: starting another", stacklevel=2)
+                self.close()
+                shows = self._opens()
+                if shows:
+                    raise ProbeError(f"the browser never loaded {self.url}: it shows {shows}, as the one before it "
+                                     f"showed {showed}{self._said()}")
         except BaseException:
             self.close()
             raise
@@ -145,7 +163,16 @@ class Browser:
     def __exit__(self, *exc):
         self.close()
 
+    def _opens(self):
+        """Start the browser: None once its page is there, or what it shows instead."""
+        try:
+            self._start()
+        except NoPage as e:
+            return str(e)
+        return None if self._arrives() else self.where()
+
     def _start(self):
+        self.profile = tempfile.mkdtemp(prefix="page-probe-")
         # The sandbox stays on. On Ubuntu 23.10 and later AppArmor refuses it (the browser exits before
         # it listens, and the error shows what it said): allow it with
         # `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, as the Linux CI job does.
@@ -171,7 +198,7 @@ class Browser:
             except (OSError, ValueError):
                 time.sleep(0.1)
         self.browser_ws = f"ws://127.0.0.1:{port}{path}"
-        target = None
+        target, end = None, time.monotonic() + LOAD_WAIT
         while target is None:
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=10) as r:
@@ -181,9 +208,30 @@ class Browser:
             target = next((t for t in pages if t.get("url", "").startswith(self.url.rstrip("/"))), None)
             if target is None:
                 if time.monotonic() > end:
-                    raise ProbeError(f"the browser shows no page at {self.url}")
+                    raise NoPage(f"only {', '.join(t.get('url') or 'a page with no address' for t in pages)}" if pages else "no page")
                 time.sleep(0.2)
         self.ws = _Socket(target["webSocketDebuggerUrl"], self.timeout)
+
+    def _arrives(self):
+        """Whether the page at `url` is there within LOAD_WAIT s: the browser lists its address from the start, and
+        shows about:blank until the page answers."""
+        end = time.monotonic() + LOAD_WAIT
+        while not self._look(f"location.origin === new URL({json.dumps(self.url)}).origin"):
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.05)
+        return True
+
+    def _look(self, expression):
+        """evaluate(), or None while the page is changing for another."""
+        try:
+            return self.evaluate(expression)
+        except ProbeError:
+            return None
+
+    def where(self):
+        """What the page shows, for an error: its address and how far it has loaded."""
+        return self._look("`${location.href} (${document.readyState})`") or "a page on its way"
 
     def _said(self):
         """The end of what the browser printed, for an error."""
@@ -251,7 +299,8 @@ class Browser:
         if self.log:
             self.log.close()
             self.log = None
-        shutil.rmtree(self.profile, ignore_errors=True)
+        if self.profile:
+            shutil.rmtree(self.profile, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- what it measures
@@ -278,7 +327,8 @@ def settle(page, instances, timeout=120, still=1.0):
         else:
             last, since = n, now
         if now > end:
-            raise ProbeError(f"the page didn't settle in {timeout:g} s (instances >= {instances}; elements {n})")
+            raise ProbeError(f"the page didn't settle in {timeout:g} s (instances >= {instances}; elements {n}; "
+                             f"it shows {page.where()})")
         time.sleep(0.25)
 
 

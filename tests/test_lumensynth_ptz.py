@@ -630,6 +630,16 @@ class Running:
             time.sleep(1 / 120)
         return until is None
 
+    def holds(self, seconds, test):
+        """Run until `test()` has been true for `seconds` on end; False if it never is in WAIT s."""
+        since = None
+
+        def held():
+            nonlocal since
+            since = (since or time.monotonic()) if test() else None
+            return since is not None and time.monotonic() - since >= seconds
+        return self.run(WAIT, until=held)
+
     def ready(self):
         """Run until the camera answers and its pan, tilt and zoom have been read back."""
         assert self.run(WAIT, until=lambda: self.report().get("answering")
@@ -1505,9 +1515,10 @@ def test_manual_focus_stays_manual_through_a_zoom(running):
     assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
     r.send("zoom", 0.5)
     assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x02)        # the camera's own doing
-    assert r.run(WAIT, until=lambda: r.cam.settings[0x38] == 0x03)
-    r.run(1.5)
-    assert r.cam.settings[0x38] == 0x03 and not r.cam.moving() and r.value("focus_mode") == "manual"
+    # A frame a second late, on a busy machine, asks for manual just before the zoom's last small move, which
+    # turns autofocus on again: manual is then asked for once more, a second after that move (#945).
+    assert r.holds(1.5, lambda: r.cam.settings[0x38] == 0x03 and not r.cam.moving())
+    assert r.value("focus_mode") == "manual"
     r.send("focus_speed", 0.5)                                          # the focus held, then a zoom
     assert r.run(WAIT, until=lambda: r.cam.focus_axis.moving)
     r.send("zoom", 0.3)
