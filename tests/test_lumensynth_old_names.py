@@ -34,6 +34,7 @@ from lumensynth.osc import build_message  # noqa: E402
 from lumensynth.osc import parse_packet  # noqa: E402
 from lumensynth.params import Values  # noqa: E402
 from lumensynth.presets import Presets  # noqa: E402
+from test_lumensynth_app import OPEN_TIMEOUT  # noqa: E402
 from test_lumensynth_app import App  # noqa: E402
 from test_lumensynth_app import needs_gl  # noqa: E402
 
@@ -296,7 +297,9 @@ def test_ticked_in_the_running_app_a_0_3_controller_follows_it_again(tmp_path):
         def layout():
             return zlib.decompress(a.get("/touchosc/patch.tosc")[0]).decode()
         assert a.json("/api/settings")["osc_names"] == {"use_0_3": False}
-        assert a.post("/api/patch/open", {"name": "Performance instrument: two sides, a crossfader and mirrors", "bundled": True})["ok"]
+        opened = a.post("/api/patch/open", {"name": "Performance instrument: two sides, a crossfader and mirrors", "bundled": True},
+                        timeout=OPEN_TIMEOUT)
+        assert opened["ok"], f"{opened['error']}; the app's log:\n{a.log()}"
         tablet.sendto(build_message("/lumensynth/side_a_kaleido/centre_x", 0.25), ("127.0.0.1", a.osc_port))
         heard("/lumensynth/side_a_kaleido/center_y")
         assert "side_a_kaleido/center_x" in layout() and "/lumensynth/side_a_kaleido/center_x" in tree()
