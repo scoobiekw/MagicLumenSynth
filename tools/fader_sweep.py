@@ -428,7 +428,10 @@ def measure(args, host, moves):
             if 0 <= n < len(frames):
                 frames[n]["gpu"] = s
                 frames[n]["passes"] = cost.passes.get(n, {})
-    return results(args, host, plan, frames, collections.rows, clocks, hand, t0, sampler.looks if sampler else [])
+    out = results(args, host, plan, frames, collections.rows, clocks, hand, t0, sampler.looks if sampler else [])
+    # how evenly each Full Screen's display showed the frames (lumensynth/present_log.py), warm-up included
+    out["shown"] = {owner: shown.counts() for owner, shown in dict(host.sends.screens.shown).items()}
+    return out
 
 
 # ---------------------------------------------------------------- results
@@ -533,6 +536,10 @@ def show(out):
     for name, g in out["gc"].items():
         if g:
             print(f"  garbage collection, {name}: {g['frames']} times, mean {g['mean']:.2f}, worst {g['max']:.1f} ms")
+    for owner, n in out["shown"].items():
+        up = ", ".join(f"{frames} up {refreshes}" for refreshes, frames in n["up"].items())
+        print(f"  the display showed {owner}'s frames: {n['frames']} frames, {n['uneven']} uneven ({up}); "
+              f"{n['never']} never shown; {n['swaps']} swaps, {n['late']} late")
     for spec, move in out["moves"].items():
         print(f"\n== {spec}\n   {'part':8s}{'median':>8s}{'p95':>8s}{'p99':>8s}{'worst':>8s}{'CPU':>8s}{'GPU':>8s}{'GPU p95':>8s}"
               f"{'late':>6s}{'over':>6s}{'of':>6s}{'drew':>7s}{'ran':>7s}   (ms a frame)")

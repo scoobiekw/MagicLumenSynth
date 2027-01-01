@@ -523,7 +523,9 @@ The app logs to stderr and to `logs\lumensynth.log` in the settings folder (`lum
 2 MB, four older files kept), the only log the `--windowed` exe has: **Help > Show the log folder**
 opens it (in the browser it says where it is), and **Help > About** names it. When the frame thread
 hasn't finished a frame for 5 s (a freeze), the log gets every thread's stack, once, and a line when
-frames resume (`lumensynth/stall.py`).
+frames resume (`lumensynth/stall.py`). Each Full Screen writes a line every 10 s to `logs\present.log`
+(`lumensynth/present_log.py`): how many refreshes of its display each frame stayed up, and how many
+frames were uneven, which is a hitch on the display that no late frame explains.
 
 ### Files
 
