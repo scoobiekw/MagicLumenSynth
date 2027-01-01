@@ -68,9 +68,12 @@ def card(app, monkeypatch):
     """Sets the stand-in card: the most px a side it draws, and its free bytes (None: not told).
     The canvas is 320 x 180 again afterwards."""
     def stand_in(most=16384, free=4 << 30):
-        monkeypatch.setattr(app.host, "max_canvas", most)
-        monkeypatch.setattr(app.host.memory, "look", lambda: False)     # a frame wouldn't read the card
-        monkeypatch.setattr(app.host.memory, "free", free)
+        def swap():
+            monkeypatch.setattr(app.host, "max_canvas", most)
+            monkeypatch.setattr(app.host.memory, "look", lambda: False)     # a frame wouldn't read the card
+            monkeypatch.setattr(app.host.memory, "free", free)
+        ok, said = app.on_frame_thread(swap)        # between frames: one reading the card would set its own free after this
+        assert ok, said
 
     yield stand_in
     monkeypatch.undo()
@@ -270,6 +273,7 @@ def test_the_canvas_wizard_shows_the_warning_by_the_size_it_would_set(app, card,
         })()""")
         next_step(page)
         until(page, STEP.format(3))
+        until(page, f"{SAID}.includes('Set 3840 × 2160')")      # first it may say it is still measuring
         shown = page.evaluate("document.querySelector('#dialog .warn')?.textContent || ''")
         before = page.evaluate("document.querySelector('#dialog .warn')?.previousElementSibling.textContent || ''")
     if warns:

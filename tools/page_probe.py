@@ -230,8 +230,11 @@ class Browser:
             return None
 
     def where(self):
-        """What the page shows, for an error: its address and how far it has loaded."""
-        return self._look("`${location.href} (${document.readyState})`") or "a page on its way"
+        """What the page shows, for an error: its address, how far it has loaded, and for the app's own
+        page what it last heard from the app (poll.js)."""
+        return self._look("""`${location.href} (${document.readyState}` + (typeof polledAt !== 'number' ? ''
+            : polledAt ? `, its last poll asked ${((performance.now() - polledAt) / 1000).toFixed(1)} s ago`
+            : CFG ? ', no poll answered yet' : ", without the app's settings yet") + ')'""") or "a page on its way"
 
     def _said(self):
         """The end of what the browser printed, for an error."""

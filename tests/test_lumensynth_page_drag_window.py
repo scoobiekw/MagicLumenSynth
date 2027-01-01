@@ -71,7 +71,7 @@ def app(tmp_path_factory):
 def wait_for(page, expression, timeout=60):
     end = time.monotonic() + timeout
     while not page.evaluate(expression):
-        assert time.monotonic() < end, f"never: {expression}"
+        assert time.monotonic() < end, f"never: {expression}; the page: {page.where()}"
         time.sleep(0.2)
 
 
