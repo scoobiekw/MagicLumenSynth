@@ -131,7 +131,7 @@ jobs:
           REQUIRE_GL: "1"
           LUMENSYNTH_LATE: "1"
         run: |
-          & $env:PY -m pytest -rs -n 8 -m "not timing"     # 9 min with four at once on a PC busy with another run
+          & $env:PY -m pytest -rs -n 4 -m "not timing"     # about 8 min; with 8 at once, 6, but two pages once heard nothing for a minute
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Compiled? (the change touches the graph walk's compiled modules or their build)
