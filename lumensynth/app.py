@@ -1624,7 +1624,7 @@ class App:
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
                     "interface": dict(self.interface), "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches)}
         selection = dict(self.selection)        # read before the boxes, so the one it names is among them
-        kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
+        kept.begin((weakref.ref(host), host.structure, weakref.ref(graph)), (self.posts, store.writes()))
         try:
             return self._state(host, kept, selection)
         except ValueError:
@@ -1647,6 +1647,8 @@ class App:
         """state()'s work with a host. Slow parts (kept.slow, kept.listed) are what tells the
         host's listeners, or a page's post, when it changes; everything else is read now."""
         status, patch = host.status(), kept.slow("patch", host.patch)
+        unsaved = kept.latched("unsaved", host.saves, host.revision,
+                               lambda: host.unsaved(patch if kept.open else None))      # (kept: its values are old)
         outputs = self.outputs(host)
         instances = []
         shorts = short_labels.labels(short_labels.of_patch(patch), patch.get("groups") or [], patch.get("name"))
@@ -1724,7 +1726,7 @@ class App:
                 "patches": kept.listed("patches", self.patches.names), "patch_name": self.patch_name,
                 "patch_file": os.path.basename(self.patch_file) if self.patch_file else None,
                 "fonts": kept.listed("fonts", fonts_module.SYSTEM.names),
-                "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
+                "unsaved": unsaved,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": selection,
@@ -1762,7 +1764,7 @@ class App:
             memory = memory or p is HISTORY_PRECISION
             if p.id in v.targets and p.type != "trigger" and (not p.follows or p.id in v.overrides):
                 values.append(v.targets[p.id])              # what Host.patch gives, as it is now
-            elif p.id in raw["params"]:
+            elif p.id in raw["params"] and not p.follows:   # (`raw` may be from before it followed the host again)
                 values.append(raw["params"][p.id])
             elif p.id in v.targets and p.type == "trigger":
                 values.append(v.targets[p.id])              # what Values.now gives a Trigger
