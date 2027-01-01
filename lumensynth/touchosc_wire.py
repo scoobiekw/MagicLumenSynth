@@ -26,6 +26,7 @@ same shape, so a label renamed or a colour changed goes as a "u" of that node al
 
 No extra dependencies: MessagePack's few types we use are written and read here (pack, unpack).
 """
+import gc
 import struct
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import quoteattr
@@ -37,6 +38,7 @@ CONDITIONS = {"ANY": 0, "RISE": 1}                  # a trigger's (only those th
 PARTIALS = {"CONSTANT": 0, "VALUE": 1}
 CONVERSIONS = {"FLOAT": 2, "STRING": 3}
 CONNECTIONS = 10                                    # digits of an OSC message's connections
+PIECE = 1 << 16                                     # characters of a layout's XML read at a time
 
 # Each type's properties in the order the editor sends them (by key), with its default for those
 # a .tosc may leave out: None where every node of ours sets it (the capture showed no default).
@@ -361,17 +363,33 @@ def _node(el):
             [_node(c) for c in el.findall("./children/node")]]
 
 
+def _parsed(xml):
+    """ET.fromstring(xml), read a piece at a time: a big patch's, whole, is 0.1 s in one call, which
+    lets no other thread run, the frames' included (#894)."""
+    parser = ET.XMLParser()
+    for at in range(0, len(xml), PIECE):
+        parser.feed(xml[at:at + PIECE])
+    return parser.close()
+
+
 def tree(xml):
     """The root node of a .tosc's XML (text or bytes), as the editor sends it. Raises
     ValueError for XML it can't serve (a node type, kind or message not known here)."""
+    # garbage collection waits: a big patch's objects, none of them garbage, set off full
+    # collections, each of which stops every thread for 40 to 80 ms (#894)
+    collecting = gc.isenabled()
+    gc.disable()
     try:
-        root = ET.fromstring(xml)
+        root = _parsed(xml)
+        top = root.find("node")
+        if root.tag != "lexml" or top is None:
+            raise ValueError("not a TouchOSC layout: no <lexml> with a node")
+        return _node(top)
     except ET.ParseError as e:
         raise ValueError(f"not a TouchOSC layout: {e}") from None
-    top = root.find("node")
-    if root.tag != "lexml" or top is None:
-        raise ValueError("not a TouchOSC layout: no <lexml> with a node")
-    return _node(top)
+    finally:
+        if collecting:
+            gc.enable()
 
 
 def copied(n):
