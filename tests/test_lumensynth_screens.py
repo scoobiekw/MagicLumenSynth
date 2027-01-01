@@ -9,7 +9,9 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
 
+from gl_context import standalone_context  # noqa: E402
 from lumensynth import projectors  # noqa: E402
 from lumensynth import screens  # noqa: E402
 from lumensynth.screens import Screens  # noqa: E402
@@ -540,3 +542,25 @@ def test_a_full_screen_that_keeps_failing_says_why(monkeypatch):
         assert "NULL pointer access" in st["error"] and not st["showing"]
     finally:
         s.release()
+
+
+# ---------------------------------------------------------------- what a window draws of a frame
+
+def test_a_frame_shows_over_black_so_a_fader_that_lowers_its_opacity_darkens_it():
+    """The Composition's Master leaves the sent colour as it was and lowers only its alpha."""
+    ctx = standalone_context(330)
+    try:
+        program = ctx.program(vertex_shader=screens.VERTEX, fragment_shader=screens.FRAGMENT)
+        vao, fbo = ctx.vertex_array(program, []), ctx.simple_framebuffer((1, 1), 4)
+        shown = []
+        for alpha in (255, 128, 64, 0):
+            texture = ctx.texture((1, 1), 4, bytes((200, 120, 0, alpha)))
+            texture.use(0)
+            fbo.use()
+            vao.render(vertices=3)
+            shown.append(list(fbo.read(components=4)))
+        # 128/255 and 64/255 of the light of sRGB 200 are 147 and 106; of 120, 87 and 61 (sRGB's own formula, by hand)
+        for got, want in zip(shown, ([200, 120, 0], [147, 87, 0], [106, 61, 0], [0, 0, 0])):
+            assert got[:3] == pytest.approx(want, abs=1) and got[3] == 255
+    finally:
+        ctx.release()

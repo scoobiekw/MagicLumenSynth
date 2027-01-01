@@ -382,11 +382,18 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 """
+# The frame as sent is sRGB with straight alpha; on a display it shows over black (as projectors.py's
+# windows), so a picture faded by its opacity, such as the Composition's Master, goes dark evenly.
 FRAGMENT = """#version 330 core
 uniform sampler2D picture;
 in vec2 uv;
 out vec4 colour;
-void main() { colour = vec4(texture(picture, uv).rgb, 1.0); }
+vec3 linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 encoded(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main() {
+    vec4 v = texture(picture, uv);
+    colour = vec4(encoded(linear(v.rgb) * v.a), 1.0);
+}
 """
 GL_TEXTURE_2D = 0x0DE1
 

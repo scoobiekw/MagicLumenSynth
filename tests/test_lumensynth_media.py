@@ -212,6 +212,24 @@ def test_the_player_decodes_off_the_frame_thread_around_the_play_head(tmp_path):
         player.stop()
 
 
+def test_the_frames_a_loop_goes_round_to_stay_decoded_while_the_rest_of_the_clip_plays(tmp_path, monkeypatch):
+    monkeypatch.setattr(media, "CACHE_MAX", 4)
+    m = media.open_media(make_clip(str(tmp_path / "clip.avi")))
+    player = media.Player(m)
+    try:
+        for n in range(20):
+            player.want(n, 1, 0)
+            deadline = time.monotonic() + 5
+            while not player.ready(n) and time.monotonic() < deadline:
+                time.sleep(0.005)
+        assert all(player.ready(n) for n in (0, 1, 2, 3)) and len(player.cache) <= 8
+        player.want(0, 1, 0)                         # round it goes: its first frame at once
+        n, frame = player.latest()
+        assert n == 0 and red(frame) == 0
+    finally:
+        player.stop()
+
+
 def test_an_image_sequence_is_a_folder_of_numbered_images(tmp_path):
     for n in (1, 2, 10):                             # natural order: 1, 2, 10
         Image.new("RGB", (4, 2), (10 * n, 0, 0)).save(tmp_path / f"frame{n}.png")
