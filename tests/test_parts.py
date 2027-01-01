@@ -26,3 +26,15 @@ def test_the_workflow_runs_every_part(job):
     assert spec["strategy"]["fail-fast"] is False
     step = next(s for s in spec["steps"] if s.get("name") == "Tests")
     assert step["env"]["TESTS_PART"] == "${{ matrix.part }}/%d" % len(parts) and parts == list(range(1, len(parts) + 1))
+
+
+def test_the_speed_tests_run_alone_on_windows_and_not_on_linux():
+    """A shared Linux machine that draws in software fails them by a slow moment (#792, #910)."""
+    jobs = _load("tests.yml")["jobs"]
+
+    def runs(job, step):
+        script = next(s for s in jobs[job]["steps"] if s.get("name") == step)["run"]
+        return [line.split("#")[0].split(" -m pytest ")[1].strip() for line in script.splitlines() if " -m pytest " in line]
+    assert runs("test", "Test") == ['-rs -n 8 -m "not timing"', "-rs -m timing"]
+    for job in ("gl-linux", "compiled-linux"):
+        assert runs(job, "Tests") == ['-rs -m "not timing"'], job
