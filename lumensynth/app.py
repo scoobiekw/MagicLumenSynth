@@ -935,6 +935,7 @@ class App:
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.posts = 0                          # counts the pages' posts other than control messages (page_state.py)
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
+        self._layout_shows = (None, 0.0, None)  # (what it was read under, when, what the layout shows) (served_touchosc_signature)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
         self.controller_feed = ControllerFeed(self.fps)    # the web controller's Viewer pop-out (controller_feed.py)
@@ -2621,19 +2622,32 @@ class App:
     def served_touchosc_signature(self):
         """What the served layout shows, cheaply (touchosc_serve.patch_signature): it is made
         again when this changes. Its last part is the patch's Layout document, which arranges the
-        layout but isn't what it is generated from. None without a patch."""
+        layout but isn't what it is generated from. None without a patch.
+        Asked twice a second by each server with a controller connected, so the patch is copied and read
+        only when it may show something else: the host told of more than values (Host.structure), the
+        graph is another, a document (the palette's) was written, or SIGNATURE_EVERY passed, in case one
+        changed with none of those."""
         host = self.host
-        if host is None or host.graph is None:
+        graph = host.graph if host is not None else None
+        if graph is None:
             return None
-        try:
-            patch = host.patch()
-        except RuntimeError:                # the patch went (closed) since
-            return None
-        section = patch.pop(controller_layout.FIELD, None)      # host.patch()'s own copy
+        under, now = (weakref.ref(graph), host.structure, store.writes()), time.monotonic()     # before the patch is read
+        was, at, shows = self._layout_shows
+        if was != under or now - at >= SIGNATURE_EVERY:
+            with background.job(host, SIGNATURE_JOB):
+                try:
+                    patch = host.patch()
+                except RuntimeError:            # the patch went (closed) since
+                    return None
+                background.give_way()
+                section = patch.pop(controller_layout.FIELD, None)      # host.patch()'s own copy
+                shows = (patch_signature(patch), json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
+                         json.dumps(section, sort_keys=True, default=str))
+            self._layout_shows = under, now, shows
+        patch, palette, section = shows
         # a module read again (a plugin rescanned) has a manifest of its own, the patch the same
-        manifests = tuple((i.id, id(i.manifest)) for i in list(host.graph.instances.values()))
-        return (patch_signature(patch), manifests, self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
-                json.dumps(section, sort_keys=True, default=str))
+        manifests = tuple((i.id, id(i.manifest)) for i in list(graph.instances.values()))
+        return patch, manifests, self.patch_name, palette, section
 
     def serve_touchosc(self, setting):
         """Serve the layout to TouchOSC, or stop, as `setting` ({"on", "port"}: settings.
