@@ -1,7 +1,7 @@
 # 0020. The app has a cue list of its own, outside the modules
 
-Status: accepted (2026-12-31). Context: #980, #982, and a show on 2026-12-31. Amends 0009, which left
-every cue list to a show controller.
+Status: accepted (2026-12-31), amended by 0021 (how lists nest). Context: #980, #982, and a show on
+2026-12-31. Amends 0009, which left every cue list to a show controller.
 
 ## Context
 
@@ -32,12 +32,7 @@ down: "there should be a cuelist controlling these calls, not the modules themse
 - There are two places to keep a show's order: the patch's cue list and a controller's project. The
   guide says which is for what.
 - OSC addresses name a cue by its id (`/lumensynth/cues/start <id>`), so they hold when lists nest.
-  `/go`, `/back` and `/goto` mean the first list.
-
-## Open
-
-- While a cue plays another list, does **Go** step through that list first, or go on to the next cue of
-  the list above it? Not decided.
+  `/go`, `/back` and `/goto` mean the first list. How lists nest and run side by side is 0021.
 
 ## Considered
 

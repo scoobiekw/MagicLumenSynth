@@ -287,11 +287,27 @@ A span of a Show's track during which one chain feeds that track's Compositor in
 _Avoid_: look (a saved chain), media (the module that plays a file), cue
 
 **Cue list**:
-A patch's Media to play in order (**View > Cues**, `cue_lists`), each with what happens at its end: the next cue, a loop, or its last frame held. Started with Go, or by the cue before ending. It works the Media and their Bus router from outside, by their own parameters and Triggers; no module knows of it. Lists are to nest, a cue playing another list (ADR 0020); so far a patch has one.
-_Avoid_: playlist, queue, Show (a timeline)
+Cues played in order, by themselves or with Go, kept in the patch (**View > Cues**). A cue list can be launched by itself, or played by a cue of another list, and the same list can be played in several places; it can never contain itself. Lists run side by side; of two that need the same Bus router or the same Media, the one started last takes over and the other stops. It works the Media and their Bus routers from outside, by their own parameters and Triggers; no module knows of it (ADR 0020, 0021).
+_Avoid_: playlist, queue, Show (a timeline), stack
+
+**Master list**:
+The Cue list that the main Go and Back drive: the first in the pane, one in every patch that has cues. Otherwise it is a list like any other.
+_Avoid_: main list, show list, parent list (any list that plays another)
+
+**Nested list**:
+A Cue list as played by a cue of another. Go steps through its cues before moving on in the list above it, and it ends when its last cue ends with Next cue.
+_Avoid_: sublist, subcues, child list, group (a **Group** is instances in one box)
+
+**Place** (of a Cue list):
+The cue a Cue list is on: what its Go and Back count from, Back being Go in reverse. Each list has one of its own, and keeps it when another list takes over from it; Reset puts it back to the start and leaves the screen as it is.
+_Avoid_: playhead (the Transport's), position, cursor
+
+**Launch**:
+Starting a Cue list at its first cue, or any one cue, out of order: from the pane, a controller, MIDI, OSC, or the Bus router button of the input it plays on. Launching another list leaves the Master list's Place where it was, so its next Go carries on from there.
+_Avoid_: trigger (a **Trigger** is one action), jump, fire
 
 **Cue**:
-A point on a Show that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go. In a **Cue list**, one of its entries: a Media and what happens at its end.
+In a **Cue list**, one of its entries: a Media, on the Bus router it plays on, or a Nested list, and what happens at its end: the next cue, a loop (of the whole list, for a Nested list), or its last frame held. On a **Show**, a point that fires Triggers, such as a Take, a Swap or playing Media, and can hold the Transport there until Go.
 _Avoid_: scene (a cue recalls no saved state), trigger (what a cue fires), marker
 
 ## Inputs and outputs
