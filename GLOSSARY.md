@@ -730,7 +730,7 @@ Formerly a saved chain on a Bus router input: see **Group** and **Swap**. Saved 
 _Avoid_: in new text, for a saved chain: say Group (in the Group library)
 
 **Take**:
-Swapping a Bus router's Program and Preview, as a hard cut; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
+Swapping a Bus router's Program and Preview, as a hard cut; with the same input on both it changes nothing, unless its Restart Same is on: then it cuts from that input to itself, so a clip on air only through it that stops off air plays from its start again; on a Matrix with use take on, landing every Crosspoint change held since the last Take, together.
 _Avoid_: cut (a direct cut to Program skips Preview), transition
 
 **Compositor**:
