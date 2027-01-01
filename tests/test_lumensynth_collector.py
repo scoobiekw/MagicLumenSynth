@@ -145,7 +145,9 @@ def test_loading_and_editing_many_times_keeps_one_patch_in_memory(host, tidy):
         assert alive(graphs) == 1
         objects.append(gc.get_freeze_count())
     assert tidy.tidied == 12
-    assert objects[-1] - objects[3] < 0.01 * objects[3]         # the first few fill the caches
+    # the first few fill the caches; a patch kept at each load would add several times this (alone it grows by some
+    # two objects a load; in the whole suite, what other tests left running adds thousands)
+    assert objects[-1] - objects[3] < 0.1 * objects[3]
 
 
 def test_with_never_a_gap_to_tidy_in_what_was_set_aside_is_one_replaced_patch_at_most(host, tidy):
