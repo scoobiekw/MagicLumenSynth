@@ -90,7 +90,9 @@ Control messages (the OSC server passes every message it gets to apply_control_m
     /lumensynth/<router>/program <n>       a Bus router's (bus_router.py) direct cut of input n to Program,
                                            at its quantize point
     /lumensynth/<router>/preview <n>       the input on its Preview (at once)
-    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap
+    /lumensynth/<router>/take              its Take (a Trigger): Program and Preview swap; with its
+                                           restart_same on, the same input on both is cut to again
+                                           (Graph.retaken)
     /lumensynth/<router>/take/pending      feedback only: 1 while a Take waits for its quantize point
                                            (armed), 0 once it lands; a Matrix's take too (#395)
     /lumensynth/<instance>/tally           feedback only: on_air, previewed or idle, for a
@@ -446,6 +448,7 @@ PATCH_FIELDS = ("format", "canvas", "stage_white", "clock", "transport", "instan
 INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide", "depth", "range", "per_beat",
                    "mods", "sync")              # sync: per_beat's old form, read and not written back
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
+CUT_AGAIN = 0                        # "the input it had" of a Take that cuts to the same input again: no input is 0
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
 HOST_IDS = ("transport", cues_module.ID, saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
@@ -828,6 +831,7 @@ class Host:
         self.measured = self.measurements.take()    # as of the last set_time
         self.measures_out = []              # the Measurements sent out over OSC, by name (controls)
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
+        self._retaken = set()               # the Bus routers whose Take landed since the last frame on the input they were on
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
         self.patches_opened = 0             # how many, ever: who keeps the running one's name sees another opened
         self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
@@ -1742,6 +1746,7 @@ class Host:
             self.last_preview.step(self.graph)
             self.graph.chosen = self.last_preview.source(self.graph)
             self.graph.show = self.transport.reading()
+            self.graph.retaken, self._retaken = self._retaken, set()
             self.graph.run(self.time, self.clock.reading())
             self._stage_pending()
             if self._precompile_due and self._staged is None:
@@ -2887,7 +2892,8 @@ class Host:
         """Land the Triggers whose point the master clock has reached, in the order they were
         fired: each one's count, as the shader sees it, goes up, and the parameters it swaps
         (manifest "swaps": a Router's Take) swap. Quantized parameter changes land with them. Returns
-        the cuts the Bus routers' Programs were given: [(router id, the input it had, its new one)]."""
+        the cuts the Bus routers' Programs were given: [(router id, the input it had, its new one)],
+        the one it had being CUT_AGAIN for a Take that cuts to the same input again (restart_same)."""
         beat, live = self.clock.beat, set(map(id, self.graph.instances.values()))
         self._release_held(live)
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
@@ -2913,6 +2919,9 @@ class Host:
                 inst.values.set(p.swaps[0], [b])
                 inst.values.set(p.swaps[1], [a])
                 changed = True
+                if a == b and inst.values.targets.get(bus_router.RESTART):     # the same input: cut to it again
+                    self._retaken.add(inst.id)
+                    was = None if was is None else CUT_AGAIN
                 if was is not None:
                     cuts.append((inst.id, was, inst.values.targets[program]))
             if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
