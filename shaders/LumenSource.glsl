@@ -23,6 +23,20 @@ vec3 lumen_source_rgb(vec4 s)
     return clamp(vec3(s.a + c.x - c.y, s.a + c.y, s.a - c.x - c.y), 0.0, 1.0);
 }
 
+// The picture at uv, sRGB with straight alpha. HAP Q's texels become RGB before they are blended, not after:
+// each 4 x 4 block has a scale of its own, so a blend of two blocks' texels is no colour of either.
+vec4 lumen_source_at(vec2 uv)
+{
+    if (source_ycocg == 0)
+        return texture(source_frame, uv);
+    vec2 at = uv * source_size - 0.5, n = floor(at) + 0.5, f = at - floor(at);
+    vec3 a = lumen_source_rgb(texture(source_frame, n / source_size));
+    vec3 b = lumen_source_rgb(texture(source_frame, (n + vec2(1.0, 0.0)) / source_size));
+    vec3 c = lumen_source_rgb(texture(source_frame, (n + vec2(0.0, 1.0)) / source_size));
+    vec3 d = lumen_source_rgb(texture(source_frame, (n + 1.0) / source_size));
+    return vec4(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), 1.0);
+}
+
 vec4 lumen_source(bool use_alpha)
 {
     if (source_live == 0)
@@ -41,9 +55,7 @@ vec4 lumen_source(bool use_alpha)
         return vec4(0.0);
     if (source_top_first == 0)
         uv.y = 1.0 - uv.y;
-    vec4 s = texture(source_frame, uv);
-    if (source_ycocg != 0)
-        s = vec4(lumen_source_rgb(s), 1.0);
+    vec4 s = lumen_source_at(uv);
     float a = use_alpha ? s.a : 1.0;
     return vec4(lumen_srgb_decode(s.rgb) * a, a);
 }

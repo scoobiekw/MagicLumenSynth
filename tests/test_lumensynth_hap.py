@@ -143,6 +143,16 @@ def test_a_clip_of_a_kind_it_cant_hand_over_is_ffmpegs(tmp_path):
     m.close()
 
 
+def test_only_a_hap_clip_counts_as_blocks(tmp_path):
+    """A folder of images stays RGBA on a card that takes blocks, and its cache counts it so."""
+    image = pytest.importorskip("PIL.Image")
+    for n in range(3):
+        image.new("RGB", SIZE, (40 * n, 0, 0)).save(tmp_path / f"{n}.png")
+    m = media.open_media(str(tmp_path), wait=True, blocks=True)
+    assert m.kind == "sequence" and not m.blocks and m.frame_bytes == m.frame(1).nbytes
+    m.close()
+
+
 def test_more_of_a_clips_frames_are_kept_as_blocks_than_as_rgba():
     m = media.Media("4K")
     m.size = (3840, 2160)
@@ -247,6 +257,15 @@ def test_it_lies_on_a_canvas_of_another_size_as_it_did(card, tmp_path, monkeypat
     column = new[:, canvas[0] // 2, 3]
     there = column[column > 0]
     assert there[0] > there[-1] and len(there) > canvas[1] // 4         # its solid end at the top
+
+
+@pytest.mark.parametrize("canvas", [(96, 54), (45, 30)])
+def test_hap_q_scaled_is_the_picture_scaled(card, tmp_path, monkeypatch, canvas):
+    """Its blocks' colours have a scale each, so its texels must be RGB before they are blended."""
+    size = (64, 36)
+    path = hap_clips.write(tmp_path / "q.mov", [hap_clips.packet(hap_clips.noise(size, "hap_q"), "hap_q")] * 2, size, "hap_q")
+    mean, largest = apart(*(shown(card, path, canvas, blocks, monkeypatch) for blocks in (True, False)))
+    assert mean <= 1.5 and largest <= LEVELS["hap_q"]
 
 
 def test_a_colour_of_hap_q_is_the_colour_it_was(card, tmp_path, monkeypatch):

@@ -248,7 +248,8 @@ class Media:
     def __init__(self, path, fps=30.0, blocks=False):
         self.path = path
         self.fps = float(fps) if fps and fps > 0 else 30.0
-        self.blocks = blocks        # whether frame() may give pixel_upload.Blocks; once open, whether it does
+        self.may_block = blocks     # whether frame() may give pixel_upload.Blocks
+        self.blocks = False         # whether it does: a HAP clip's, once open
         self.ready = threading.Event()
         self.error = None
         self.kind = None
@@ -322,7 +323,7 @@ class Media:
         stream = container.streams.video[0]
         base = stream.time_base
         ctx = stream.codec_context
-        packets, blocks = [], self.blocks and ctx.name == "hap"
+        packets, blocks = [], self.may_block and ctx.name == "hap"
         for p in container.demux(stream):
             if p.pts is not None:
                 if blocks and not packets:

@@ -59,7 +59,12 @@ RGBA a frame for every clip on show.
 
 - A HAP, HAP Alpha or HAP Q frame is read with PyAV's demuxer, its Snappy undone on the decode thread,
   and its BC1 or BC3 blocks uploaded as they are (`lumensynth/hap.py`, `pixel_upload.Blocks`). HAP Q's
-  colour is turned into RGB in `shaders/LumenSource.glsl`.
+  colour is turned into RGB in `shaders/LumenSource.glsl`, texel by texel before they are blended: each block
+  has a colour scale of its own.
+- Measured on a show patch crossfading 1080p HAP clips (`tools/fader_sweep.py`, RTX 2080 Ti, at 30 frames a
+  second): a frame in the sweep takes 7 ms in place of 13 to 16, the whole process 21 ms of CPU a frame in
+  place of 62. The card's own time in the sweep is the same either way, 4.4 to 4.8 ms (at 120 a second, where
+  its clock stayed the same).
 - Snappy comes from `cramjam` (MIT; 1.8 MB, wheels for Windows, macOS and Linux), which lets the
   interpreter go while it unpacks. Without it, HAP is FFmpeg's again.
 - FFmpeg still decodes everything else, and HAP wherever the card can't take it: a card or driver without
