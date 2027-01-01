@@ -1,6 +1,6 @@
 """Long work on other threads, kept out of the frames' way (background.py): a job gives way to a frame, for so long
 at most, never with the host's lock held, and says what it ran for the frame log; run_live tells it when frames
-are over, and has the interpreter change hands sooner while it waits for the next."""
+are over."""
 import json
 import math
 import os
@@ -199,7 +199,7 @@ class Frames:
     def __init__(self):
         self.lock = threading.RLock()
         self.background = Background(self.lock)
-        self.running, self.showing, self.over = [], [], []
+        self.over = []
         told = self.background.frame_over
 
         def frame_over(next_at=math.inf):
@@ -211,42 +211,32 @@ class Frames:
         pass
 
     def run_frame(self):
-        self.running.append(sys.getswitchinterval())
+        pass
 
     def present(self):
-        self.showing.append(sys.getswitchinterval())
+        pass
 
     def status(self):
         return {"errors": {}, "outputs": {}}
 
 
-def test_the_interpreter_changes_hands_sooner_only_while_the_frames_wait():
-    """A short switch interval all the time cuts up the frame's own Python as well."""
-    was, host = sys.getswitchinterval(), Frames()
-    frames, _ = live.run_live(host, seconds=0.1, fps=60)
-    assert frames >= 2
-    assert host.running == [pytest.approx(was)] * frames
-    assert host.showing == [pytest.approx(live.SWITCH_WAITING)] * frames
-    assert sys.getswitchinterval() == pytest.approx(was)
-
-
 def test_the_jobs_are_told_when_the_next_frame_starts_and_that_no_more_come():
     host = Frames()
     frames, _ = live.run_live(host, seconds=0.1, fps=60)
-    assert len(host.over) == frames + 1 and host.over[-1] == math.inf
+    assert frames >= 2 and len(host.over) == frames + 1 and host.over[-1] == math.inf
     assert all(left <= 1 / 60 for left in host.over[:-1])
     assert not host.background.near()           # a job after the last frame waits for none
 
 
-def test_frames_that_fail_leave_the_interval_and_the_jobs_as_they_were():
-    was, host = sys.getswitchinterval(), Frames()
+def test_frames_that_fail_leave_no_job_waiting():
+    host = Frames()
 
     def fails():
         raise RuntimeError("lost the GL context")
     host.run_frame = fails
     with pytest.raises(RuntimeError):
         live.run_live(host, seconds=0.1, fps=60)
-    assert sys.getswitchinterval() == pytest.approx(was) and host.over == [math.inf]
+    assert host.over == [math.inf]
 
 
 # ---------------------------------------------------------------- a job's file

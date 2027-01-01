@@ -23,7 +23,6 @@ HEADROOMS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)   # the headrooms the Settings men
 AUTO_HOLD = 2.0             # seconds Automatic keeps a rate before it may change it again
 CPU_FRAMES = 120            # frames FrameCost averages over (2 s at 60 fps: thread_time's 15.6 ms steps even out)
 GPU_LAG = 4                 # frames FrameCost waits before it reads a frame's GPU time
-SWITCH_WAITING = 0.0005     # seconds: Python's switch interval while the frame thread waits for its next frame
 
 
 def fps_level(target, actual, render_ms, headroom=HEADROOM):
@@ -290,9 +289,9 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     frame_log: a started frame_log.FrameLog, told where each frame's time goes. collector: a
     collector.Collector, which may use the time left before the next frame.
     Long work on other threads gives way to each frame (host.background, told when the next one
-    starts), and what doesn't gets the interpreter taken from it sooner while this thread waits for
-    its frame: the switch interval is SWITCH_WAITING then, and back to what it was while a frame
-    runs, whose own Python would otherwise be stopped every half a millisecond.
+    starts). Python's switch interval stays as it is: at 0.5 ms, all the time or only while this
+    thread waited for its frame, more frames started late with the page and a controller open
+    (measured 2027-01-01), and the page's own work took three times as long.
     On Windows the calling thread runs the frames as an MMCSS task (frame_timing, #703).
     Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
@@ -301,9 +300,8 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     if fine_timer:
         ctypes.windll.winmm.timeBeginPeriod(1)          # 1 ms sleeps, not 15.6 ms
     raised = contextlib.ExitStack()
-    switch, background = sys.getswitchinterval(), getattr(host, "background", None)     # (a test's host has none)
+    background = getattr(host, "background", None)      # (a test's host has none)
     try:
-        sys.setswitchinterval(min(switch, SWITCH_WAITING))
         raised.enter_context(frame_timing.frame_thread())   # an MMCSS task: starts on time under load (#703)
         start = due = ended = time.perf_counter()
         period = 1.0 / rate()
@@ -329,7 +327,6 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
             if frame_log is not None:
                 frame_log.ask(ready, host.lock)
             with host.lock:
-                sys.setswitchinterval(switch)
                 host.frame_due = False
                 if frame_log is not None:
                     frame_log.begin()
@@ -345,7 +342,6 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                     each_frame(frames)
                 if meter is not None:
                     meter.add(began, time.perf_counter())
-            sys.setswitchinterval(min(switch, SWITCH_WAITING))
             if frame_log is not None:
                 frame_log.mark(SHOWING)
             host.present()
@@ -363,7 +359,6 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     except KeyboardInterrupt:
         pass
     finally:
-        sys.setswitchinterval(switch)
         if background is not None:
             background.frame_over()
         raised.close()

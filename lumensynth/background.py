@@ -3,7 +3,7 @@
 Python runs one thread at a time. While another thread works in Python for milliseconds on end (the
 page's state, the controllers' layout, a listing of every value), the frame thread waits for the
 interpreter whenever it wakes up for a frame, or comes back from a call that let the interpreter go:
-up to the switch interval each time (5 ms, unless live.run_live has set it shorter). Work that holds no lock did that
+up to the switch interval (5 ms) each time. Work that holds no lock did that
 unseen: nothing of it is in anyone's wait for Host.lock.
 
 So such work is a job, and steps aside for the frames:
