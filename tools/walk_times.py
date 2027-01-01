@@ -16,10 +16,15 @@ A frame's numbers: wall ms of its work under Host.lock, the frame thread's CPU m
 sends and the clips' uploads (alike on every walk, and as uneven as the card's clocks), and of that the CPU ms of
 Host.set_time (the parameters) and of Graph.run (the walk, with its draws). Each round gives a median
 and a p95; what is printed is their range over the rounds, and the median of each round's difference from
-level 0 in the same round."""
+level 0 in the same round.
+
+--compiled <folder>: the modules compiled there (tools/compile_graph.py's, as the exe has them, and the
+prototype's own two beside them) run in place of the .py files. tools/walk_turns.py runs this once a walk,
+turn about, each in a process of its own: several Hosts of a big patch in one overfill the card."""
 import argparse
 import copy
 import gc
+import glob
 import json
 import os
 import statistics
@@ -30,8 +35,23 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+
+def use_compiled(folder):
+    """Every compiled module in `folder`'s lumensynth from now on (tests/compiled_build.py's finder)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
+    from compiled_build import CompiledFinder  # noqa: PLC0415
+    found = glob.glob(os.path.join(os.path.abspath(folder), "lumensynth", "*.pyd"))
+    if not found:
+        raise RuntimeError(f"nothing compiled in {folder}")
+    sys.meta_path.insert(0, CompiledFinder({f"lumensynth.{os.path.basename(f).split('.')[0]}": f for f in found}))
+
+
+if "--compiled" in sys.argv:            # (before anything imports lumensynth)
+    use_compiled(sys.argv[sys.argv.index("--compiled") + 1])
+
 import fader_sweep as fs  # noqa: E402
 import frame_profile as fp  # noqa: E402
+from lumensynth import compiled  # noqa: E402
 from lumensynth import kept_params  # noqa: E402
 from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
@@ -189,6 +209,7 @@ def main():
     ap.add_argument("--media", type=fs.pairs, default=[])
     ap.add_argument("--set", type=lambda t: fs.pairs(t, fs.value), default=[])
     ap.add_argument("--json")
+    ap.add_argument("--compiled", metavar="FOLDER", help="run the modules compiled in this folder")
     args = ap.parse_args()
     args.full_screen = None
     with tempfile.TemporaryDirectory(prefix="lumensynth-walk-") as folder:
@@ -220,7 +241,8 @@ def main():
             addresses = lfos(first, args.mods)
             flipped = args.flip or next(i for i in sorted(first.graph.ran) if first.graph.instances[i].manifest.bypass)
             print(f"{os.path.basename(args.patch)}: {len(first.graph.instances)} instances, {len(first.graph.ran)} run, "
-                  f"{len(addresses)} LFOs, flips {flipped}, type {type(hosts[args.levels[-1]].graph).__name__}", flush=True)
+                  f"{len(addresses)} LFOs, flips {flipped}, type {type(hosts[args.levels[-1]].graph).__name__}, {compiled.form()}, kept walk "
+                  f"{'compiled' if compiled.is_compiled(kept_params) else 'python'}", flush=True)
             found = {}
             gc.collect()
             gc.freeze()                 # (five Hosts' objects: no full collection walks them all mid-frame)
@@ -240,7 +262,7 @@ def main():
     show(table, errors, counted)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
-            json.dump({"patch": os.path.basename(args.patch), "table": table, "errors": errors, "counted": counted,
+            json.dump({"patch": os.path.basename(args.patch), "form": compiled.form(), "table": table, "errors": errors, "counted": counted,
                        "frames": {f"{s} {n}": [[[round(x, 6) for x in row] for row in part] for part in parts]
                                   for (s, n), parts in found.items()}}, f)
 
