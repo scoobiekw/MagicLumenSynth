@@ -24,7 +24,7 @@ from gl_context import standalone_context  # noqa: E402
 from test_lumensynth_midi import DATA  # noqa: E402
 from test_lumensynth_midi import FakeMidiIn  # noqa: E402
 from test_lumensynth_midi import exchange  # noqa: E402
-from test_lumensynth_midi import free_port_pair  # noqa: E402
+from test_lumensynth_midi import start_on_free_ports  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
@@ -206,8 +206,7 @@ def test_an_rtpmidi_session_gets_its_feedback_over_the_session(host):
     source = rtpmidi_source()
     host.clock.add_source(source)
     server = RtpMidiServer(host, source, now=lambda: host.time)
-    port = free_port_pair()
-    assert server.start(port)
+    port = start_on_free_ports(server)
     peer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     peer.bind(("127.0.0.1", 0))
     peer.settimeout(2.0)

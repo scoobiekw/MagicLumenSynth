@@ -214,9 +214,11 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         # Serial: GitHub's runner has 4 cores, which llvmpipe already uses for rendering, and in parallel
         # the tests that wait on frames time out. Three runners each take a third of the test files instead.
+        # The speed tests are left to the Windows job, which runs them alone: on this shared machine, drawing in
+        # software, a slow moment fails them (#792, #910).
         env:
           TESTS_PART: ${{ matrix.part }}/3
-        run: xvfb-run -a python -m pytest -rs
+        run: xvfb-run -a python -m pytest -rs -m "not timing"
 
   compiled-linux:
     name: Tests against the compiled graph walk (Linux, part ${{ matrix.part }})
@@ -254,7 +256,7 @@ jobs:
         run: python tools/compile_graph.py build/compiled --require
 
       - name: Tests
-        # Serial, as gl-linux and for the same reason; the speed tests are left to the plain runs.
+        # Serial, as gl-linux and for the same reason, and without the speed tests, as there.
         env:
           TESTS_PART: ${{ matrix.part }}/3
         run: xvfb-run -a python -m pytest -rs -m "not timing"
