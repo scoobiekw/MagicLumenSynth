@@ -12,13 +12,19 @@ numbers. The code was read at `81eccd6a`. The question:
 
 The show of 2026-12-31 ran at 1080p30 with only a Full Screen output (no Spout or NDI out), and
 during many of the stalls its sources were two UVC cameras, one NDI|HX camera and shaders, with no
-clips playing. The show laptop has not been measured yet ("One measurement on the show laptop",
-below).
+clips playing. The show laptop was measured later the same day: "What the laptop showed", below.
 
 ## The short answer
 
-This is a review, not a fix list: nothing should be built from it until the show laptop has been
-measured and the choices in Part 3 are decided.
+This is a review, not a fix list. It was written before the show laptop was measured; the
+figures in Parts 1 to 4 are the dev PC's.
+
+**Since then** the laptop has been measured ("What the laptop showed"). Its graphics card is not
+the limit, a frame's own work fits its 33 ms three times over, and the missing-camera stall did
+not happen at the show. The stutter exists only in the whole app: other threads taking the
+interpreter from the frame, or the display showing frames unevenly though none is late, which
+nothing in the app measures. Part 5 is about holding the frame rate by design and not cost by
+cost.
 
 **A frame has three costs, and each one goes back to an early choice.** The show patch, two
 cameras, an NDI source and shaders, mid-crossfade, 1080p30, on the dev PC:
@@ -667,6 +673,172 @@ With the branch on the laptop, `python tools/fader_sweep.py --patch <the patch> 
 gives the laptop's own version of Part 1: Python's share, the card's time by instance, and the
 lines. If the card's time in the fade is near 15 ms, the card is the laptop's limit and B and C
 come first. If the frame thread's CPU time is, A does.
+
+### What the laptop showed (2027-01-01)
+
+The maintainer ran `tools/laptop_test.ps1` (branch `claude/laptop-test`: the two checks above
+plus the sweeps) on the show laptop: i7-10875H, RTX 2070 Super Max-Q, plugged in, a 300 Hz
+panel and a 60 Hz display on HDMI for the Full Screen.
+
+| Measured | Result |
+|---|---|
+| The card while the show's exe ran and the maintainer saw stutter, holding still and fading | 17 to 18 percent busy, top power state throughout, 1260 MHz steady, 32 W, 63 to 68 °C. Nothing changed when the fade began |
+| The app's processor use in that run | 1.38 cores holding still, 1.36 fading. A frame's own work needs about a quarter of one |
+| The host alone, the patch last open, 1080p30 (`fader_sweep`) | 7.3 to 8.5 ms a frame at the median, 13.5 at worst, none late |
+| The same with the Full Screen covering the 60 Hz display | 6.3 to 7.6 ms at the median, 13.8 at worst, none late; the maintainer saw it smooth. With the Viewers read back too, about 10 ms, 18.5 at worst |
+| The card's time by instance in the fade | 15.3 ms, of which two generators are 11: Cosmic Worms 6.6 to 6.9, Bubbles With Light 4.6 to 6.0. A pass that shows its input costs 0.15 to 0.25 |
+| Python on the frame thread (with the sampler, in the run that also timed the card, which adds to it) | `graph.py` 4.7 to 5.8 ms, `params.py` 2.3 to 2.5, against 1.6 to 2.4 and 1.6 on the dev PC: two to three times slower at most |
+| The show's log, 18:35 to 01:26 | all five sources opened at the start; no missing-camera line during the show. 548 slow touches from the web controller; 72 spent over 150 ms inside the app, most of them in a cluster at 300 to 400 ms. The process had numbered about 277,000 threads by the end |
+
+By the table above: the card is not the laptop's limit, a frame's own work fits its 33 ms three
+times over, and the missing-camera stall did not happen that night. What stutters is the whole
+app and not the host alone. That leaves two things, and nothing yet tells them apart:
+
+- **Other threads taking the interpreter from the frame** (choice D): the page's polls, the web
+  controller and MIDI. The 1.4 cores and the slow touches fit it.
+- **The display showing frames unevenly though none is late**, which no part of the app
+  measures: "Part 5", first section.
+
+Not covered by the laptop's run: the patch was measured as saved, with one source uploading a
+frame, so the cameras and NDI were probably not in the picture; one FFGL plugin did not load;
+and the run that stuttered left no log, since the script copied the logs before it.
+
+## Part 5: protecting the frame, by design
+
+Parts 1 to 4 find costs and remove them. This part asks a different question: what makes the
+app hold its frame rate when something goes wrong that nobody measured? The app already has
+several pieces: the frame thread's raised priority (`frame_timing.py`), 1 ms timers, a frame
+meter with headroom and an automatic rate (`live.py`, `app.py`), the canvas wizard, Quality's
+`preview_every`, a cap on the Viewers' rate, `Host.breathe`, OSC applied once a frame. Each was
+added for one problem. None of them is a rule the whole app keeps, and every one acts before
+the show or on one path. The sections are in the order I would take them.
+
+### 1. Judge the picture where it is shown
+
+`run_live` counts a frame late by when it starts. The Full Screen's window runs on a thread of
+its own, swaps at its display's refresh and shows "the newest frame each time"
+(`screens.py:369`, `503`). Nothing ties the two clocks together and nothing counts how many
+refreshes each frame stays up. At 30 fps on a 60 Hz display every frame should be shown twice.
+A frame that is ready just after a refresh is shown once and the one before it three times:
+a hitch, with no frame late and the card idle.
+
+A model of it, not a measurement: frames started every 33.33 ms, ready after the laptop's own
+work times (median 7.3 ms, p95 9.6), ten minutes each.
+
+| Display | Frames not shown exactly twice | Seconds with at least one |
+|---|---|---|
+| exactly twice the frame rate, at a lucky phase | 0 | 0 |
+| 60.003 Hz (a clock 50 parts in a million off) | 9 percent | 34 percent |
+| 59.94 or 59.95 Hz, as many projectors run | 8 to 9 percent | 30 to 32 percent |
+| 50 Hz | 33 percent | every second |
+
+It comes and goes as the two clocks drift, which is how the stutter was described, and it
+would not show in a one-minute test on a display that happens to sit at a good phase. It is
+unproven: it needs counting on the real output.
+
+- **Step 1, an hour's work:** the window's thread notes which frame each swap showed, and the
+  late-frame log gets a line for every frame shown once or three times. That settles whether
+  it happens.
+- **Step 2:** the display is the clock. The frame loop waits for the window's refresh, every
+  second one at 30 fps on 60 Hz, and a finished frame waits for its own refresh. A frame that
+  misses is repeated once, on purpose, and logged. The delay to the screen becomes constant.
+- **Step 3:** File > Settings offers the rates that divide the display's refresh and says so
+  when the rate chosen doesn't (30 fps on a 50 Hz projector can never be even).
+
+This decides the shape of the Full Screen rebuild (choice E): a window drawn on the frame
+thread with a swap that waits is one way to make the display the clock, and it is also a way
+to make the frame thread wait for a display that went to sleep. That choice should be made on
+purpose, not as a side effect of removing Spout.
+
+### 2. Nothing else can make the frame wait
+
+Raising the frame thread's priority tells Windows which thread to run. It does not apply to
+the interpreter's lock: a thread building the page's state keeps it until the switch interval
+ends, whatever its priority. The fixes under way (MIDI once a frame, background work that
+gives way, changes that name what they touched) each remove one thing the frame waits for.
+The next new feature can add another, and only a rule that is checked keeps them out.
+
+- **The rule,** for CODING_STANDARDS.md: the frame thread never waits for another thread, a
+  device, the disk or the network; other threads hand it finished work, and take their copy of
+  the state from what it hands out.
+- **The check:** a test that runs the whole app with a page, a web controller, a MIDI flood
+  and two cameras for a minute, and fails on a late frame whose cause is a wait ("6", below).
+- **The end state, weeks of work, not started:** two processes. The engine draws frames, reads
+  sources, sends outputs and takes MIDI and OSC. The front serves the page and the web
+  controller, builds layouts, lists values, saves patches, converts clips, checks for updates.
+  The front keeps its own copy of the state, fed by named changes, and sends commands the
+  engine applies at the next frame. A collection, a stall, a crash or 277,000 request threads
+  in the front then cannot reach a frame, and the picture stays up if the page dies. "Changes
+  name what they touched" is the first half of this, whether or not the split is ever made.
+- **To look up before judging:** a Python built without the interpreter lock. Every native
+  package the app uses would have to support it, and that was not checked here.
+
+### 3. A budget, and an order for giving things up
+
+The headroom, the automatic rate and the canvas wizard choose a setting before playing. During
+a show nothing reacts: a frame that runs over is late, and so is the next. A governor would
+watch the frame's work against its budget and give things up in the order the audience
+notices least, with a margin so it doesn't flap, a line in the log for each step, and a light
+on the page:
+
+1. **Viewers and previews read back less often.** 6 ms a frame for ten Viewers with the page
+   open on the dev PC, and the audience sees none of it.
+2. **The page and the controllers updated less often.**
+3. **The side that is off air drawn every second or third frame.** Quality's `preview_every`
+   does this already, as a fixed setting.
+4. **The heaviest generators drawn at half size.** A pass at half size costs about a quarter;
+   a manifest's target can already carry a `scale` (`graph.py:454`).
+5. **The canvas's Quality, then its size.**
+
+It never gives up the output's rhythm. All five exist as settings or code today; the governor
+is the part that turns them while playing.
+
+### 4. Good enough by default
+
+The maintainer's rule: a picture 5 percent better is not worth a performance hit. What the
+measurements say about where quality costs:
+
+- **Bit depth is not a lever.** 8, 16 or 32 bits made no measurable difference (Part 1).
+- **Two generators are most of the card's time** on the laptop, 11 of 15.3 ms. Both are soft,
+  moving shapes, the kind of picture that loses least at half size. Not tried: the saving (to
+  about 3 ms) is an estimate.
+- **Passes that change nothing** are still drawn (choice B): 3.9 of 8.1 ms at one end of the
+  crossfader on the dev PC.
+- **A clip's codec** decides more than any setting: ProRes 4444 took 50 to 76 ms of CPU a
+  frame against 6.5 to 7.7 for HAP Alpha, and 1.6 once HAP goes to the card compressed.
+
+So: a Detail setting per instance (full, half, quarter) whose default for a generator comes
+from its measured cost; each manifest carrying its module's cost at 1080p, shown on the node;
+and the card's time by instance, which `fader_sweep --gpu` prints, shown in the app.
+
+### 5. Know before the show
+
+Every cause found this week was found after the show, by hand. Most could have been read off
+the patch on the show computer in a minute: two generators at 11 ms, clips in a slow codec, a
+plugin that isn't installed, two Triggers addressed to routers that are not in the patch, a
+frame rate that doesn't divide the display's refresh, a source that doesn't answer. The laptop
+script did exactly this, from outside the app.
+
+A "Check this patch for a show" in the app: it sweeps every Perform fader for a minute on a
+throwaway copy (what `fader_sweep` does), then lists the worst frame, the card's time by
+instance, and what is missing or slow, each with the one change that would fix it.
+
+### 6. Know during, and keep it that way
+
+- **A flight recorder.** The late-frame log with each frame's cause (on `fix-frame-waits`'s
+  branch) and the count of uneven frames from section 1. Always on, a few lines a minute at
+  most, so the next show explains itself.
+- **A health light** on the page and the web controller: steady, giving things up, or late.
+- **A whole-app timing test.** Every tool and timing test today measures the host alone, and
+  the show's stutter exists only in the whole app. That is why it reached a show. One test in
+  CI's timing run: the app with a page, a web controller, a MIDI flood and two cameras for a
+  minute, failing on late frames and on uneven ones.
+
+### What I would not spend on
+
+A rewrite in another language (Part 3, A: the walk is the cost, not Python). A newer graphics
+API (J). Lower bit depth (K). Chasing single lines before the walk is decided (they are
+1.3 ms together, and the walk's 3 to 4 would take most of them with it).
 
 ## Proposed order of work
 
