@@ -233,6 +233,7 @@ class CountdownService:
         self.renders = 0            # how many times it has been drawn (tests, benches)
         self.name = None            # the instance name its Measurements are under
         self.state = {}             # the last tick's: text, remaining, envelope, target, error, since
+        self.timer_now = None       # what the stage timer page counts (now_playing.timers): a new one each tick, any thread may read it
         self._latched = None        # the last number <name>/pulse went to 1 for
         self._fired = None          # Test entrance's count as last seen
         self._tested = None         # when the Test entrance playing now began (clock()), or None
@@ -249,10 +250,11 @@ class CountdownService:
             target = parse_target(params["target"], local)
         except ValueError as e:
             self.state = {"text": None, "error": str(e), "target": None, "remaining": 0.0, "envelope": 0.0}
-            self._fired, self._tested = params.get("test_entrance"), None
+            self._fired, self._tested, self.timer_now = params.get("test_entrance"), None, None
             self.graph.measurements.publish({f"{self.name}/{k}": 0.0 for k, _ in MEASURES})
             return
         zero = target.timestamp()
+        self.timer_now = {"name": inst.name, "at": zero, "message": str(params["message"])}
         remaining = max(0.0, zero - now)
         text = shown(remaining)
         ended = text is None

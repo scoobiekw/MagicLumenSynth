@@ -382,7 +382,8 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 """
-# The frame as sent is sRGB with straight alpha: on a screen it shows over black (a projector's window too).
+# The frame as sent is sRGB with straight alpha: on a screen it shows over black (a projector's window
+# too), so a picture faded by its opacity, such as the Composition's Master, goes dark evenly.
 FRAGMENT = """#version 330 core
 uniform sampler2D picture;
 in vec2 uv;

@@ -40,6 +40,7 @@ from test_lumensynth_media_transport import until  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import countdown  # noqa: E402
 from lumensynth import layout as layout_module  # noqa: E402
 from lumensynth import menu as menu_module  # noqa: E402
 from lumensynth import now_playing  # noqa: E402
@@ -318,7 +319,7 @@ def test_the_page_and_its_times_need_the_code(served):
     status, page = ask(served.port, f"/?k={VIEW}")
     assert status == 200 and b"Now playing" in page
     assert json.loads(ask(served.port, f"/now?k={VIEW.lower()}")[1])["lines"][0]["name"] == "opener"
-    for path in ("/", "/?k=", "/?k=WRONG234", "/now", "/now?k=WRONG234", f"/now?k={PLAY}"):
+    for path in ("/", "/?k=", "/?k=WRONG234", "/now", "/now?k=WRONG234", f"/now?k={PLAY}", "/timer", f"/timer?k={PLAY}"):
         assert ask(served.port, path)[0] == 403, path
 
 
@@ -326,11 +327,11 @@ def test_nothing_but_the_page_and_its_times_is_served_and_nothing_can_be_sent(se
     for path in ("/ws", "/viewers", "/manifest.json", "/thumb/m1", "/api/state", "/api/control", "/now/x"):
         assert ask(served.port, f"{path}?k={VIEW}")[0] == 404, path
     for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS"):
-        for path in ("/", "/now", "/api/control", "/ws"):
+        for path in ("/", "/now", "/timer", "/api/control", "/ws"):
             # no body: it is refused unread, and Windows may then drop the connection before the answer is read
             assert ask(served.port, f"{path}?k={VIEW}", method)[0] == 501
-    text = page_source.now_playing_text()
-    assert "WebSocket" not in text and "POST" not in text
+    for text in (page_source.now_playing_text(), page_source.timer_text()):
+        assert "WebSocket" not in text and "POST" not in text
 
 
 def test_the_controller_refuses_this_pages_code_on_every_path_and_its_sockets(host, served):
@@ -425,6 +426,62 @@ def test_a_port_taken_says_so(served):
 def test_the_builds_bundle_the_page(script, sep):
     assert f'--add-data "lumensynth/page{sep}lumensynth/page"' in Path(ROOT, script).read_text(encoding="utf-8")
     assert os.path.dirname(page_source.NOW_PLAYING) == page_source.SCRIPT_DIR
+
+
+# ---------------------------------------------------------------- the stage timer: a Countdown, filling a screen
+
+def a_countdown(host, monkeypatch, **params):
+    """A Countdown at 20:00:00 on 31 December, on a clock of the test's own: [seconds since the epoch]."""
+    clock = [time.mktime((2026, 12, 31, 20, 0, 0, 0, 0, -1))]
+    monkeypatch.setattr(countdown.CountdownService, "clock", staticmethod(lambda: clock[0]))
+    host.load_patch({"format": 3, "instances": [{"id": "c1", "name": "Doors", "module": "countdown", "params": params}], "wires": []})
+    run(host, 0.0)
+    return clock
+
+
+def test_a_countdown_is_a_timer_with_its_time_left_and_its_message_and_not_a_clip(host, monkeypatch):
+    clock = a_countdown(host, monkeypatch, target="20:01:30", message="Go")
+    want = {"id": "c1", "name": "Doors", "remaining": 90.0, "message": "Go"}
+    assert now_playing.timers(host.graph) == [want] and now_playing.lines(host.graph) == []
+    clock[0] += 30.5                                # no frame since: held up, it still says the right time
+    assert now_playing.Reader(lambda: host).read()["timers"] == [{**want, "remaining": 59.5}]
+    clock[0] += 600
+    assert now_playing.timers(host.graph)[0]["remaining"] == 0
+
+
+def test_the_time_of_day_is_this_computers():
+    at = time.mktime((2026, 12, 31, 22, 5, 7, 0, 0, -1)) + 0.25
+    assert now_playing.time_of_day(at) == pytest.approx(22 * 3600 + 5 * 60 + 7.25)
+    assert abs(now_playing.Reader(lambda: None).read()["clock"] - now_playing.time_of_day()) % 86399 < 1
+
+
+def test_a_countdown_to_nothing_is_no_timer_and_a_target_changed_is_the_new_time(host, monkeypatch):
+    a_countdown(host, monkeypatch, target="soon")
+    assert now_playing.timers(host.graph) == [] == now_playing.timers(None)
+    host.apply_control_message("/lumensynth/c1/target", ["20:00:10"])
+    run(host, 0.1)
+    assert now_playing.timers(host.graph)[0]["remaining"] == 10
+
+
+def test_the_settings_have_a_code_straight_to_each_countdowns_stage_timer(host, tmp_path, monkeypatch):
+    a_countdown(host, monkeypatch, target="20:01:30")
+    app = App(str(tmp_path / "settings"), (320, 180), port=0, osc_port=0, feedback_port=0, advertise=False)
+    app.host, app.now_playing_page = host, now_playing_page.NowPlayingPage(app.now_playing.read, VIEW)
+    monkeypatch.setattr(now_playing_page, "addresses", lambda: ["127.0.0.1", "10.0.0.2"])
+    assert app.now_playing_status()["timers"] == []                 # not serving: no link to give
+    assert app.now_playing_page.start(0, bind="127.0.0.1")
+    try:
+        port, (timer,) = app.now_playing_page.port, app.now_playing_status()["timers"]
+        assert timer["name"] == "Doors" and timer["urls"] == [f"http://{ip}:{port}/timer?k={VIEW}&of=c1" for ip in ("127.0.0.1", "10.0.0.2")]
+        assert [q[:4] for q in timer["qrs"]] == ["<svg", "<svg"] and timer["qrs"][0] != timer["qrs"][1]
+        status, page = ask(port, timer["urls"][0].split(str(port), 1)[1])
+        assert status == 200 and b"<title>Stage timer</title>" in page
+        host.load_patch({"format": 3, "instances": [{"id": "c" * 200, "module": "countdown", "params": {"target": "20:01:30"}}], "wires": []})
+        run(host, 0.0)
+        assert app.now_playing_status()["timers"] == [] and app.now_playing_status()["qrs"]     # too long for a code: the rest stays
+    finally:
+        app.now_playing_page.stop()
+        app.host = None
 
 
 # ---------------------------------------------------------------- the pane and its menu
@@ -524,3 +581,86 @@ def test_the_pane_and_the_page_agree_with_the_media_and_a_viewer_changes_nothing
     finally:
         app.stop()
         app.join()
+
+
+@browser
+def test_the_stage_timer_fills_the_screen_and_counts_on_with_the_network_gone():
+    """It says what countdown.shown does, at each of these, and only the time is on the screen."""
+    zero = [time.time() + 3725.5]
+    timers = lambda: [{"id": "c1", "name": "Doors", "remaining": max(0.0, zero[0] - time.time()), "message": "Happy\nNew Year"}]  # noqa: E731
+    day = lambda: (now_playing.time_of_day() + 5 * 3600) % 86400        # noqa: E731  this computer five hours on from the device
+    page = now_playing_page.NowPlayingPage(lambda: {"age": 0.0, "lines": [], "timers": timers(), "clock": day()}, VIEW)
+    assert page.start(0, bind="127.0.0.1")
+    text, state = "(document.getElementById('time') || {}).textContent", "document.body.className"
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{page.port}/?k={VIEW}", gpu=False) as b:
+            until(b, "(document.querySelector('#timers a') || {}).textContent", "Stage timer: Doors")
+            b.evaluate("document.querySelector('#timers a').click()")
+            until(b, "location.pathname + document.readyState", "/timercomplete")
+            for left, what in ((3725.5, ""), (600.5, ""), (25.5, "soon"), (8.5, "last")):
+                zero[0] = time.time() + left
+                until(b, f"[{countdown.shown(left)!r}, {countdown.shown(left - 1)!r}].includes({text})", True, 5)
+                assert b.evaluate(state) == what
+                wide, high, w, h = b.evaluate("(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('time'));"
+                                              " const q = r.getBoundingClientRect(); return [q.width, q.height, innerWidth, innerHeight]; })()")
+                assert wide <= w and high <= h and (wide > 0.85 * w or high > 0.8 * h), (left, wide, high, w, h)
+            assert b.evaluate("document.getElementById('said').hidden") is True
+            seen = b.evaluate("[document.getElementById('clock').textContent, ...[0, -1].map(s => timeOfDay((%r + s) * 1000))]" % day())
+            assert seen[0] in seen[1:], seen                            # this computer's time, not the device's
+            apart = b.evaluate("document.getElementById('clock').getBoundingClientRect().top - document.getElementById('time').getBoundingClientRect().bottom")
+            assert apart >= 0
+            page.stop()                                                 # the network gone: on it goes, to its message, and says so
+            until(b, text, "Happy\nNew Year", 12)
+            assert time.time() - zero[0] == pytest.approx(0, abs=0.7)
+            until(b, "document.getElementById('said').textContent", "Not connected: counting on by itself")
+    finally:
+        page.stop()
+
+
+IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"      # its Safari's own
+
+
+@browser
+@pytest.mark.parametrize("size", [(1180, 820), (820, 1180)])
+def test_the_stage_timer_opens_on_an_ipad_with_how_to_keep_its_screen_on(size):
+    """At the side, or along the bottom held upright, over nothing, until its OK; a computer isn't told."""
+    timer = {"id": "c1", "name": "Doors", "remaining": 3725.5, "message": ""}
+    page = now_playing_page.NowPlayingPage(lambda: {"age": 0.0, "lines": [], "timers": [timer], "clock": 0.0}, VIEW)
+    assert page.start(0, bind="127.0.0.1")
+    edge = lambda name, side: f"document.getElementById('{name}').getBoundingClientRect().{side}"      # noqa: E731
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{page.port}/timer?k={VIEW}&of=c1", size=size, gpu=False) as b:
+            until(b, "!!(document.getElementById('time') || {}).textContent", True)
+            assert b.evaluate("document.getElementById('awake').hidden") is True
+            whole = f"[{edge('time', 'width')}, {edge('time', 'height')}, {edge('clock', 'bottom')}]"
+            alone = b.evaluate(whole)
+            b.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+            b.call("Emulation.setUserAgentOverride", userAgent=IPAD)
+            b.evaluate("window.old = 1")
+            b.call("Page.reload")
+            until(b, "!window.old && !!(document.getElementById('time') || {}).textContent", True)
+            said = b.evaluate("document.getElementById('awake').textContent")
+            assert "iPad's Settings > Display & Brightness > Auto-Lock, choose Never" in said and "Low Power Mode" in said
+            wide = size[0] > size[1]
+            for name in ("time", "clock"):
+                assert b.evaluate(f"{edge(name, 'right')} - {edge('awake', 'left')}" if wide else f"{edge(name, 'bottom')} - {edge('awake', 'top')}") <= 0.5, name
+            assert b.evaluate(f"{edge('awake', 'width')} / innerWidth" if wide else f"{edge('awake', 'height')} / innerHeight") < 0.3
+            assert b.evaluate("(a => a.scrollHeight <= a.clientHeight && a.scrollWidth <= a.clientWidth)(document.getElementById('awake'))") is True
+            wide, high = b.evaluate("(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('time'));"
+                                    " const q = r.getBoundingClientRect(); return [q.width - document.getElementById('time').clientWidth, q.height - document.getElementById('time').clientHeight]; })()")
+            assert wide <= 0 and high <= 0
+            b.evaluate("document.querySelector('#awake button').click()")
+            assert b.evaluate("document.getElementById('awake').hidden") is True and b.evaluate(whole) == alone
+    finally:
+        page.stop()
+
+
+@browser
+def test_a_timer_that_isnt_there_says_so():
+    page = now_playing_page.NowPlayingPage(lambda: {"age": 0.0, "lines": [], "timers": []}, VIEW)
+    assert page.start(0, bind="127.0.0.1")
+    try:
+        with page_probe.Browser(f"http://127.0.0.1:{page.port}/timer?k={VIEW}&of=gone", gpu=False) as b:
+            until(b, "(document.getElementById('said') || {}).textContent", "No countdown is running")
+    finally:
+        page.stop()

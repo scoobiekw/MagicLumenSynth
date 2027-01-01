@@ -23,6 +23,16 @@ It costs a frame next to nothing: each Media leaves its times in one dict as it 
 (MediaService.playing_now), and the way from the Outputs is the tally's own walk (Graph.sent). Both
 are new objects each frame, never changed after, so lines() runs on the asking thread and takes no
 lock, and Reader reads them at most once each EVERY s however many ask.
+
+    timers(graph) -> [{"id", "name", "remaining", "message"}]
+
+The patch's Countdowns, for the stage timer page (page/timer.html): the seconds to each one's target,
+0 from there on, and its end message. They are worked out from the clock as they are read, not from the last frame, so
+they stay right while frames are held up. One whose target isn't a time is left out.
+
+    time_of_day() -> seconds since midnight, local
+
+The same page's clock: this computer's, so it agrees with the Countdowns whatever the device's says.
 """
 import logging
 import os
@@ -81,6 +91,25 @@ def lines(graph):
     return aired + off
 
 
+def timers(graph):
+    """The patch's Countdowns (the module docstring), from any thread."""
+    out = []
+    for inst in list(graph.instances.values()) if graph is not None else ():
+        for s in inst.services:
+            now = getattr(s, "timer_now", None)
+            if now is not None:
+                out.append({"id": inst.id, "name": now["name"], "remaining": max(0.0, now["at"] - s.clock()),
+                            "message": now["message"]})
+    return out
+
+
+def time_of_day(now=None):
+    """Seconds since midnight on this computer's clock, local time (`now`: seconds since the epoch)."""
+    now = time.time() if now is None else now
+    t = time.localtime(now)
+    return t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec + now % 1
+
+
 def where(graph):
     """{instance id: [its sides and buses, then the Outputs it reaches]} of everything an Output sends."""
     sent, instances = graph.sent, dict(graph.instances)
@@ -111,22 +140,23 @@ def _side(inst, port):
 
 
 class Reader:
-    """lines() of the host `host()` gives now, read at most once each EVERY s for everyone."""
+    """lines() and timers() of the host `host()` gives now, read at most once each EVERY s for everyone."""
 
     def __init__(self, host, now=time.monotonic):
         self.host, self.now = host, now
         self._lock = threading.Lock()
-        self._at, self._lines = None, []
+        self._at, self._lines, self._timers = None, [], []
 
     def read(self):
-        """{"age": seconds since they were read, "lines"}."""
+        """{"age": seconds since they were read, "lines", "timers", "clock": time_of_day()}."""
         with self._lock:
             now = self.now()
             if self._at is None or now - self._at >= EVERY:
                 host = self.host()
                 try:
-                    self._lines = lines(host.graph if host is not None else None)
+                    graph = host.graph if host is not None else None
+                    self._lines, self._timers = lines(graph), timers(graph)
                 except Exception:               # a live edit half-way through, say: the next reading has it
                     log.exception("now playing")
                 self._at = now
-            return {"age": now - self._at, "lines": self._lines}
+            return {"age": now - self._at, "lines": self._lines, "timers": self._timers, "clock": time_of_day()}
