@@ -54,7 +54,7 @@ def key(path):
 def find(paths, nested=True, out=None, stop=lambda: False):
     """([Clip], the number of other files left out, [what couldn't be read]) in the dropped `paths`, each
     clip once. `nested`: in the folders inside a dropped folder too. The folders the copies go in
-    aren't looked in, nor hidden ones (a drive's recycle bin)."""
+    aren't looked in, nor hidden ones (a drive's recycle bin), nor links to other folders (they can go round)."""
     clips, others, unread, seen = [], 0, [], set()
 
     def take(path, root):
@@ -80,7 +80,7 @@ def find(paths, nested=True, out=None, stop=lambda: False):
             if stop():
                 break
             folders[:] = sorted((f for f in folders if nested and key(os.path.join(here, f)) not in ours
-                                 and not _unseen(os.path.join(here, f))), key=str.lower)
+                                 and not os.path.isjunction(os.path.join(here, f)) and not _unseen(os.path.join(here, f))), key=str.lower)
             for name in sorted(files, key=str.lower):
                 take(os.path.join(here, name), path)
     return clips, others, unread
@@ -185,10 +185,12 @@ def arguments(tool, path, video, part, comment):
 
 
 # ------------------------------------------------------------ a clip's copy
-def marks(path):
-    """(which clip, as it is now): what a copy's comment says it was made of."""
+def marks(path, out=None):
+    """(which clip, as it is now): what a copy's comment says it was made of. Beside the originals the
+    file's name says which, so the folder can move, or its drive get another letter; in a folder that was
+    chosen (`out`), where clips of any folder meet, its whole path does."""
     at = os.stat(path)
-    which = hashlib.sha1(key(path).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    which = hashlib.sha1((key(path) if out else os.path.basename(key(path))).encode("utf-8", "surrogatepass")).hexdigest()[:12]
     return f"HappyMagic {which}", f"{at.st_size} {int(at.st_mtime)}"
 
 
@@ -196,7 +198,7 @@ def place(tool, clip, video, out=None):
     """(the path for `clip`'s copy, whether it is there already, made of the clip as it is now). Another
     file of that name is left alone: the copy is then called after its type too (clip_mp4.mov), or numbered."""
     folder, (name, kind) = clip.folder(out), os.path.splitext(os.path.basename(clip.path))
-    which, now = marks(clip.path)
+    which, now = marks(clip.path, out)
     for n in range(1000):
         to = os.path.join(folder, name + ("" if n == 0 else f"_{kind[1:]}" if n == 1 else f"_{kind[1:]}_{n}") + ".mov")
         if not os.path.exists(to):
@@ -209,7 +211,8 @@ def place(tool, clip, video, out=None):
         if there.comment.startswith(which + " "):
             return to, there.comment == f"{which} {now}"
         if not out and not there.comment and there.codec == "hap" and os.path.getmtime(to) >= os.path.getmtime(clip.path) \
-                and abs((there.seconds or 0) - (video.seconds or 0)) < 0.1:
+                and abs((there.seconds or 0) - (video.seconds or 0)) < 0.1 and there.alpha == video.alpha \
+                and {there.width, there.height} == {math.ceil(n / 4) * 4 for n in (video.width, video.height)}:
             return to, True                         # to_hap.ps1's copy of it
     raise OSError(f"Too many files are called {name} in {folder}")
 
@@ -263,7 +266,7 @@ class Converter:
         os.makedirs(os.path.dirname(to), exist_ok=True)
         part = to + ".part"
         try:
-            code, frames, said = self._run(arguments(self.tool, clip.path, video, part, " ".join(marks(clip.path))), video, progress)
+            code, frames, said = self._run(arguments(self.tool, clip.path, video, part, " ".join(marks(clip.path, out))), video, progress)
             if self.stopped:
                 return Result(STOPPED, "Stopped")
             if code or not frames:

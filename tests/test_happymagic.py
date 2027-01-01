@@ -55,6 +55,13 @@ def test_a_dropped_folder_gives_its_videos_and_leaves_the_rest(tmp_path):
     assert "deep/c.webm" not in shown(convert.find([tmp_path], out=str(tmp_path / "deep")))        # nor the folder chosen for them
 
 
+@pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
+def test_a_link_back_to_the_folder_isn_t_followed(tmp_path):
+    touch(tmp_path / "a.mov")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(tmp_path / "all"), str(tmp_path)], check=True, capture_output=True)
+    assert shown(convert.find([tmp_path])) == ["a.mov"]
+
+
 def test_files_and_folders_dropped_together_give_each_clip_once(tmp_path):
     clip, text = touch(tmp_path / "in" / "a.mov"), touch(tmp_path / "notes.txt")
     clips, others, unread = convert.find([clip, text, tmp_path / "in", tmp_path / "gone.mov"])
@@ -158,6 +165,21 @@ def test_the_script_s_copy_counts_as_one(tmp_path):
     (tmp_path / "HAP").mkdir()
     ffmpeg("-i", clip, "-c:v", "hap", "-pix_fmt", "rgba", tmp_path / "HAP" / "a.mov")       # as tools/to_hap.ps1 leaves it: nothing said
     assert made(clip).state == convert.SKIPPED
+    clear = tmp_path / "a.mov"                                                              # as long, but with transparency
+    ffmpeg(*color("64x48", "@0.5"), "-c:v", "qtrle", clear)
+    os.utime(clear, (1e9, 1e9))
+    other = made(clear)
+    assert other.state == convert.DONE and os.path.basename(other.path) == "a_mov.mov"
+
+
+@needs_ffmpeg
+def test_a_folder_that_moved_isn_t_converted_again(tmp_path):
+    clip = tmp_path / "here" / "a.mp4"
+    clip.parent.mkdir()
+    ffmpeg(*color("64x48"), "-c:v", "libx264", "-pix_fmt", "yuv420p", clip)
+    made(clip)
+    clip.parent.rename(tmp_path / "there")
+    assert made(tmp_path / "there" / "a.mp4").state == convert.SKIPPED
 
 
 @needs_ffmpeg
@@ -240,6 +262,13 @@ def test_what_is_dropped_is_listed_and_the_nested_folders_come_and_go(shown_wind
     until(w, lambda: len(w.rows) == 1)
     w.deep.invoke()
     until(w, lambda: len(w.rows) == 2)
+    w.list.selection_set(next(iter(w.rows)))
+    w.leave_out()
+    w.look_again()                                                      # as another folder for the copies does
+    until(w, lambda: not w.looking)
+    assert len(w.rows) == 1                                             # what was taken off stays off,
+    drop(w, tmp_path)
+    until(w, lambda: len(w.rows) == 2)                                  # until it is dropped again
     w.clear.invoke()
     assert not w.rows and w.go["state"] == "disabled"
     drop(w, tmp_path / "notes.txt")

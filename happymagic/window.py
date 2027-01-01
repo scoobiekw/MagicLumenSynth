@@ -29,6 +29,7 @@ class Window:
         self.root, self.tool = root, tool or convert.ffmpeg()
         self.rows = {}                          # the list's row id: Row, in its order
         self.dropped = []                       # what was dropped or added, to look in again when `nested` changes
+        self.left = set()                       # clips taken off the list: not listed again until dropped again
         self.others, self.unread = 0, []
         self.out = None                         # the folder chosen for the copies; None: beside the originals
         self.converter = None                   # while converting
@@ -146,6 +147,7 @@ class Window:
             here = convert.key(row.clip.path)
             if iid != self.now and any(here == convert.key(p) or here.startswith(os.path.join(convert.key(p), "")) for p in paths):
                 self._drop(iid)
+        self.left = {k for k in self.left if not any(k == convert.key(p) or k.startswith(os.path.join(convert.key(p), "")) for p in paths)}
         known = set(map(convert.key, self.dropped))
         self.dropped += [p for p in paths if convert.key(p) not in known]
         self.look_again()
@@ -168,7 +170,7 @@ class Window:
         for iid, row in list(self.rows.items()):
             if row.state == convert.WAITING and iid != self.now and convert.key(row.clip.path) not in here:
                 self._drop(iid)
-        listed = {convert.key(r.clip.path) for r in self.rows.values()}
+        listed = {convert.key(r.clip.path) for r in self.rows.values()} | self.left
         for clip in clips:
             if convert.key(clip.path) not in listed:
                 self.rows[self.list.insert("", "end", text=clip.shown, values=("Waiting",))] = Row(clip)
@@ -182,6 +184,7 @@ class Window:
         """Take the chosen row off the list."""
         for iid in self.list.selection():
             if iid != self.now:
+                self.left.add(convert.key(self.rows[iid].clip.path))
                 self._drop(iid)
         self._tell()
 
@@ -189,7 +192,7 @@ class Window:
         for iid in [i for i in self.rows if i != self.now]:
             self._drop(iid)
         self.asked += 1
-        self.looking, self.dropped, self.others, self.unread = False, [], 0, []
+        self.looking, self.dropped, self.left, self.others, self.unread = False, [], set(), 0, []
         self._tell()
 
     def pick_files(self):
