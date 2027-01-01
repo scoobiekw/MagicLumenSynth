@@ -230,6 +230,22 @@ def test_an_idle_source_keeps_its_receiver_open_and_one_taken_out_closes_it(ctx)
         assert receivers.live() == [("ndi", "Stage")]
 
 
+def test_a_source_whose_textures_cant_be_released_keeps_no_other_from_closing(ctx, monkeypatch):
+    receivers = Receivers()
+    patch = rig("ndi_in")
+    patch["instances"].append({"id": "in2", "module": "ndi_in", "params": {"source": "Stage"}})
+    with Host((2, 2), ctx=ctx, receivers=receivers) as host:
+        host.load_patch(patch)
+        host.watch(["in1", "in2"])
+        host.run_frame()
+        assert len(receivers.live()) == 2
+
+        def fails():
+            raise RuntimeError("the card said no")
+        monkeypatch.setattr(next(iter(host.receives.receivers.values())), "release", fails)
+    assert receivers.live() == [] and not host.receives.receivers
+
+
 @pytest.mark.parametrize("module, system, name", [("ndi_in", "ndi", "Stage"), ("omt_in", "omt", "Stage"),
                                                   ("camera_in", "camera", "Cam"), ("texture_in", "spout", "Stage")])
 def test_keep_open_off_closes_an_idle_sources_receiver_and_showing_it_opens_it_again(ctx, module, system, name):
@@ -438,6 +454,54 @@ def test_ndi_receives_a_source_on_this_computer(ctx):
     assert status["source"].endswith("(LumenSynth test source)") and status["size"] == [w, h]
     assert np.allclose(out[2, 2], (1, 0, 0, 1), atol=0.05)
     assert np.allclose(out[h - 3, w - 3], (0, 0, 0, 1), atol=0.05)
+
+
+def test_ndi_goes_on_with_transparency_and_a_source_that_comes_back_at_another_size(ctx):
+    """Each frame is read from the SDK's own memory, let go of before the next is asked for; two NDI In
+    on one source share it."""
+    pytest.importorskip("cyndilib")
+    from fractions import Fraction
+
+    from cyndilib.sender import Sender
+    from cyndilib.video_frame import VideoSendFrame
+    from cyndilib.wrapper.ndi_structs import FourCC
+
+    def sending(size, colour, host, done, seconds=15):
+        """Send flat `colour` at `size` until done(), a frame of the host's for each sent."""
+        frame, sender = VideoSendFrame(), Sender("LumenSynth test returns")
+        frame.set_resolution(*size)
+        frame.set_frame_rate(Fraction(30))
+        frame.set_fourcc(FourCC.RGBA)
+        sender.set_video_frame(frame)
+        sender.open()
+        try:
+            deadline = time.monotonic() + seconds
+            while not done() and time.monotonic() < deadline:
+                sender.write_video_async(np.tile(np.uint8(colour), size[0] * size[1]))
+                run_for(host, 1 / 30)
+        finally:
+            sender.close()
+
+    patch = rig("ndi_in", source="LumenSynth test returns", fit="stretch")
+    patch["instances"].append({**patch["instances"][0], "id": "in2"})
+    with Host((16, 8), ctx=ctx) as host:
+        host.load_patch(patch)
+        host.watch(["in1", "in2"])
+
+        def status():
+            return host.status()["sources"]["in1"]
+
+        def shows(size, coverage):
+            return lambda: (status()["size"] == list(size) and status()["error"] is None
+                            and all(abs(host.read_output(i)[4, 8, 3] - coverage) < 0.02 for i in ("in1", "in2")))
+        sending((64, 32), (200, 100, 50, 128), host, shows((64, 32), 128 / 255))
+        if not status()["size"]:
+            pytest.skip(f"no NDI source found on this computer's network: {status()['error']}")
+        assert shows((64, 32), 128 / 255)() and len(host.receives.receivers) == 1
+        run_for(host, 0.3)                                      # gone: its last picture is held
+        assert shows((64, 32), 128 / 255)()
+        sending((128, 48), (200, 100, 50, 255), host, shows((128, 48), 1))
+        assert shows((128, 48), 1)()
 
 
 class FakeCamera:
