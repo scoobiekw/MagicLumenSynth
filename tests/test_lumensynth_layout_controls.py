@@ -582,9 +582,9 @@ GO, BACK = "/lumensynth/cues/go", "/lumensynth/cues/back"
 def test_go_and_back_are_offered_with_and_without_cues_and_never_laid_out(rig):
     pp = rig.maker.pp
     offered = layout_builder.offers(pp.patch, pp.instances)
-    assert "cues" not in pp.patch and [offered[a]["name"] for a in (GO, BACK)] == ["Go", "Back"]
+    assert "cue_lists" not in pp.patch and [offered[a]["name"] for a in (GO, BACK)] == ["Go", "Back"]
     assert "cues" not in {w["id"] for w in offered.wholes}
-    cued = {**pp.patch, "cues": [{"id": 1, "media": "logo1", "end": "next"}]}
+    cued = {**pp.patch, "cue_lists": [{"id": 1, "cues": [{"id": 1, "media": "logo1", "end": "next"}]}]}
     xml = touchosc_export.xml_for_patch(cued, pp.instances)[0]
     assert "/lumensynth/cues/" not in xml and xml == touchosc_export.xml_for_patch(pp.patch, pp.instances)[0]
 

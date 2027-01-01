@@ -128,7 +128,7 @@ def test_the_running_cue_is_kept_while_the_list_is_edited_around_it():
     assert runs.next([a]) is None
 
 
-# ---------------------------------------------------------------- the patch's "cues" field
+# ---------------------------------------------------------------- the patch's "cue_lists" field
 
 def rig(**fields):
     return {"format": 3, "instances": [
@@ -144,17 +144,56 @@ def rig(**fields):
 def test_the_edit_sets_the_whole_list_numbers_new_cues_and_refuses_what_isnt_one():
     patch = edits.apply(rig(), [{"op": "set_cues", "cues": [{"media": "M1", "end": "next", "name": " Opener "},
                                                             {"id": 1, "media": "m2", "end": "loop"}]}])
-    assert patch["cues"] == [{"id": 2, "media": "m1", "end": "next", "name": "Opener"}, {"id": 1, "media": "m2", "end": "loop"}]
+    assert patch["cue_lists"] == [{"id": 1, "cues": [{"id": 2, "media": "m1", "end": "next", "name": "Opener"}, {"id": 1, "media": "m2", "end": "loop"}]}]
     for wrong in (None, [{"media": "m1", "end": "explode"}], [{"end": "next"}], [{"media": "gone", "end": "next"}]):
         with pytest.raises(ManifestError):
             edits.apply(rig(), [{"op": "set_cues", "cues": wrong}])
-    assert "cues" not in edits.apply(patch, [{"op": "set_cues", "cues": []}])
+    assert "cue_lists" not in edits.apply(patch, [{"op": "set_cues", "cues": []}])
     assert "set_cues" in edits.IN_PLACE and graph_history.label(rig(), [{"op": "set_cues", "cues": []}]) == "Change the cues"
 
 
 def test_removing_a_media_takes_its_cues():
     patch = rig(cues=[{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}])
-    assert edits.apply(patch, [{"op": "remove_instance", "id": "m1"}])["cues"] == [{"id": 2, "media": "m2", "end": "loop"}]
+    assert edits.apply(patch, [{"op": "remove_instance", "id": "m1"}])["cue_lists"] == [{"id": 1, "cues": [{"id": 2, "media": "m2", "end": "loop"}]}]
+
+
+def test_the_flat_list_of_the_first_test_builds_is_read_as_the_first_list():
+    flat = [{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}]
+    patch = cues.prune(rig(cues=flat))
+    assert patch["cue_lists"] == [{"id": 1, "cues": flat}] and "cues" not in patch
+    assert cues.prune(patch) == patch
+
+
+def newer():
+    """Cue lists as a later version might save them: a list that plays another one."""
+    return [{"id": 1, "name": "Show", "cues": [{"id": 1, "media": "m1", "end": "next", "fade": 2}, {"id": 2, "list": 2, "end": "next"},
+                                               {"id": 3, "media": "m2", "end": "follow"}]},
+            {"id": 2, "name": "Logo", "cues": [{"id": 4, "media": "m1", "end": "next"}, {"id": 5, "media": "m2", "end": "loop"}]}]
+
+
+def test_what_a_newer_version_saved_is_kept_through_an_edit_an_undo_and_a_rename():
+    assert cues.prune(rig(cue_lists=newer()))["cue_lists"] == newer()
+    moved = [newer()[0]["cues"][n] for n in (1, 2, 0)]
+    patch = edits.apply(rig(cue_lists=newer()), [{"op": "set_cues", "cues": [*moved, {"media": "m2", "end": "loop"}]}])
+    assert patch["cue_lists"] == [{"id": 1, "name": "Show", "cues": [*moved, {"id": 6, "media": "m2", "end": "loop"}]}, newer()[1]]
+    assert graph_history.restore(patch, rig(cue_lists=newer()))["cue_lists"] == newer()
+    renamed = cues.rename(newer(), "m1", "walkin")
+    assert [c.get("media") for x in renamed for c in x["cues"]] == ["walkin", None, "m2", "walkin", "m2"]
+    for wrong in ({"id": 2, "list": 3, "end": "next"}, {"list": 2, "end": "next"}, {"id": 1, "media": "m1", "end": "follow"}):     # only as it came
+        with pytest.raises(ManifestError):
+            edits.apply(rig(cue_lists=newer()), [{"op": "set_cues", "cues": [wrong]}])
+
+
+def test_go_and_back_pass_over_a_cue_this_version_cant_play():
+    deck, listed, run = FakeDeck(), three(), cues.CueList()
+    listed[1] = {"id": 2, "list": 7}
+    assert run.handle("go", [], listed) == (True, "") and run.step(listed, 0.02, deck)
+    assert run.current == 1 and run.next(listed) == 2 and ("line up", "c") in deck.did
+    assert run.handle("goto", [2], listed) == run.handle("start", [2], listed) == (False, "this version can't play that cue")
+    deck.finished.add("a")
+    assert run.step(listed, 0.02, deck) and run.current == 3        # by itself, at the clip's end
+    assert run.handle("back", [], listed) == (True, "") and run.step(listed, 0.02, deck, [("r", 1, 2)]) and run.current == 1
+    assert run.handle("back", [], listed) == (False, "no cue before this one")
 
 
 def test_the_pane_is_one_of_every_patchs_and_starts_hidden():
@@ -343,14 +382,14 @@ def test_nothing_runs_until_go_and_a_patch_without_cues_is_as_it_was(host, clips
     before = host.patch()
     assert tell(host, GO) is False
     step(host, 3)
-    assert "cues" not in before and host.patch() == before
+    assert "cue_lists" not in before and host.patch() == before
     assert not [a for a, _ in host.controls() if a.startswith(cues.ADDRESS)]
     assert not [t for t in host.triggers() if t["address"].startswith(cues.ADDRESS)]
 
 
 def test_a_saved_list_a_rename_undo_and_the_feedback(host, clips):
     show(host, clips)
-    listed = host.patch()["cues"]
+    listed = host.patch()["cue_lists"][0]["cues"]
     assert listed == [{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}]
     assert {t["address"] for t in host.triggers()} >= {GO, BACK, RESET}
     host.midi_map.learn(GO)                             # as the pane's MIDI button asks
@@ -358,13 +397,13 @@ def test_a_saved_list_a_rename_undo_and_the_feedback(host, clips):
     host.apply_edits([{"op": "set_cues", "cues": listed[:1]}])
     assert host.history()["undo"] == "Change the cues"
     host.undo()
-    assert host.patch()["cues"] == listed
+    assert host.patch()["cue_lists"][0]["cues"] == listed
     tell(host, GO)
     step(host, 1)
     sent = dict(host.controls())
     assert sent[cues.ADDRESS + "current"] == [1] and sent[cues.ADDRESS + "next"] == [2]
     host.rename_instance("m2", "walkin")
-    assert host.patch()["cues"][1]["media"] == "walkin"
+    assert host.patch()["cue_lists"][0]["cues"][1]["media"] == "walkin"
 
 
 def pressed(host, n):
@@ -415,7 +454,7 @@ def test_a_buttons_release_starts_nothing(host, clips):
 
 def test_a_cue_added_after_the_running_one_is_removed_isnt_running(host, clips):
     show(host, clips)
-    listed = host.patch()["cues"]
+    listed = host.patch()["cue_lists"][0]["cues"]
     for left in (listed[:1], []):
         tell(host, cues.ADDRESS + "start", 2) if left else tell(host, GOTO, 1)
         step(host, 1)
@@ -429,7 +468,7 @@ def test_a_cue_added_after_the_running_one_is_removed_isnt_running(host, clips):
 
 def test_a_cue_is_started_by_its_id_wherever_it_is_in_the_list(host, clips):
     show(host, clips)
-    listed = host.patch()["cues"]
+    listed = host.patch()["cue_lists"][0]["cues"]
     host.midi_map.learn(cues.ADDRESS + "start", [2])
     host.midi_map.cancel()
     host.apply_edits([{"op": "set_cues", "cues": listed[::-1]}])
@@ -499,7 +538,18 @@ def test_the_pane_builds_the_list_and_go_runs_the_intro_into_the_loop(tmp_path, 
             until(page, marks, "RUNNING,NEXT")
             page.evaluate("document.querySelector('#cues button[title^=\\'Remove this cue\\']').click()")
             until(page, marks, "NEXT")
-        assert [c["media"] for c in app.host.patch()["cues"]] == ["m2"]
+            # a list a newer version saved: what this one can't play shows, kept, with nothing to change in it
+            (tmp_path / "newer.json").write_text(json.dumps({**patch, "cue_lists": newer()}), encoding="utf-8")
+            assert app.open_patch_file(str(tmp_path / "newer.json"))["ok"]
+            until(page, marks, "NEXT,,")
+            seen = page.evaluate("[...document.querySelectorAll('#cues .cue-row')].map(r => [r.querySelector('button').disabled,"
+                                 " [...r.querySelectorAll('select')].map(s => s.value), r.querySelector('.problem').textContent])")
+            assert seen == [[False, ["m1", "next"], ""], [True, [], cues.UNKNOWN], [False, ["m2", "follow"], ""]]
+            page.evaluate("document.querySelectorAll('#cues .cue-row')[2].querySelector('button[title=\\'Move up\\']').click()")
+            until(page, "document.querySelectorAll('#cues .cue-row')[1].querySelectorAll('select').length", 2)
+            assert [c["id"] for c in app.host.patch()["cue_lists"][0]["cues"]] == [1, 3, 2]
+            app.host.apply_edits([{"op": "set_cues", "cues": [newer()[0]["cues"][2]]}])
+        assert [c["media"] for c in app.host.patch()["cue_lists"][0]["cues"]] == ["m2"]
     finally:
         app.stop()
         app.join()

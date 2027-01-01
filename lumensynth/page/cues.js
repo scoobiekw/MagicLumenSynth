@@ -8,7 +8,7 @@ const cuesPanel = (() => {
   const fire = (word, ...args) => send(CFG.cues.address + word, ...args);
   const media = s => (s.instances || []).filter(i => i.media);
   const fileOf = i => { const p = i.params.find(p => p.id === i.names_file); return p && p.value ? String(p.value).replace(/"/g, "").split(/[\\/]/).pop() : ""; };
-  const nameOf = (s, c) => c.name || ((s.instances || []).find(i => i.id === c.media) || {name: c.media}).name;
+  const nameOf = (s, c) => c.name || ((s.instances || []).find(i => i.id === c.media) || {name: c.media || "A newer version's cue"}).name;
   const time = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   async function set(change) {
     const cues = doc.cues.map(({problem, ...c}) => c);
@@ -64,6 +64,7 @@ const cuesPanel = (() => {
       const row = el("div", {className: "cue-row"});
       const start = el("button", {textContent: `▶ ${i + 1}`, title: "Start this cue now"});
       start.onclick = () => fire("goto", i + 1);
+      start.disabled = !c.media;            // kept for the version that made it (cues.py)
       const mark = el("span", {className: "mark"});
       const name = el("input", {type: "text", value: c.name || "", placeholder: nameOf(s, {...c, name: ""}), title: "The cue's name"});
       name.onchange = () => set(cues => { cues[i].name = name.value; });
@@ -71,7 +72,8 @@ const cuesPanel = (() => {
       for (const m of media(s)) which.append(new Option(m.name + (fileOf(m) ? ` (${fileOf(m)})` : ""), m.id, false, m.id === c.media));
       which.onchange = () => set(cues => { cues[i].media = which.value; });
       const end = el("select", {className: "end", title: "What happens at the end of the clip"});
-      for (const [id, label] of Object.entries(CFG.cues.ends)) end.append(new Option(label, id, false, id === c.end));
+      const ends = CFG.cues.ends;
+      for (const [id, label] of Object.entries(c.end in ends ? ends : {...ends, [c.end]: `${ends.hold} (${c.end})`})) end.append(new Option(label, id, false, id === c.end));
       end.onchange = () => set(cues => { cues[i].end = end.value; });
       const move = (text, to, title) => {
         const b = el("button", {className: "small", textContent: text, title, disabled: to < 0 || to >= doc.cues.length});
@@ -82,7 +84,7 @@ const cuesPanel = (() => {
       gone.onclick = () => set(cues => { cues.splice(i, 1); });
       const problem = el("div", {className: "problem"});
       const learn = cueLearn(c);
-      row.append(start, mark, name, which, end, learn, move("↑", i - 1, "Move up"), move("↓", i + 1, "Move down"), gone, problem);
+      row.append(start, mark, name, ...(c.media ? [which, end, learn] : []), move("↑", i - 1, "Move up"), move("↓", i + 1, "Move down"), gone, problem);
       list.append(row);
       rows.push({row, mark, problem, learn});
     });

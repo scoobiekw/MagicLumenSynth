@@ -448,7 +448,7 @@ INSTANCE_FIELDS = ("id", "module", "version", "name", "seed", "params", "glide",
 BEAT_EPSILON = 1e-9                  # a Trigger's beat counts as reached this close to it
 SEEDS = 2 ** 31                      # a seed is 0 .. SEEDS - 1 (a GLSL int)
 INSTANCE_ID = re.compile(r"^[a-z][a-z0-9_]*$")      # lowercase: OSC addresses are matched so
-HOST_IDS = ("transport", cues_module.FIELD, saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
+HOST_IDS = ("transport", cues_module.ID, saved_colours_module.ID, saved_colours_module.OLD_ID)       # ids whose addresses the host takes first (/lumensynth/transport/...)
 FRAMES_STALE = 0.5                   # s: frames count as running if one started this recently (at_next_frame)
 
 
@@ -1230,9 +1230,9 @@ class Host:
                                          perform_module.FIELD: fields.pop(perform_module.FIELD)})
             if perform_module.FIELD in kept:
                 fields[perform_module.FIELD] = kept[perform_module.FIELD]
-        if cues_module.FIELD in fields:             # the cue list plays only Media the patch has
-            kept = cues_module.prune({"instances": [{"id": i} for i in instances],
-                                      cues_module.FIELD: fields.pop(cues_module.FIELD)})
+        cued = {k: fields.pop(k) for k in (cues_module.FIELD, cues_module.OLD_FIELD) if k in fields}
+        if cued:                                    # the cue list plays only Media the patch has
+            kept = cues_module.prune({"instances": [{"id": i} for i in instances], **cued})
             if cues_module.FIELD in kept:
                 fields[cues_module.FIELD] = kept[cues_module.FIELD]
         return {"stage_white": float(patch.get("stage_white", self.stage_white)),
@@ -4410,7 +4410,7 @@ class Host:
         with self.lock:
             cues, deck = cues_module.of(self.fields), self._deck()
             at, following = self.cue_list.place(cues), self.cue_list.next(cues)
-            return {"cues": [{**c, "problem": deck.problem(c["media"])} for c in cues],
+            return {"cues": [{**c, "problem": deck.problem(c["media"]) if cues_module.plays(c) else cues_module.UNKNOWN} for c in cues],
                     "current": 0 if at is None else at + 1, "next": 0 if following is None else following + 1,
                     "remaining": None if at is None else deck.remaining(cues[at]["media"])}
 
@@ -4507,8 +4507,8 @@ class Host:
         if perform_module.of(edited):
             self.fields[perform_module.FIELD] = plain_copy(perform_module.of(edited))
         self.fields.pop(cues_module.FIELD, None)        # the cue list as edited
-        if cues_module.of(edited):
-            self.fields[cues_module.FIELD] = plain_copy(cues_module.of(edited))
+        if cues_module.lists(edited):
+            self.fields[cues_module.FIELD] = plain_copy(cues_module.lists(edited))
         self.fields.pop(controller_layout.FIELD, None)  # the Layout document as edited (the builder's, #688)
         if controller_layout.of(edited):
             self.fields[controller_layout.FIELD] = plain_copy(controller_layout.of(edited))

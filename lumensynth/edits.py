@@ -59,7 +59,7 @@ An edit is a dict (the HTTP API's form; OSC's single messages become these, see 
     group_input, remove_group_input: a
         Group's record (groups.py has their forms), kept in the patch's "groups". Compile nothing.
         rename and place take a Group's id as they take an instance's.
-    {"op": "set_cues", "cues": [...]}: the whole cue list (cues.py). Compiles nothing.
+    {"op": "set_cues", "cues": [...]}: the cue list (cues.py), whole. Compiles nothing.
     {"op": "mark_for_performance", "param": [instance, parameter], "marked": true}: a parameter's
         Performance mark (performance_marks.py), kept in the instance's "performance". Compiles
         nothing; a step of the node graph's Undo.

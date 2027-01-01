@@ -51,7 +51,7 @@ def structure(patch):
     Layout document)."""
     boxes = {i["id"]: tuple(_frozen(i.get(k)) for k in STRUCTURE) for i in patch.get("instances", [])}
     wires = sorted((tuple(w["from"]), tuple(w["to"])) for w in patch.get("wires", []))
-    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch)), repr(cues.of(patch)), repr(controller_layout.of(patch))
+    return boxes, wires, repr(groups.of(patch)), repr(perform.of(patch)), repr(cues.lists(patch)), repr(controller_layout.of(patch))
 
 
 def _graph(patch):
@@ -60,7 +60,7 @@ def _graph(patch):
     it is), as the patch has them, not copied."""
     return {"instances": patch.get("instances", []), "wires": patch.get("wires", []),
             groups.FIELD: groups.of(patch), perform.FIELD: perform.of(patch),
-            cues.FIELD: cues.of(patch),
+            cues.FIELD: cues.lists(patch),
             controller_layout.FIELD: controller_layout.of(patch)}
 
 
@@ -90,7 +90,7 @@ def restore(current, target):
         instances.append(kept)
     out = {**plain_copy({k: v for k, v in current.items() if k not in ("instances", "wires")}),
            "instances": instances, "wires": plain_copy(target.get("wires", []))}
-    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of), (cues.FIELD, cues.of), (controller_layout.FIELD, controller_layout.of)):
+    for field, of in ((groups.FIELD, groups.of), (perform.FIELD, perform.of), (cues.FIELD, cues.lists), (controller_layout.FIELD, controller_layout.of)):
         out.pop(field, None)
         if of(target):
             out[field] = plain_copy(of(target))

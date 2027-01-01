@@ -32,7 +32,7 @@ TEMPO = {address: text for _, text, address in touchosc_export.TEMPO_BUTTONS}
 # The cue list's (cues.py), which the generator lays out nowhere: the builder's Library alone has them
 CUES = {cues.ADDRESS + word: cues.TRIGGERS[word] for word in ("go", "back")}
 PRESSED = {**TEMPO, **CUES}             # the buttons that are the host's own, no module's parameter
-CUE_LIST = {"id": cues.FIELD, "label": "Cue list", "short": "Cue list", "group": None, "head": "The show", "pads": [],
+CUE_LIST = {"id": cues.ID, "label": "Cue list", "short": "Cue list", "group": None, "head": "The show", "pads": [],
             "params": [{"address": address, "name": text, "type": "trigger"} for address, text in CUES.items()]}    # as `catalogue` lists a module
 
 

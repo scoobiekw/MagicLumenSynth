@@ -1,13 +1,20 @@
 """The cue list (scoobiekw/MagicLumenSynth#980, #982): Media played one after another, from outside
 them. Its first use is an intro that plays once and runs straight into a loop.
 
-The patch's "cues" field holds the list, in order:
-    [{"id": 1, "media": "media1", "end": "next"}, {"id": 2, "media": "media2", "end": "loop", "name": "Loop"}]
+The patch's "cue_lists" field holds its cue lists. This version plays the first:
+    [{"id": 1, "cues": [{"id": 1, "media": "media1", "end": "next"},
+                        {"id": 2, "media": "media2", "end": "loop", "name": "Loop"}]}]
 - media: the instance id of the Media it plays;
 - end: what happens at the end of the clip (ENDS): the "next" cue starts, it goes round ("loop"),
   or it stays on its last frame ("hold", as "next" does on the last cue);
-- name: what the Cues pane calls it, if not its Media's name; id: which cue it is while the list is edited.
+- name: what the Cues pane calls it, if not its Media's name; id: which cue it is while the list is
+  edited, and what /start takes: no two cues of the patch have the same.
 A patch without the field has no cues, and the last one removed takes the field away.
+
+Lists are to nest, a cue playing another list (docs/adr/0020). So that a patch made by a version that
+can do that isn't spoiled here, what this one doesn't know is kept as it came: the lists after the
+first, a cue that plays no Media (Go passes over it), another `end` (held) and any other key. The
+field was a flat "cues" list in the test builds of 2026-12-31: one is read as the first list.
 
 It has no part in the modules. It works them as a hand would, through what they already have: a
 Media's `loop`, `off_air` and Restart, and the `program` of the Bus router its picture reaches (cue_deck.py):
@@ -33,13 +40,17 @@ Feedback sends /lumensynth/cues/current and /next, the cues' places in the list 
 Which cue is running isn't saved: a patch opens with none, and Go starts the first.
 
 The edit op (edits.py; compiles nothing, one step of Undo):
-    {"op": "set_cues", "cues": [...]}      the whole list, as it is to be; a cue without an id is new
+    {"op": "set_cues", "cues": [...]}      the whole first list, as it is to be; a cue without an id is new
 """
+import copy
+
 from .manifest import ManifestError
 from .messages import first_number
 from .messages import number
 
-FIELD = "cues"                      # the patch's field, and the id the host's addresses take
+FIELD = "cue_lists"                 # the patch's field
+OLD_FIELD = "cues"                  # and what it was: the one list, flat
+ID = "cues"                         # the id the host's addresses take
 ADDRESS = "/lumensynth/cues/"
 SET = "set_cues"
 OPS = (SET,)
@@ -48,72 +59,103 @@ END_NAMES = {"next": "Next cue", "loop": "Loop", "hold": "Hold last frame"}     
 TRIGGERS = {"go": "Go", "back": "Back", "reset": "Reset"}                       # and what fires them
 START = "start"                     # the Trigger of one cue, fired with its id
 MAX_CUES = 200
+UNKNOWN = "Made by a newer version: kept in the patch, but not played here"     # the pane's word for a cue it can't play
 
 
 # ---------------------------------------------------------------- the patch
+def lists(patch):
+    """The patch's cue lists, as they are saved; [] when it has none."""
+    found, old = patch.get(FIELD), patch.get(OLD_FIELD)
+    if isinstance(found, list):
+        return [x for x in found if isinstance(x, dict) and isinstance(x.get("cues"), list)]
+    return [{"id": 1, "cues": old}] if isinstance(old, list) and old else []
+
+
 def of(patch):
-    """The patch's cues (its own list, not a copy); [] when it has none."""
-    found = patch.get(FIELD)
-    return found if isinstance(found, list) else []
+    """The cues of the list this version plays, the first (the patch's own, not a copy); []: none."""
+    found = lists(patch)
+    return found[0]["cues"] if found else []
+
+
+def plays(cue):
+    """Whether this version can play `cue`: one of a Media."""
+    return isinstance(cue.get("media"), str)
 
 
 def _read(cue):
-    """One cue as the patch keeps it, or None if it isn't one."""
-    if not isinstance(cue, dict) or not isinstance(cue.get("media"), str) or cue.get("end") not in ENDS:
+    """One cue as the patch keeps it (a copy), or None if it isn't one."""
+    if not isinstance(cue, dict) or ("media" in cue and not plays(cue)) or not (set(cue) - {"id", "name"}):
         return None
-    out = {"id": cue.get("id"), "media": cue["media"], "end": cue["end"]}
-    if isinstance(cue.get("name"), str) and cue["name"].strip():
-        out["name"] = cue["name"].strip()
+    out = copy.deepcopy(cue)
+    name = out.pop("name", None)
+    if isinstance(name, str) and name.strip():
+        out["name"] = name.strip()
     return out
 
 
-def _numbered(cues):
-    """`cues`, each with an id (a whole number) of its own: one without, or with another's, gets a new one."""
-    taken = set()
-    for c in cues:
-        if isinstance(c["id"], bool) or not isinstance(c["id"], int) or c["id"] < 1 or c["id"] in taken:
-            c["id"] = None
-        taken.add(c["id"])
-    new = max((i for i in taken if i is not None), default=0)
-    for c in cues:
-        if c["id"] is None:
-            new += 1
-            c["id"] = new
-    return cues
+def _whole(n):
+    return isinstance(n, int) and not isinstance(n, bool) and n > 0
+
+
+def _numbered(found):
+    """The lists `found`, each of their cues with an id (a whole number) no other cue has: one
+    without, or with another's, gets a new one."""
+    taken, new = set(), []
+    for cue in (c for x in found for c in x["cues"]):
+        if not _whole(cue.get("id")) or cue["id"] in taken:
+            new.append(cue)
+        else:
+            taken.add(cue["id"])
+    for n, cue in enumerate(new, max(taken, default=0) + 1):
+        cue["id"] = n
+    return found
+
+
+def _keep(patch, found):
+    """Put the lists `found` in `patch`; one list with no cues is no field."""
+    patch.pop(OLD_FIELD, None)
+    patch.pop(FIELD, None)
+    if len(found) > 1 or any(x["cues"] for x in found):
+        patch[FIELD] = _numbered(found)
 
 
 def apply(patch, edit, find_instance):
     """Apply set_cues to `patch` (edits.apply's: its own dict, not its values). Raises ManifestError."""
-    given = edit.get(FIELD)
+    given = edit.get("cues")
     if not isinstance(given, list) or len(given) > MAX_CUES:
         raise ManifestError(f"a cue list is a list of at most {MAX_CUES} cues")
-    cues = []
+    was, cues = {c["id"]: c for c in of(patch) if isinstance(c, dict) and _whole(c.get("id"))}, []
     for cue in given:
         read = _read(cue)
-        if read is None:
+        if read is None or not (plays(read) and read.get("end") in ENDS or _same(read, was.get(read.get("id")))):
             raise ManifestError(f"a cue is a Media and what happens at its end ({', '.join(ENDS)}), not {cue!r}")
-        read["media"] = find_instance(patch, read["media"])
+        if plays(read):
+            read["media"] = find_instance(patch, read["media"])
         cues.append(read)
-    patch[FIELD] = _numbered(cues)
+    found = copy.deepcopy(lists(patch)) or [{"id": 1}]
+    found[0]["cues"] = cues
+    _keep(patch, found)
+
+
+def _same(cue, was):
+    """Whether `cue` is the patch's cue `was` but for its name: then it may hold what this version doesn't know."""
+    return was is not None and {**cue, "name": ""} == {**was, "name": ""}
 
 
 def prune(patch):
     """Keep the cues in step with the patch's instances (after every edit batch, and when a patch
     loads): one that isn't a cue, or whose Media went, goes; none left takes the field away."""
-    if FIELD not in patch:
+    if FIELD not in patch and OLD_FIELD not in patch:
         return patch
     here = {i["id"] for i in patch.get("instances", [])}
-    kept = [c for c in map(_read, of(patch)) if c is not None and c["media"] in here]
-    if kept:
-        patch[FIELD] = _numbered(kept)
-    else:
-        patch.pop(FIELD)
+    _keep(patch, [{**x, "cues": [c for c in map(_read, x["cues"]) if c is not None and (not plays(c) or c["media"] in here)]}
+                  for x in lists(patch)])
     return patch
 
 
-def rename(cues, old, new):
-    """The cues (a copy) with instance id `old` renamed `new`."""
-    return [{**c, "media": new if c["media"] == old else c["media"]} for c in cues]
+def rename(found, old, new):
+    """The cue lists `found` (a copy) with instance id `old` renamed `new`."""
+    return [{**x, "cues": [{**c, "media": new} if c.get("media") == old else c for c in x["cues"]]} for x in found]
 
 
 def label(edits):
@@ -143,8 +185,12 @@ class CueList:
     def next(self, cues):
         """The place of the cue Go would start, or None at the end of the list."""
         at = self.place(cues)
-        n = at + 1 if at is not None else max(self.at, 0)     # one removed left its place to the cue after it
-        return n if n < len(cues) else None
+        return self._playable(cues, at + 1 if at is not None else max(self.at, 0))    # one removed left its place to the cue after it
+
+    @staticmethod
+    def _playable(cues, n, by=1):
+        """Place n, or the nearest past it (`by` -1: before it) whose cue this version can play; None: none."""
+        return next((k for k in range(n, len(cues) if by > 0 else -1, by) if plays(cues[k])), None)
 
     def handle(self, word, args, cues):
         """Apply /lumensynth/cues/<word>: (ok, why), or None for a word it doesn't know. The cue
@@ -160,11 +206,11 @@ class CueList:
             return False, "the patch has no cues"
         waiting = self.place(cues, self.wanted) if self.wanted is not None else None    # Go twice within a frame: two on
         if word == "go":
-            to = self.next(cues) if waiting is None else waiting + 1
+            to = self.next(cues) if waiting is None else self._playable(cues, waiting + 1)
             why = "at the end of the cue list"
         elif word == "back":
             at = self.place(cues) if waiting is None else waiting
-            to = (self.at if at is None else at) - 1
+            to = self._playable(cues, min(self.at if at is None else at, len(cues)) - 1, -1)
             why = "no cue before this one"
         elif word == START:
             to = self.place(cues, number(args[0])) if len(args) == 1 and number(args[0]) is not None else None
@@ -175,6 +221,8 @@ class CueList:
             why = f"not a cue's place, 1 to {len(cues)}"
         if to is None or not 0 <= to < len(cues):
             return False, why
+        if not plays(cues[to]):
+            return False, "this version can't play that cue"
         self.wanted = cues[to]["id"]
         return True, ""
 
@@ -184,7 +232,7 @@ class CueList:
         changed nothing and one of that input's is running."""
         to, at = None, self.place(cues)
         for router, was, now in cuts:
-            on = [n for n, c in enumerate(cues) if deck.on(c["media"], router, now)]
+            on = [n for n, c in enumerate(cues) if plays(c) and deck.on(c["media"], router, now)]
             if on and (was != now or at not in on):
                 to = on[0]
         return to
@@ -201,9 +249,10 @@ class CueList:
             self.current = None
         if to is None and cuts:
             to = self.launched(cues, cuts, deck)
-        if to is None and at is not None and cues[at]["end"] == "next" and at + 1 < len(cues):
-            if deck.over(cues[at]["media"], dt) and deck.can_show(cues[at + 1]["media"]):
-                to = at + 1
+        after = self.next(cues)
+        if to is None and at is not None and cues[at].get("end") == "next" and after is not None:
+            if deck.over(cues[at]["media"], dt) and deck.can_show(cues[after]["media"]):
+                to = after
         if to is not None:
             playing, leaving = cues[to]["media"], cues[at]["media"] if at is not None else None
             if leaving is not None and leaving != playing:
@@ -212,7 +261,7 @@ class CueList:
             self.current, self.at = cues[to]["id"], to
             at = to
         if at is not None:
-            deck.go_round(cues[at]["media"], cues[at]["end"] == "loop")     # its end can be changed as it runs
+            deck.go_round(cues[at]["media"], cues[at].get("end") == "loop")     # its end can be changed as it runs
         following = self.next(cues)
         if following is not None and (at is None or cues[following]["media"] != cues[at]["media"]):
             deck.line_up(cues[following]["media"])
