@@ -31,7 +31,7 @@ the Host's steps ran and how long they took (inclusive: one holds others).
 
 --controller serves the patch's layout, as the app does, to a TouchOSC client of the bench's own,
 and paces the frames at 60 a second: the layout is made again on another thread, up to half a second
-after an edit, partly under the Host's lock. It adds the worst frame until the client has the layout.
+after an edit, from copies taken under the Host's lock. It adds the worst frame until the client has the layout.
 
 Runs headless on a GL context of its own, from the repo root or anywhere: it imports this checkout's
 lumensynth. Numbers vary with what else the GPU is doing (a test suite, a CI runner on the PC), and

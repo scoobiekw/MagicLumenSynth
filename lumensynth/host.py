@@ -2074,7 +2074,7 @@ class Host:
         """The patch as last opened or saved (what unsaved() compares with), a copy; None with
         no patch loaded."""
         with self.lock:
-            return copy.deepcopy(self._saved) if self.graph is not None else None
+            return plain_copy(self._saved) if self.graph is not None else None
 
     def saved_value(self, instance_id, param_id):
         """Parameter param_id of instance instance_id as it is in the patch as last opened or
