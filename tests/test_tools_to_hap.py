@@ -52,7 +52,9 @@ def test_a_folder_of_clips_becomes_hap_with_every_frame_its_color_and_its_transp
     done = convert(tmp_path)
     assert done.returncode == 1 and "3 converted" in done.stdout and "failed: broken.mov" in done.stdout, done.stdout + done.stderr
     out = tmp_path / "HAP"
-    assert sorted(p.name for p in out.iterdir()) == ["clear [1] & 50%.mov", "clip_mkv.mov", "clip_mp4.mov"]
+    assert sorted(p.name for p in out.iterdir()) == ["clear [1] & 50%.mov", "clip_mkv.mov", "clip_mp4.mov", "to_hap.log"]
+    assert "broken.mov" in (out / "to_hap.log").read_text(encoding="utf-8-sig")        # only what failed
+    assert "clip.mp4" not in (out / "to_hap.log").read_text(encoding="utf-8-sig")
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()} == before
     for name, size, alpha in ((clear.name, (64, 48), 128), ("clip_mp4.mov", (1280, 720), 255), ("clip_mkv.mov", (64, 48), 255)):
         m = opened(out / name)
@@ -95,6 +97,15 @@ def test_a_whole_drive_is_its_top_folder_wherever_powershell_is(tmp_path):
         subprocess.run(["subst", f"{drive}:", "/D"], check=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert [p.name for p in (tmp_path / "HAP").rglob("*.mov")] == ["top.mov"]
+
+
+def test_what_ffmpeg_said_about_a_clip_it_couldnt_write_is_in_the_log(tmp_path):
+    ffmpeg("-f", "lavfi", "-i", color("0xC83219", "64x48"), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp_path / "it's 50%.mp4"))
+    (tmp_path / "HAP" / "it's 50%.part").mkdir(parents=True)          # a folder in its way
+    done = convert(tmp_path)
+    assert done.returncode == 1 and "1 failed" in done.stdout, done.stdout + done.stderr
+    log = (tmp_path / "HAP" / "to_hap.log").read_text(encoding="utf-8-sig")
+    assert "ffmpeg version" in log and "-c:v hap" in log and "it's 50%.part: " in log
 
 
 def test_a_folder_that_isnt_there_says_so(tmp_path):

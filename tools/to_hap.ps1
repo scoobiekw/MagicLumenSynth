@@ -7,6 +7,8 @@
 #
 # Run it again after adding clips: the ones already converted are skipped (-Force does them again).
 # It needs ffmpeg.exe and ffprobe.exe, on the PATH or beside this script, and nothing else.
+# If anything fails, the window stays open until you press Enter, and to_hap.log beside the copies says
+# what ffmpeg said about each clip that did.
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Folder,
     [string]$Out = "",                   # where the copies go (default: a HAP folder inside $Folder)
@@ -15,6 +17,23 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $videos = ".mov", ".mp4", ".m4v", ".mkv", ".avi", ".webm", ".mxf", ".wmv", ".mpg", ".mpeg", ".m2ts", ".mts", ".ts"
+
+# A window opened just for this script closes with it: after a failure, wait for the reader
+function Wait-Reader {
+    if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+        try { [void](Read-Host "Press Enter to close") } catch { }      # (-NonInteractive: nobody to ask)
+    }
+}
+trap {
+    [Console]::Error.WriteLine("$_")
+    Wait-Reader
+    exit 1
+}
+# The lines of to_hap.log for a clip that failed: which, when, with what, and why
+function Add-Log($shown, $why) {
+    [void][IO.Directory]::CreateDirectory($Out)
+    Add-Content -LiteralPath "$Out\to_hap.log" -Encoding UTF8 -Value (@("$(Get-Date -Format s)  $shown  ($version)") + @($why | ForEach-Object { "    $_" }))
+}
 
 function Find-Tool($name) {
     $beside = Join-Path $PSScriptRoot "$name.exe"
@@ -28,6 +47,7 @@ $ffmpeg, $ffprobe = (Find-Tool "ffmpeg"), (Find-Tool "ffprobe")
 if (-not (& $ffmpeg -v quiet -encoders | Select-String -Pattern "^\s*V\S*\s+hap\s" -Quiet)) {
     throw "This ffmpeg can't write HAP ($ffmpeg). The full build can: winget install Gyan.FFmpeg"
 }
+$version = "$(& $ffmpeg -version | Select-Object -First 1)" -replace " Copyright.*"
 $Folder = $Folder.Trim('"')             # "D:\Clips\" arrives with its closing quote
 if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { throw "No such folder: $Folder" }
 $Folder = (Get-Item -LiteralPath $Folder).FullName.TrimEnd("\")
@@ -57,6 +77,7 @@ foreach ($clip in $clips) {
     $s = @($info.streams)[0]
     if (-not $s -or -not $s.width) {
         "[$n/$($clips.Count)] $shown - FAILED: no video in it that ffmpeg can read"
+        Add-Log $shown "no video in it that ffmpeg can read"
         $failed += $shown
         continue
     }
@@ -78,6 +99,9 @@ foreach ($clip in $clips) {
     "[$n/$($clips.Count)] $shown - $($s.width)x$($s.height) $($s.codec_name) to $kind" +
         $(if ($w -ne $s.width -or $h -ne $s.height) { ", its sides stretched to multiples of 4, which HAP needs" })
     [void][IO.Directory]::CreateDirectory($dir)
+    # ffmpeg keeps its errors (level 16) in a file too, for the log; its own rules for the name: \ before a :, %% for a %
+    $said = Join-Path ([IO.Path]::GetTempPath()) "to_hap_$PID.txt"
+    $env:FFREPORT = "file='" + $said.Replace("\", "/").Replace("'", "'\''").Replace("%", "%%") + "':level=16"
     try {
         & $ffmpeg -nostdin -y -v error -stats @decoder -i $clip.FullName -map 0:v:0 -map "0:a?" -c:a pcm_s16le -fps_mode passthrough `
             -vf "scale=ceil(iw/4)*4:ceil(ih/4)*4:flags=bicubic+accurate_rnd+full_chroma_int$matrix,format=rgba" `
@@ -87,13 +111,20 @@ foreach ($clip in $clips) {
             $done++
             $bytes += (Get-Item -LiteralPath $to).Length
         } else {
-            "    FAILED: see ffmpeg's message above"
+            "    FAILED: see ffmpeg's message above, and $Out\to_hap.log"
+            Add-Log $shown @(Get-Content -LiteralPath $said -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Last 20)
             $failed += $shown
         }
     } finally {                         # (Ctrl+C too: no half a clip is left behind)
+        $env:FFREPORT = $null
+        Remove-Item -LiteralPath $said -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
     }
 }
 ""
 "$done converted ($([Math]::Round($bytes / 1MB)) MB), $skipped skipped, $($failed.Count) failed. They are in $Out"
-if ($failed) { $failed | ForEach-Object { "  failed: $_" }; exit 1 }
+if ($failed) {
+    $failed | ForEach-Object { "  failed: $_" }
+    Wait-Reader
+    exit 1
+}
