@@ -197,6 +197,7 @@ const mappingPane = (() => {
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept,
                                             //  guides (mapSnap's), and dragStart()'s keys}
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
+  let landedAt = 0;                         // when the last edit's answer came: a poll asked for before it may not have it
   let steps = [];                           // undos and redos waiting for the drag just let go to land (undoRedo)
   let shown = {src: null, frame: -1}, listSig = "", dragged = null;     // shown: the Camera view's picture in img
   let live;                                 // the stage's live picture (#952); live.drawn: the key of what is on it
@@ -241,6 +242,7 @@ const mappingPane = (() => {
       const skip = e.snap ? hiddenIn(e.id) : [];              // no snapping to a corner the pane hides
       return {...e, hand: true, ...(skip.length ? {snap_skip: skip} : {})};
     }));
+    landedAt = performance.now();
     msg.textContent = r.ok ? "" : r.error || "That edit can't apply";
     return r;
   }
@@ -1130,7 +1132,7 @@ const mappingPane = (() => {
     swatchEl.hidden = false;
     swatchEl.style.background = info.colour || "transparent";
     const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
-    if (keying || (!drag && !vdrag && !inflight && !pending)) {        // OSC, another window
+    if (keying || (!drag && !vdrag && !inflight && !pending && polledAt > landedAt)) {     // OSC, another window
       const was = local, a = canvasEdit.ahead(s);
       local = JSON.parse(JSON.stringify(info.mapping)); override = {};
       if (a && a.mapping === mid && surface(a.surface)) surface(a.surface).from = a.points.map(([, x, y]) => [x, y]);

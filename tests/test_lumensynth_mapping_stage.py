@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 import pytest
@@ -189,6 +190,37 @@ def opened(app, browser):
 MASK = "mask1/1"
 HANDLES = [("surface1/1", "to", (0.25, 0.25), None), ("surface1/1,1", "mesh", (0.5, 0.5), None),
            (MASK, "mask", (0.1, 0.1), None), ("surface1/1", "from", (0.25, 0.25), "Input")]
+
+
+@in_a_browser
+def test_a_point_let_go_never_goes_back_for_a_poll_read_before_it_landed(app):
+    was, polls, late, next_one = app.poll_state, [], threading.Event(), threading.Event()
+
+    def poll_state(since=None):                                  # the first is held till the drag has landed, the next ones after it
+        got = was(since)
+        polls.append(got)
+        (late if len(polls) == 1 else next_one).wait(20)
+        return got
+    with page_probe.Browser(app.url, size=(1600, 1000), gpu=False) as browser:
+        s = opened(app, browser)
+        x, y = s.handle("surface1/1")
+        app.poll_state = poll_state
+        end = time.monotonic() + 10
+        while not polls and time.monotonic() < end:
+            time.sleep(0.02)
+        s.drag((x, y), (x + 60, y + 40))
+        there = s.handle("surface1/1")
+        assert there != pytest.approx((x, y), abs=20)
+        while s.point("to") == pytest.approx([0.25, 0.25], abs=0.01) and time.monotonic() < end:
+            time.sleep(0.02)
+        time.sleep(0.3)                                          # the page has its answers
+        late.set()
+        while len(polls) < 2 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert len(polls) == 2                                   # the first is drawn, and nothing after it
+        assert s.handle("surface1/1") == pytest.approx(there, abs=1)
+        next_one.set()
+        assert s.handle("surface1/1") == pytest.approx(there, abs=1)
 
 
 @in_a_browser
