@@ -109,9 +109,9 @@ class Both:
 
     def __init__(self, ctx, size, level, patch, folder):
         self.levels, self.hosts = (0, level), []
-        for n in self.levels:
+        for which, n in enumerate(self.levels):
             kept_params.LEVEL = n
-            own = os.path.join(folder, str(n))      # (the patch's shaders are unpacked in it)
+            own = os.path.join(folder, str(which))      # (the patch's shaders are unpacked in it)
             os.makedirs(own)
             self.hosts.append(Host(size, ctx=ctx, senders=no_senders, receivers=open_fake, folder=own))
         self.do("load", lambda h: h.load_patch(copy.deepcopy(patch)))
@@ -248,7 +248,7 @@ class Hand:
         if self.rng.random() < 0.3:
             self.send(at + "sync", 0)
         if self.rng.random() < 0.3:
-            self.send(at + "start")
+            self.send(at + "start", 1)
 
     def follow(self):
         inst, p = self.some(("float",))
@@ -289,7 +289,7 @@ class Hand:
             self.send("/lumensynth/blackout", self.rng.choice((0, 1)))
         elif what == 2:
             q = self.rng.choice(("low", "medium", "high"))
-            self.both.do(None, lambda h: h.set_quality({"level": q}))
+            self.both.do("quality", lambda h: (h.set_quality({"level": q}), True)[1])
         else:
             SOURCES["every"] = self.rng.choice((1, 2, 5))
 
@@ -314,7 +314,7 @@ class Hand:
             if inst.manifest.outputs:
                 port = self.rng.choice([None, *(p.id for p in inst.manifest.outputs)])
                 self.log(f"read {inst.id} {port}")
-                self.both.do(f"read {inst.id} {port}", lambda h: h.read_output(inst.id, port))
+                self.both.do(f"read {inst.id} {port}", lambda h, iid=inst.id: h.read_output(iid, port))
         elif what == 3:
             some = self.rng.sample(ids, min(len(ids), 3))
             self.log(f"thumbnails {some}")
@@ -345,23 +345,23 @@ class Hand:
                 if a.manifest.outputs and inst.manifest.inputs and a is not inst else []
         elif what == 4:
             self.log("undo")
-            self.both.do(None, lambda h: h.undo())
+            self.both.do("undo", lambda h: (h.undo(), True)[1])
             return
         elif what == 5:
-            self.log(f"rename {inst.id}")
-            new = (inst.id[:-2] if inst.id.endswith("_r") else inst.id + "_r")
-            self.both.do(f"rename {inst.id}", lambda h: bool(h.rename_instance(inst.id, new)))
+            old, new = inst.id, inst.id[:-2] if inst.id.endswith("_r") else inst.id + "_r"
+            self.log(f"rename {old}")
+            self.both.do(f"rename {old}", lambda h: bool(h.rename_instance(old, new)))
             self.drags = []
             return
         else:
             self.log(f"defaults {inst.id}")
-            self.both.do(None, lambda h: h.reset_to_defaults(inst.id))
+            self.both.do("defaults", lambda h, iid=inst.id: (h.reset_to_defaults(iid), True)[1])
             return
         if not edits:
             return
         staged = self.rng.random() < 0.5
         self.log(f"{'staged ' if staged else ''}{edits}")
-        self.both.do(None, lambda h: self._edit(h, edits, staged))
+        self.both.do("edit", lambda h: (self._edit(h, edits, staged), True)[1])
 
     @staticmethod
     def _edit(host, edits, staged):
