@@ -54,9 +54,12 @@ function stateFrom(kept, d) {
 }
 
 let polled = null;
+let polledAt = 0;                       // when the poll shown was asked for: it may lack what was answered later
 async function poll() {
+  const asked = performance.now();
   try {
     polled = stateFrom(polled, await api("/api/state?since=" + encodeURIComponent(polled ? polled.since : "")));
+    polledAt = asked;
     render(polled.state);
   } catch (e) { /* the app is stopping */ }
   setTimeout(poll, 100);

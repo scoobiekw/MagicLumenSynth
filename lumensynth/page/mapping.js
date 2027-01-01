@@ -217,7 +217,8 @@ const mappingPane = (() => {
   let curMask = null, focus = "surface";    // the current mask; which the side panel and Delete act on
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
-  let toggles = {}, told = null, telling = false;   // the Edit and Test card buttons; the selection last sent
+  let toggles = {}, told = null;            // the Edit and Test card buttons; the selection last sent
+  let telling = 0, toldAt = 0;              // how many of those aren't answered yet; when the last answer came
   let pointFields;                          // the one selected point's place, in px: typed in
   let viewport;                             // the current surface's viewport: numbers and 1:1 (#972)
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
@@ -1139,7 +1140,8 @@ const mappingPane = (() => {
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; picked = true; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     const said = info.selected || null;     // picked elsewhere (another window): this pane follows
-    if (!telling && said !== heard) {
+    const since = !telling && polledAt > toldAt;      // a poll from before that may still say the pick before it
+    if (since && said !== heard) {
       if (said && said !== current && surface(said) && !drag && !vdrag) {
         current = said; sel = new Set(); picked = true;
         told = tellWhat()[0];               // following: nothing to tell (the window that picked it has its marks)
@@ -1150,7 +1152,7 @@ const mappingPane = (() => {
     const addedMask = beforeMasks && masks().find(x => !beforeMasks.has(x.id));
     if (addedMask) { beforeMasks = null; curMask = addedMask.id; focus = "mask"; picked = true; sel = new Set(maskKeys(addedMask)); }
     if (!mask(curMask)) { curMask = masks().length ? masks()[0].id : null; if (!curMask) focus = "surface"; }
-    if (!telling && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
+    if (since && (info.selected || null) !== (current || null)) told = null;   // the host forgot it (a reload)
     forgetGone();
     if (other) { swapStages(); forgetGone(); swapStages(); }
     drawWhere();                            // said even while the pane is out of sight
@@ -1538,9 +1540,9 @@ const mappingPane = (() => {
     if (!mid) return;                       // with a crosshair on each point selected on the output
     const [now, points, keystone] = tellWhat();
     if (now === told) return;
-    told = now; telling = true;
+    told = now; telling++;
     try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current, points, keystone}]}); } catch (err) { /* stopping */ }
-    telling = false;
+    telling--; toldAt = performance.now();
   }
   function drawFit() {                      // what Fit to a surface shows and hides (the side column: drawSide)
     const on = fitted(), more = local.surfaces.length - 1;

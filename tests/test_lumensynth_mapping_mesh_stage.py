@@ -4,6 +4,7 @@ one picked, and Tab and Ctrl/Cmd+arrows reach every mesh point. The real page in
 Chrome, with real pointer and key events; what the edits do is tests/test_lumensynth_mapping_mesh_rows.py's."""
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -350,6 +351,35 @@ def test_tab_steps_through_the_mesh_points_after_the_corners_and_r_goes_from_the
     s.drag(corner, corner)
     s.tab()
     s.picks("surface2/1")                                        # none of a locked one's
+
+
+@in_a_browser
+def test_a_poll_read_before_the_last_pick_was_told_never_takes_the_pick_back(stage):
+    """The host's word of the surface picked is another window's, or this page's own of a moment ago."""
+    s, was, held, sent, let_go = stage, stage.app.poll_state, [], [], threading.Event()
+
+    def poll_state(since=None):
+        sent.append(len(held))
+        got = was(since)
+        if not held and s.app.host.mapping("map1")["selected"] == "surface2":
+            held.append(got)
+            let_go.wait(20)
+        return got
+    s.app.poll_state = poll_state
+    corner = s.handle("surface2/1")
+    s.drag(corner, corner)
+    s.picks("surface2/1")
+    s.comes(lambda: len(held), 1)                                # the first poll to say the Wall is picked
+    s.tab(back=True)
+    s.picks("surface1/2,1")
+    s.comes(lambda: s.app.host.mapping("map1")["selected"], "surface1")
+    time.sleep(0.3)                                             # the page has its answer
+    let_go.set()
+    s.comes(lambda: sum(sent) > 2, True)                         # that poll is drawn, and the next one
+    s.picks("surface1/2,1")
+    assert s.page.evaluate("mappingReport().current") == "surface1"
+    s.edit({"op": "map_select", "id": "map1", "surface": "surface2", "points": []})      # another window's still shows
+    s.until("mappingReport().current === 'surface2'")
 
 
 @in_a_browser
