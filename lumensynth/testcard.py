@@ -120,7 +120,7 @@ def screen_label(size, n, names=()):
     drawn(str(n), split / 2, 0.8 * split, NUMBER)
     each = 0.9 * (h - split) / max(1, len(names))
     for i, name in enumerate(names):
-        drawn(name, split + (i + 0.5) * each, min(0.75 * each, h / 8), LINE)
+        drawn(" ".join(name.split()), split + (i + 0.5) * each, min(0.75 * each, h / 8), LINE)
     return np.asarray(img, dtype=np.uint8)
 
 

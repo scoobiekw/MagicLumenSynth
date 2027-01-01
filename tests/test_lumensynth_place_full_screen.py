@@ -157,6 +157,11 @@ def test_a_screens_number_and_names_fit_their_window(size, names):
     assert under if names else lit[:, :].any()
 
 
+def test_a_line_break_in_a_name_is_shown_as_a_space():
+    one, other = (testcard.screen_label((720, 360), 2, [name]) for name in ("Left\nwall", "Left wall"))
+    assert (one == other).all()
+
+
 # ---------------------------------------------------------------- the Outputs window
 @needs_browser
 def test_a_full_screens_row_places_it_on_the_canvas(app):  # noqa: F811
