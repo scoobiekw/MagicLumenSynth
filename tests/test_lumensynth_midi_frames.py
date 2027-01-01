@@ -210,6 +210,69 @@ def test_a_fader_moved_and_then_overruled_by_a_press_in_the_same_frame_is_sent_t
     assert (CC, 7, 127) in pads.sent()
 
 
+def lights(sent):
+    """{(status, number): the last state sent it}."""
+    return {(status, number): state for status, number, state in sent}
+
+
+def until(check, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not (found := check()) and time.monotonic() < end:
+        time.sleep(0.01)
+    return found
+
+
+def test_after_a_burst_in_one_frame_the_lights_show_its_last_message(host, pads):
+    pads.learn("/lumensynth/dial1/mode", NOTE_ON, 41, 100, value="wild")
+    pads.learn("/lumensynth/dial1/mode", NOTE_ON, 42, 100, value="hard")
+    pads.sent()
+    pads.send(*[(NOTE_ON, n, 100) for n in (41, 42, 41, 42, 41)])
+    frame(host)
+    assert value(host, "dial1", "mode") == "wild" and lights(pads.sent())[NOTE_ON, 41] == 127
+    pads.send(*[(NOTE_ON, n, 100) for n in (42, 41, 42)])
+    frame(host)
+    assert lights(pads.sent()) == {(NOTE_ON, 41): 0, (NOTE_ON, 42): 127}
+
+
+def test_a_control_whose_last_message_the_host_refuses_is_sent_where_the_host_is(host, pads):
+    host.load_patch({"format": 1, "instances": [
+        *({"id": f"p{n}", "module": "pattern"} for n in (1, 2, 3)),
+        {"id": "m", "module": "matrix", "params": {"output1": 1, "quantize": "immediate"}, "filter": {"output1": [2]}}],
+        "wires": [{"from": [f"p{n}", "picture"], "to": ["m", f"input{n}"]} for n in (1, 2, 3)]})
+    frame(host)
+    pads.learn("/lumensynth/m/output1", CC, 7, 2)
+    pads.sent()
+    pads.send((CC, 7, 4))                               # input 2, which the Filter leaves out of this output
+    frame(host)
+    assert value(host, "m", "output1") == 1 and pads.sent() == [(CC, 7, 2)]
+    pads.send((CC, 7, 6), (CC, 7, 4))                   # input 3, which it may have, and on to 2
+    frame(host)
+    assert value(host, "m", "output1") == 3 and pads.sent()[-1] == (CC, 7, 6)
+
+
+def test_a_light_that_follows_what_a_change_didnt_name_is_right_soon_after(host, pads, monkeypatch):
+    monkeypatch.setattr(midimap, "AGAIN", 0.05)
+    pads.learn("/lumensynth/dial1/on", NOTE_ON, 40, 100)
+    pads.learn("/lumensynth/dial2/level", CC, 8, 1)
+    pads.sent()
+    host.graph.instances["dial1"].values.set("on", [1])     # with no word to anyone
+    pads.send((CC, 8, 100))
+    frame(host)
+    sent = []
+    assert until(lambda: sent.extend(pads.sent()) or sent)
+    assert sent == [(NOTE_ON, 40, 127)]                     # and the fader isn't sent its own place
+
+
+def test_with_the_frames_stopped_the_lights_still_follow(host, pads, monkeypatch):
+    monkeypatch.setattr(midimap, "LATE", 0.05)
+    pads.learn("/lumensynth/dial1/on", NOTE_ON, 40, 100)
+    pads.sent()
+    pads.send((NOTE_ON, 40, 100))                           # kept for a frame that never comes
+    assert until(lambda: lights(pads.sent())) == {(NOTE_ON, 40): 127}
+    host.apply_control_message("/lumensynth/dial1/on", [0])
+    assert lights(pads.sent()) == {(NOTE_ON, 40): 0}
+
+
 def test_taps_count_from_when_they_came_not_from_the_frames_that_applied_them(host, pads):
     pads.learn("/lumensynth/tap", NOTE_ON, 50, 100)
     start = host.time

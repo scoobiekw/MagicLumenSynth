@@ -75,6 +75,19 @@ def test_a_frame_so_late_that_it_hides_a_tidy_gets_one_at_once_and_another_once_
     assert c.tidied == 2
 
 
+def test_what_fails_in_it_stops_the_collector_and_never_the_frames(caplog):
+    now = [0.0]
+    c = Collector(on_air=lambda: 1 / 0, now=lambda: now[0])
+    c.tidy()
+    assert gc.get_freeze_count() > 0
+    c.step("patch", 0.0)
+    now[0] += collector.SETTLE + 1
+    for _ in range(3):
+        c.step("patch", 0.0)                                    # no gap: it asks whether an Output is on air
+    assert c.failed and caplog.text.count("the collector stopped") == 1
+    assert gc.get_freeze_count() == 0                           # Python's own collections look at everything again
+
+
 def test_collections_notes_those_long_enough():
     seen, long = Collections(), Collections(least=10.0)
     seen.start()

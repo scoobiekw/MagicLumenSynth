@@ -53,9 +53,21 @@ class Collector:
         self._look = 0.0                # when to ask on_air again
         self._long = Collections(keep=8, least=LONG)    # Python's own, from the first tidy on
         self._tops = 0                  # how often _top_up has set things aside since the last tidy
+        self.failed = False             # something here failed: it does nothing more, and Python collects as ever
 
     def step(self, graph, left):
-        """A frame has run `graph`, and the next is due in `left` seconds (less than 0: it is late)."""
+        """A frame has run `graph`, and the next is due in `left` seconds (less than 0: it is late). What
+        fails here ends no frame: it is logged, once, and the collector stops."""
+        if self.failed:
+            return
+        try:
+            self._step(graph, left)
+        except Exception:
+            self.failed = True
+            log.exception("the collector stopped; the frames go on with Python's own collections")
+            self.close()
+
+    def _step(self, graph, left):
         changed = graph is not self._graph
         if self._at is None and not changed:
             if self._long.rows:

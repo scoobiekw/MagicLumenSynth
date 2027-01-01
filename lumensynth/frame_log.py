@@ -26,6 +26,9 @@ thread also learns what each step usually takes, from one frame in SAMPLE that w
 that took most over its usual, so a module that is always heavy isn't blamed for a camera's stall. Where the other
 threads stand as they wait for work is learned from the same frames.
 
+It never ends a frame: what fails in it on the frame thread stops the log alone, said once in the app's log and
+in the summary, and the frames go on without it (_fail).
+
 At most LINES late frames a minute are written one by one; the rest of a bad minute is one line with their
 number, their causes and the worst of them. With the file's own limit (MAX_BYTES, BACKUPS older files)
 that is days of nothing but late frames before the oldest are lost.
@@ -114,7 +117,10 @@ class Notes(logging.Handler):
         self.addFilter(lambda record: record.name.startswith("lumensynth") and record.name != __name__)
 
     def emit(self, record):
-        self.rows.append((time.perf_counter(), record.getMessage().split("\n")[0]))
+        try:
+            self.rows.append((time.perf_counter(), record.getMessage().split("\n")[0]))
+        except Exception:       # a line whose words don't fit it: whoever logged it goes on, as with any handler
+            self.handleError(record)
 
 
 class FrameLog:
@@ -124,6 +130,7 @@ class FrameLog:
         self._cpu = cpu                     # a ThreadCpu, made as it starts (on the frame thread)
         self.frames = 0                     # run so far
         self.uncounted = 0                  # late, with BACKLOG others waiting
+        self.failed = False                 # something in it failed on the frame thread: it has stopped (_fail)
         self._marks = []
         self._before = NO_FRAME             # the frame before's FrameState
         self._began = None                  # the CPU's count as the frame began
@@ -146,18 +153,46 @@ class FrameLog:
     # ------------------------------------------------------------ the frame thread
     def start(self, about=""):
         """Begin, on the frame thread; `about` heads the run in the file."""
-        if self._cpu is None:
-            self._cpu = ThreadCpu(spin=0.05)
         self._started = self.wall()
-        self._before = self.host.frame_state()
-        self._collections.start()
-        logging.getLogger().addHandler(self._notes)
-        self.host.mark = self.mark
-        self._thread = threading.Thread(target=self._write, args=(about,), name="frame-log", daemon=True)
-        self._thread.start()
+        try:
+            if self._cpu is None:
+                self._cpu = ThreadCpu(spin=0.05)
+            self._before = self.host.frame_state()
+            self._collections.start()
+            logging.getLogger().addHandler(self._notes)
+            self.host.mark = self.mark
+            thread = threading.Thread(target=self._write, args=(about,), name="frame-log", daemon=True)
+            thread.start()
+            self._thread = thread
+        except Exception:
+            self._fail()
+
+    def _fail(self):
+        """Something here failed on the frame thread (called as it is handled): the log stops, and the frames go
+        on without it."""
+        if self.failed:
+            return
+        self.failed = True
+        self._let_go()
+        log.exception("the log of late frames stopped; the frames go on without it")
+
+    def _let_go(self):
+        """Hear of nothing any more."""
+        self.host.mark = no_mark
+        logging.getLogger().removeHandler(self._notes)
+        self._collections.stop()
+        self._before = NO_FRAME
 
     def ask(self, ready, lock):
         """The frame could have started at `ready`, and asks for the host's lock now."""
+        if self.failed:
+            return
+        try:
+            self._ask(ready, lock)
+        except Exception:
+            self._fail()
+
+    def _ask(self, ready, lock):
         now = self.clock()
         self._marks = [(STARTING, ready), (LOCKED, now)]
         self._places = places() if now - ready >= ASKED else ()
@@ -168,22 +203,38 @@ class FrameLog:
 
     def begin(self):
         """The frame has the lock, and its work begins."""
-        self._marks.append((BEFORE, self.clock()))
-        self._began = self._cpu.count()
+        if self.failed:
+            return
+        try:
+            self._marks.append((BEFORE, self.clock()))
+            self._began = self._cpu.count()
+        except Exception:
+            self._fail()
 
     def mark(self, step):
         """What runs from now on is `step`, until the next mark."""
-        self._marks.append((step, self.clock()))
+        try:
+            self._marks.append((step, self.clock()))
+        except Exception:
+            self._fail()
 
     def end(self, budget):
         """The frame is over, its projector windows swapped (SHOWING the last mark)."""
+        if self.failed:
+            return
+        try:
+            self._end(budget)
+        except Exception:
+            self._fail()
+
+    def _end(self, budget):
         end, marks = self.clock(), self._marks
         self.frames += 1
         state, before = self.host.frame_state(), self._before
         self._before = state
         late = marks[-1][1] - marks[0][1] > budget or end - marks[0][1] > LATE_SHOW * budget
-        if late and self._queue.qsize() >= BACKLOG:
-            self.uncounted += 1
+        if self._queue.qsize() >= BACKLOG:
+            self.uncounted += late
         elif late or self.frames % SAMPLE == 0:
             cpu = self._cpu.seconds(self._cpu.count() - self._began) if late else None
             self._queue.put(_Frame(self.frames, self.wall(), marks, end, budget, cpu, before, state,
@@ -194,10 +245,7 @@ class FrameLog:
         """The frames have ended: write the summary."""
         if self._thread is None:
             return
-        self.host.mark = no_mark
-        logging.getLogger().removeHandler(self._notes)
-        self._collections.stop()
-        self._before = NO_FRAME
+        self._let_go()
         self._queue.put(None)
         self._thread.join(timeout)
         self._thread = None
@@ -322,6 +370,8 @@ class FrameLog:
         hours, minutes = divmod(round(seconds / 60), 60)
         ran = f"{hours} h {minutes:02d} min" if hours else f"{minutes} min" if minutes else f"{seconds:.0f} s"
         late = self._late + self.uncounted
+        if self.failed:
+            ran += " (the log stopped in it: the app's log says why)"
         if not late:
             return f"== {_when(self.wall())}  {ran}, {self.frames:,} frames, none late"
         took, at = self._longest

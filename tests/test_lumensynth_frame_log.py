@@ -2,6 +2,7 @@
 it, and the frames don't wait for it. The stalls here are made on purpose: a slow module, a collection, a
 source that doesn't open, another thread holding the host's lock."""
 import gc
+import logging
 import os
 import re
 import sys
@@ -410,6 +411,36 @@ def test_a_log_that_cannot_be_written_costs_only_itself(tmp_path, caplog):
     steady(log, [0.0], [("slow", 0.0)])
     log.close()
     assert "no log of late frames" in caplog.text
+
+
+@pytest.mark.parametrize("where", ["start", "_ask", "begin", "mark", "_end"])
+def test_what_fails_in_the_log_stops_the_log_and_never_the_frames(host, tmp_path, caplog, monkeypatch, where):
+    """Every part of it that the frame thread runs, broken in the third frame (start: before the first)."""
+    path, ran = tmp_path / frame_log.NAME, []
+
+    def clock():
+        if sys._getframe(1).f_code.co_name == where and len(ran) >= 3:
+            raise RuntimeError("broken on purpose")
+        return time.perf_counter()
+    if where == "start":
+        monkeypatch.setattr(host, "frame_state", lambda: 1 / 0)
+    log = FrameLog(str(path), host, clock=clock)
+    log.start()
+    frames, _ = live.run_live(host, 0.5, fps=30, frame_log=log, each_frame=ran.append)
+    assert frames == len(ran) >= 6
+    assert log.failed and caplog.text.count("the log of late frames stopped") == 1
+    assert host.mark is frame_log.no_mark
+    assert not any(isinstance(h, frame_log.Notes) for h in logging.getLogger().handlers)
+    log.close()
+    if where != "start":                                    # (which had no file yet)
+        assert "the log stopped in it" in path.read_text(encoding="utf-8")
+
+
+def test_a_log_line_whose_words_dont_fit_harms_no_one_who_logs_it(monkeypatch):
+    monkeypatch.setattr(logging, "raiseExceptions", False)  # (as handleError's print to stderr)
+    notes = frame_log.Notes()
+    notes.handle(logging.LogRecord("lumensynth.x", logging.INFO, "", 0, "%d pictures", ("no",), None))
+    assert not notes.rows
 
 
 @pytest.mark.timing

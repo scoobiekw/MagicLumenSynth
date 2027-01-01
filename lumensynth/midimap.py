@@ -78,8 +78,10 @@ and DMX In boxes read DMX as ever: they are the patch's own wiring).
 Feedback (#73): the host sends MIDI back to the mapped controls over the port they came from
 (the MIDI inputs connect() their port's way back), so LEDs and rings follow the host whoever
 changed it (OSC, the page, a Preset, a Take landing). After every control change
-(Host.listeners) each mapped control's state is compared with what it was last sent, and only
-what changed goes out:
+(Host.control_listeners) the state of each mapped control, or of those whose parameters the change
+named, is compared with what it was last sent, and only what changed goes out. AGAIN seconds after
+a change that named its parameters every control is looked at once more, in the frames' spare time,
+so a light that follows something else the change moved isn't left behind:
   a CC mapped to a parameter: its value, 0-127 along the parameter's curve (its /norm), as set
       (where a glide goes, without a Modulator's swing); to a modulator's setting: that, 0-127
       along its /norm (nothing while the parameter has no modulator with that setting)
@@ -88,7 +90,8 @@ what changed goes out:
       else 0; a note as a note on with that velocity
   a Trigger's control: nothing
 A CC isn't sent back the value it just sent (as with OSC feedback: motorised faders would
-fight the hand), and a port that connects is sent every one of its controls' state.
+fight the hand), unless the host refused the last of it (a source a Matrix's Filter leaves out): then
+it is sent where the host is. A port that connects is sent every one of its controls' state.
 Feedback is decided under the map's own lock from a reading of the Host (Host.control_readings:
 the Host's lock stays in the Host, #724), on whichever thread changed something, often the frame
 thread: the messages queue, and a thread of their own sends them, so a slow or stuck
@@ -103,6 +106,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import background
 from . import dmx as dmx_in
 from . import gamepad
 from .messages import address_key
@@ -117,6 +121,7 @@ MAPPINGS_FILE = "midi_mappings.json"
 MAPPINGS_FORMAT = 1
 LEARN_TIMEOUT = 10.0                  # seconds learn() waits for a control before it gives up
 LATE = 0.5                            # seconds a message waits for a frame before it is applied without one
+AGAIN = 1.0                           # seconds after a change that named its parameters that every light is looked at
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
 OFF = "MIDI input is off"            # the OSC monitor's why, while the switch is off (#580)
 DMX = "dmx"                           # a DMX mapping's message (#596)
@@ -185,6 +190,8 @@ class MidiMap:
         self.waiting = deque()          # (port, status, d1, d2, when it came): MIDI kept for the next frame
         self._came = threading.Event()  # something was kept: _apply_late looks that a frame took it
         self._late = None               # its thread, from the first message kept
+        self._named = threading.Event()     # a change named its parameters: _show_all looks at every light
+        self._all = None                # its thread, from the first such change
         self._closed = False            # the host is closing
         self._stop = threading.Event()  # set then
         self._pad_at = {}               # a pad axis's control -> the /norm it last put its target at (position mode)
@@ -450,14 +457,21 @@ class MidiMap:
             me = threading.get_ident()  # a control isn't sent back what it just sent (show)
             with self._lock:
                 self._moving[me] = {move.key for move in going}
+            oks = []
             try:
                 if bound:
                     self.show()         # the new mapping's state
                 else:                   # the port: via, for the OSC monitor (#145)
-                    self.host.apply_control_messages(sends, "MIDI", going[0].key[0], arrived=[m.at for m in going])
+                    oks = self.host.apply_control_messages(sends, "MIDI", going[0].key[0], arrived=[m.at for m in going])
             finally:
                 with self._lock:
                     self._moving.pop(me, None)
+            last = {move.key: ok for move, ok in zip(going, oks)}       # whether the host took each one's last
+            if not all(last.values()):
+                with self._lock:
+                    for key in (k for k, ok in last.items() if not ok):
+                        self._shown.pop(key, None)
+                self.show()             # not where it was put: back where the host is
         return used
 
     def _send(self, m, kind, move):
@@ -750,6 +764,7 @@ class MidiMap:
             self._closed = True
         self._stop.set()
         self._came.set()
+        self._named.set()
         self._sender.close()
 
     def show(self, params=None):
@@ -760,6 +775,8 @@ class MidiMap:
             targets = [m["target"] for m in self._mappings if m["port"] in self._outputs]
         if not targets:
             return
+        if params is not None and not self._named.is_set():
+            self._look_again()
         revision = self.host.revision   # before the read: a later show reads at least as new a state
         readings = self._readings(targets, params)
         with self._lock:
@@ -779,6 +796,28 @@ class MidiMap:
                     self._shown[control] = state
                     status = (CC if m["message"] == "cc" else NOTE_ON) | (m["channel"] - 1)
                     self._sender.put(m["port"], send, status, m["number"], state)
+
+    def _look_again(self):
+        """Have every mapped control looked at AGAIN seconds from now (_show_all)."""
+        if self._all is None:
+            with self._lock:
+                if self._all is None and not self._closed:
+                    self._all = threading.Thread(target=self._show_all, name="midi-lights", daemon=True)
+                    self._all.start()
+        self._named.set()
+
+    def _show_all(self):
+        """On a thread of its own, while changes name their parameters: every control's state, AGAIN after one."""
+        while True:
+            self._named.wait()
+            if self._stop.wait(AGAIN):
+                return
+            self._named.clear()             # first: a change while this looks has another look after it
+            try:
+                with background.job(self.host, "looking at every MIDI light"):
+                    self.show()
+            except Exception:
+                log.exception("MIDI lights")
 
     def _alike(self, target):
         """The targets kept that are the parameter at `target`: itself, and in the running patch the
