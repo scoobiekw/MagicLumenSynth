@@ -55,6 +55,19 @@ function stateFrom(kept, d) {
 
 let polled = null;
 let polledAt = 0;                       // when the poll shown was asked for: it may lack what was answered later
+// What a page changes it shows at once, and a poll asked for before the host answered may still say how
+// it was. So whatever shows its own changes sends them through one of these: tell(promise) while one is
+// sent, and fresh(), whether the poll shown is newer than all their answers, so its word can be taken.
+function hostWord() {
+  let waiting = 0, answeredAt = 0;
+  return {
+    async tell(sent) {
+      waiting++;
+      try { return await sent; } finally { waiting--; answeredAt = performance.now(); }
+    },
+    fresh: () => !waiting && polledAt > answeredAt,
+  };
+}
 async function poll() {
   const asked = performance.now();
   try {

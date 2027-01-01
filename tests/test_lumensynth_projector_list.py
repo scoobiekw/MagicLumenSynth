@@ -4,6 +4,7 @@ is locked; and the screen menu and on/off again on the module's own card in Para
 stand-ins for GLFW: no window opens on any screen; the browser tests skip without one."""
 import os
 import sys
+import threading
 import time
 
 import pytest
@@ -66,6 +67,11 @@ def app(folder):  # noqa: F811
         sends_through(app, Senders())
         app.host.memory = edit_room.Memory(app.host.ctx, read=lambda: None)     # an edit on air isn't refused for what other tests take
         yield app
+
+
+def is_on(app, iid):
+    s = app.state()
+    return next(r["on"] for r in [*s["projectors"], *s["other_outputs"]] if r["id"] == iid)
 
 
 def load(app, doc):
@@ -408,6 +414,41 @@ def test_a_lines_on_covers_its_window_and_its_feed_and_shows_when_only_one_is_on
         page.until(lambda _: "Feed switched off" in page.js(card), "its card says so")
         page.press("map2", "proj-on")
         until(app, lambda _: "Feed" in feeds(), "the feed again")
+
+
+@needs_browser
+@pytest.mark.parametrize("iid", ["map1", "full1"])
+def test_a_switch_never_goes_back_for_a_poll_read_before_the_press(app, iid):
+    load(app, patch(mapping("map1", "Left", screen={**at(LEFT), "window": True}), box("full1", "Wall", "fullscreen_out", params={"display": "EPSON 2", "on": True}),
+                    wires=[wire("pattern1", "picture", "map1", "picture1"), wire("pattern1", "picture", "full1", "picture")]))
+    was, polls, late, next_one = app.poll_state, [], threading.Event(), threading.Event()
+
+    def poll_state(since=None):                             # a whole state from before the press, held till after its answer; then no more
+        got = was(None)
+        polls.append(got)
+        (late if len(polls) == 1 else next_one).wait(20)
+        return got
+    with page_probe.Browser(app.url, gpu=False) as b:
+        on = f"document.querySelector('#mapping li[data-id=\"{iid}\"] .proj-on input').checked"
+        end = time.monotonic() + 20
+        while not b.evaluate(f"!!document.querySelector('#mapping li[data-id=\"{iid}\"]') && {on}"):
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        app.poll_state = poll_state
+        try:
+            while not polls and time.monotonic() < end:
+                time.sleep(0.02)
+            b.evaluate(f"document.querySelector('#mapping li[data-id=\"{iid}\"] .proj-on input').click()")
+            b.evaluate("window.drawn = 0; (r => { window.render = s => { r(s); drawn++; }; })(window.render)")
+            while is_on(app, iid) and time.monotonic() < end:
+                time.sleep(0.02)
+            time.sleep(0.3)                                 # the page has its answer
+            late.set()
+            while not b.evaluate("drawn") and time.monotonic() < end:
+                time.sleep(0.02)
+            assert b.evaluate("drawn") == 1 and not b.evaluate(on)          # the old poll is drawn, and the switch stays off
+        finally:
+            next_one.set()
 
 
 @needs_browser
