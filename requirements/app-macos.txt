@@ -8,6 +8,7 @@ syphon-python[numpy]==0.2.0 # the one Video Out's Syphon send is written against
 cyndilib==0.1.4             # NDI In and NDI Out (the app leaves its NDI runtime out: ndi_runtime.py)
 opencv-python-headless      # Camera In
 av                          # Media's video and audio (PyAV, with FFmpeg)
+cramjam                     # Media's HAP clips: Snappy, which their frames are packed with
 cv2-enumerate-cameras
 pywebview
 python-rtmidi
