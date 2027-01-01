@@ -1,5 +1,5 @@
 """NDI In's PTZ control (scoobiekw/MagicLumenSynth#338): an NDI source that takes PTZ commands
-(the NDI SDK's recv_ptz_*, through cyndilib's Receiver.ptz) is moved from NDI In's own
+(the NDI SDK's recv_ptz_*, through ndi_receive.Ptz) is moved from NDI In's own
 parameters. PTZ over NDI is part of NDI's spec, so it lives in NDI In; the PTZ module (ptz.py)
 moves cameras over VISCA. The controls are named as the PTZ module's, so Presets, OSC addresses
 and controllers carry across: pan and tilt (-1..1, left to right and down to up) and zoom (0..1,
@@ -116,7 +116,7 @@ DRIVES = {(kind, method) for kind, method, _ in STOPS}
 
 
 def _unit(v, lo=0.0):
-    """Kept to lo..1, as cyndilib insists."""
+    """Kept to lo..1, as NDI takes it."""
     return min(max(float(v), lo), 1.0)
 
 
@@ -360,7 +360,7 @@ class Control:
 
 
 class Worker:
-    """Sends PTZ calls to a receiver's PTZ (cyndilib's Receiver.ptz, or a stand-in) on a thread of
+    """Sends PTZ calls to a receiver's PTZ (ndi_receive.Ptz, or a stand-in) on a thread of
     its own: one slot per kind, the newest wins, sent in the order first set, at most `rate` a
     second; urgent calls (Stop) go first, ahead of the rate. A speed drive that isn't sent again within LEFT
     s (the frames hang, or no longer reach NDI In) is stopped. A call answered false marks its kind

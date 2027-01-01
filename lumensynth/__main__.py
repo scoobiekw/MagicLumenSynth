@@ -59,6 +59,7 @@ from .manifest import ManifestError
 from .midi import RTPMIDI_PORT
 from .osc import OSC_PORT
 from .oscquery import OSCQUERY_PORT
+from .receives import OPEN_GRACE
 from .version import APP_VERSION
 from .web_controller import PORT as CONTROLLER_PORT
 
@@ -237,6 +238,7 @@ def render_one(host, args):
     except ManifestError as e:
         print(f"can't load the patch: {e}", file=sys.stderr)
         return 1
+    host.receives.grace = OPEN_GRACE        # one frame is all there is: a source that opens at once is on it
     host.set_time(args.time)
     host.run_frame()
     report(host)

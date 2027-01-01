@@ -10,8 +10,8 @@ a texture shared on the GPU), and `swizzle` maps its channels to RGBA.
 
   spout    Texture In on Windows: SpoutGL, shared on the GPU (no copy through the CPU)
   syphon   Texture In on macOS: syphon-python, read back through the CPU
-  ndi      NDI In: cyndilib, over the NDI runtime installed on the computer (ndi_runtime.py;
-           the app doesn't ship one). Full NDI and NDI|HX alike: the
+  ndi      NDI In: the NDI runtime installed on the computer (ndi_runtime.py; the app doesn't
+           ship one), called through ctypes (ndi_receive.py). Full NDI and NDI|HX alike: the
            NDI SDK decodes HX (H.264 and H.265) when it receives. The SDK converts to RGBA
            (picking the YUV matrix), and its frame sync gives the newest frame on demand, so
            receiving never waits on the network
@@ -43,6 +43,10 @@ an exact name wins, then one that contains it, ignoring case: "Camera" finds the
 "STAGE-PC (Camera)". Camera In picks a real camera before a virtual one (virtual_camera), for
 "any" and for a name that several contain; a virtual camera named exactly is still picked.
 
+No frame waits for a source: it opens, and closes where that is slow, on a thread of its own, and is
+tried again there (Opening, Receives.grace); a camera's and OMT's pictures are copied for the card on
+theirs (ThreadReceiver, source_upload.py).
+
 Receivers belong to the Host, not to a patch, so loading a patch that receives the same source
 keeps the same receiver. Two modules receiving the same source share one receiver. A module that
 is idle keeps its receiver open (keep), so cutting to it is instant.
@@ -56,10 +60,12 @@ from collections import deque
 
 import numpy as np
 
+from . import ndi_receive
 from . import ndi_runtime
 from . import omt_runtime
 from .pixel_upload import PixelUpload
 from .sends import video_system
+from .source_upload import HandOver
 
 log = logging.getLogger(__name__)
 
@@ -72,8 +78,9 @@ HUNG_AFTER = 30.0       # s: a source still opening after this isn't answering, 
                         # camera waits for one that closes and for its turn (CLOSE_WAIT, WAIT and OPEN_WAIT), not its own fault
 RETRY_AFTER = 2.0       # s: a receiver that failed to open is tried again after this
 LIST_EVERY = 2.0        # s: how long a list of sources is kept before it is asked for again
-OPEN_GRACE = 0.05       # s: the frame thread waits this long for a receiver to open, at most: one that
-                        # opens at once (Spout, NDI) shows on the frame that asked for it
+OPEN_GRACE = 0.05       # s: a frame made on its own (--out, a test's) waits this long at most for a source's
+                        # first open, so one that opens at once shows on it (Receives.grace). A show's never wait
+RETRY_SHOWN = 0.5       # s: a retry still opening after this says so; until then the status keeps why the last failed
 
 
 class Unavailable(RuntimeError):
@@ -161,6 +168,8 @@ class Receiver:
         return "waiting for a source" if self.source is None else f"waiting for {self.source!r}"
 
     def release(self):
+        """Let go of its textures, on the frame thread. False where a thread of its own still holds
+        something of the GL context's: Receives calls this again later."""
         if self._texture is not None:
             self._texture.release()
             self._texture = None
@@ -171,8 +180,11 @@ class CpuReceiver(Receiver):
     width, channels) uint8 array top row first, or None when there is none since the last call.
     It is uploaded into a texture kept across frames. Each of its `taps` (scanner.FrameTap: a
     camera-mapping scan's, #342) is handed every new frame as it goes up. It goes up through
-    pixel buffers (pixel_upload.PixelUpload), so the frame thread doesn't wait on the upload."""
+    pixel buffers (pixel_upload.PixelUpload), so the frame thread doesn't wait on the upload.
+    `lent`: its frames are a library's own memory, good until the next latest(), so a tap, which
+    keeps them, gets copies."""
     taps = ()
+    lent = False
     _upload = None          # its PixelUpload, from the first frame
 
     def latest(self):
@@ -183,19 +195,27 @@ class CpuReceiver(Receiver):
         a camera that nothing shows)."""
         image = self.latest()
         if image is not None:
-            for tap in self.taps:
-                tap.put(image, self.swizzle)
+            self._tap(image)
+
+    def _tap(self, image):
+        for tap in self.taps:
+            tap.put(image.copy() if self.lent else image, self.swizzle)
 
     def texture(self, ctx):
-        image = self.latest()
-        if image is not None:
-            for tap in self.taps:
-                tap.put(image, self.swizzle)
-            if self._upload is None:
-                self._upload = PixelUpload(self._configure)
-            self._texture = self._upload.write(ctx, image)
+        if self._take(ctx):
             self._new_frame()
         return self._texture
+
+    def _take(self, ctx):
+        """Upload the new frame, if there is one; whether there was."""
+        image = self.latest()
+        if image is None:
+            return False
+        self._tap(image)
+        if self._upload is None:
+            self._upload = PixelUpload(self._configure)
+        self._texture = self._upload.write(ctx, image)
+        return True
 
     def _configure(self, texture):
         texture.swizzle = self.swizzle
@@ -205,6 +225,37 @@ class CpuReceiver(Receiver):
             self._upload.release()          # the texture with it
             self._upload = None
         self._texture = None
+
+
+class ThreadReceiver(CpuReceiver):
+    """A CpuReceiver whose frames come on a thread of its own, which also copies each into a buffer
+    for the card (`handed`: source_upload.HandOver), so the frame thread copies none. close()
+    leaves its textures to release(), as it may run on any thread."""
+
+    def __init__(self):
+        super().__init__()
+        self.handed = HandOver()
+
+    def latest(self):
+        arrays = self.handed.newest()
+        return None if arrays is None else arrays[0]
+
+    def _take(self, ctx):
+        def upload(picture, buffers):
+            image, t = picture.arrays[0], self._texture
+            h, w, c = image.shape
+            self._tap(image)
+            if t is None or t.size != (w, h) or t.components != c:
+                if t is not None:
+                    t.release()
+                t = self._texture = ctx.texture((w, h), c, dtype="f1")
+                self._configure(t)
+            t.write(buffers[0])
+        return self.handed.take(ctx, upload)
+
+    def release(self):
+        Receiver.release(self)
+        return self.handed.release()
 
 
 class SpoutReceiver(Receiver):
@@ -293,68 +344,77 @@ def syphon_name(server):
 
 
 class NdiReceiver(CpuReceiver):
-    """Receives an NDI source (full NDI or NDI|HX) through the NDI SDK's frame sync, as RGBA."""
+    """Receives an NDI source (full NDI or NDI|HX) through the NDI SDK's frame sync, as RGBA. Its
+    frames are the SDK's own memory, so they are copied once, into the buffer the card reads.
+
+    The frame sync is asked on the frame thread, as its picture is due: it smooths a source's uneven
+    frames by when it is asked, and a thread asking it sooner shows older pictures and skips some.
+    Asking takes microseconds: the SDK receives and decodes on threads of its own.
+
+    A thread of its own finds the source, connects, which takes some ms, and when it is closed destroys
+    the SDK's receiver, which can take 0.1 s; so close() waits for none of it (settle())."""
+    lent = True
+    LOOK_EVERY = 0.1        # s: how often the thread looks for its source while it hasn't found it
+    SETTLE = 1.0            # s: how long the app, closing, waits for its closed receivers in all
+    _going = set()          # the threads of receivers closed, until they end
 
     def __init__(self, name, finder, bandwidth="highest"):
         try:
             ndi_runtime.load()
-            from cyndilib.receiver import Receiver as NdiRecv
-            from cyndilib.video_frame import VideoFrameSync
-            from cyndilib.wrapper.ndi_recv import RecvBandwidth
-            from cyndilib.wrapper.ndi_recv import RecvColorFormat
         except (ImportError, OSError) as e:
             raise Unavailable(ndi_runtime.missing(e)) from e
         super().__init__()
         self.finder, self.wanted = finder, name
-        self.receiver = NdiRecv(color_format=RecvColorFormat.RGBX_RGBA,
-                                bandwidth=getattr(RecvBandwidth, bandwidth), recv_name="Magic LumenSynth")
-        self.frame = VideoFrameSync()
-        self.receiver.frame_sync.set_video_frame(self.frame)
+        self.receiver = ndi_receive.Receiver(bandwidth)
         self._stamp = None
-        self._looked = 0.0
+        self._stopped = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"NDI In {name}", daemon=True)
+        self._thread.start()
 
-    def poll(self):
-        if self.source is None:
-            now = time.monotonic()
-            if now - self._looked > 0.5:            # the finder's list is only as new as its last update
-                self.finder.update_sources()
-                self._looked = now
-            found = pick(self.finder.get_source_names(), self.wanted)
-            if found is not None:
-                self.receiver.set_source(self.finder.get_source(found))     # the SDK reconnects by itself
+    def _run(self):
+        while self.source is None and not self._stopped.is_set():
+            there = self.finder.sources()
+            found = pick(list(there), self.wanted)
+            if found is None:
+                self._stopped.wait(self.LOOK_EVERY)
+            else:
+                self.receiver.connect(found, there[found])      # the SDK reconnects by itself
                 self.source = found
+        self._stopped.wait()
+        self.receiver.destroy()
+        self._going.discard(threading.current_thread())
 
     def ptz_target(self):
-        """The receiver's PTZ (cyndilib's Receiver.ptz) while its source takes PTZ commands,
-        else None (NDI In's PTZ: ndi_ptz.py)."""
-        if self.source is None or not self.receiver.is_ptz_supported():
-            return None
-        return self.receiver.ptz
+        """The receiver's PTZ (ndi_receive.Ptz) while its source takes PTZ commands, else None (NDI
+        In's PTZ: ndi_ptz.py)."""
+        return self.receiver.ptz if self.source is not None and self.receiver.takes_ptz() else None
 
     def latest(self):
-        self.poll()
-        if self.source is None:
+        taken = self.receiver.capture() if self.source is not None else None
+        if taken is None or taken[1] == self._stamp:
             return None
-        self.receiver.frame_sync.capture_video()
-        w, h = self.frame.xres, self.frame.yres
-        stamp = self.frame.get_timestamp_posix()
-        if not w or stamp == self._stamp:
-            return None
-        self._stamp = stamp
-        rows = self.frame.get_array().reshape(h, -1)
-        return rows[:, :w * 4].reshape(h, w, 4)
+        image, self._stamp = taken
+        return image
 
     def close(self):
         self.release()
-        self.receiver.disconnect()
+        self._going.add(self._thread)
+        self._stopped.set()
+
+    @classmethod
+    def settle(cls):
+        """Wait until every receiver closed is destroyed, SETTLE at most in all: the app is closing."""
+        deadline = time.monotonic() + cls.SETTLE
+        for thread in list(cls._going):
+            thread.join(max(0.0, deadline - time.monotonic()))
 
 
-class OmtReceiver(CpuReceiver):
+class OmtReceiver(ThreadReceiver):
     """Receives an OMT source through libomt (omt_runtime.py) as BGRA, which libomt decodes it to
     (VMX, its codec, carries the alpha; BGRX from a source without one, whose alpha is made opaque
     here). A thread of its own finds the source (pick, over omt_runtime.sources), connects and
     waits for frames, copying each out of libomt (whose frame lasts only until its next receive)
-    and keeping only the newest, so the frame thread never waits on the network or the decode.
+    and handing over only the newest, so the frame thread never waits on the network or the decode.
     bandwidth lowest asks for OMT's preview: an eighth of the size. libomt reconnects by itself
     when the source goes and comes back. A call into libomt that fails is shown in the status
     (waiting) and tried again, never ending the thread. close() only tells the thread to stop:
@@ -371,9 +431,6 @@ class OmtReceiver(CpuReceiver):
         super().__init__()
         self.wanted = name
         self._flags = omt_runtime.RECEIVE_PREVIEW if bandwidth == "lowest" else omt_runtime.RECEIVE_NONE
-        self._lock = threading.Lock()
-        self._image = None          # the newest frame, not yet taken by latest()
-        self._dropped = 0           # frames a newer one replaced before latest() took them
         self.error = None           # why the thread's last call into libomt failed, until one works
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"OMT In {name}", daemon=True)
@@ -381,7 +438,7 @@ class OmtReceiver(CpuReceiver):
 
     @property
     def dropped(self):
-        return self._dropped
+        return self.handed.dropped
 
     def _run(self):
         lib, receiver = self._lib, None
@@ -401,9 +458,7 @@ class OmtReceiver(CpuReceiver):
                     image = omt_image(frame.contents) if frame else None
                     if image is not None:
                         self.error = None
-                        with self._lock:
-                            self._dropped += self._image is not None
-                            self._image = image
+                        self.handed.give([image])
                 except Exception as e:      # libomt's trouble mustn't end the thread: shown, tried again
                     self.error = f"OMT receive failed: {e}"
                     self._stopped.wait(self.LOOK_EVERY)
@@ -414,14 +469,8 @@ class OmtReceiver(CpuReceiver):
     def waiting(self):
         return self.error or super().waiting()
 
-    def latest(self):
-        with self._lock:
-            image, self._image = self._image, None
-        return image
-
     def close(self):
         self._stopped.set()                 # the thread destroys libomt's receiver: not waited for
-        self.release()
 
 
 def omt_image(frame):
@@ -573,8 +622,8 @@ def in_use(camera, owner=None):
 CAMERAS = CamerasOpen()
 
 
-class CameraReceiver(CpuReceiver):
-    """Reads a camera on a thread of its own, keeping only the newest frame (BGR, opaque). One is
+class CameraReceiver(ThreadReceiver):
+    """Reads a camera on a thread of its own, handing over only the newest frame (BGR, opaque). One is
     opened or released at a time (CAPTURES); reading goes on meanwhile."""
     swizzle = "BGR1"
     via = "OpenCV"
@@ -612,7 +661,7 @@ class CameraReceiver(CpuReceiver):
         CAMERAS.settle(found, self, True)
         self.source = found
         self._same = names.count(found)         # cameras listed by its name: one fewer, it was unplugged
-        self._lock, self._frame, self._running = threading.Lock(), None, True
+        self._running = True
         self._thread = threading.Thread(target=self._read, name=f"camera {found}", daemon=True)
         self._thread.start()
 
@@ -631,8 +680,7 @@ class CameraReceiver(CpuReceiver):
                     ok, frame = False, None
                 if ok:
                     failing = None
-                    with self._lock:
-                        self._frame = frame
+                    self.handed.give([frame])       # OpenCV gives each read an array of its own
                     continue
                 now = time.monotonic()
                 if failing is None:
@@ -662,18 +710,12 @@ class CameraReceiver(CpuReceiver):
         except Exception:
             return False
 
-    def latest(self):
-        with self._lock:
-            frame, self._frame = self._frame, None
-        return frame
-
     def close(self):
         """Stop reading; the reader releases the capture as it stops (_read), waited for up to
         CLOSE_WAIT: a driver hung in a read is never waited on for ever."""
         CAMERAS.settle(self.source, self, False)
         self._running = False
         self._thread.join(timeout=self.CLOSE_WAIT)
-        self.release()
 
 
 MJPG_SIZES = ("720p", "1080p", "2160p")     # the sizes Camera In reads with PyAV, on Windows
@@ -689,10 +731,12 @@ class DecodePool:
     `workers` packets are already waiting the oldest of them is dropped, so a slow computer shows
     fewer frames, never late ones. `latest()` gives a frame newer than the last it gave, or None:
     frames never go backwards, though decoders can finish out of order. `received` counts the
-    packets read; `dropped` those that never became the frame `latest()` gave."""
+    packets read; `dropped` those that never became the frame `latest()` gave. With `give`, each
+    frame goes to give(number, frame) instead, on the thread that decoded it; the numbers are in
+    the packets' order."""
 
-    def __init__(self, packets, decoder, workers=DECODERS, name="decode"):
-        self._decoder, self._workers = decoder, workers
+    def __init__(self, packets, decoder, workers=DECODERS, name="decode", give=None):
+        self._decoder, self._workers, self._give = decoder, workers, give
         self._cond = threading.Condition()
         self._pending = deque()
         self._ready, self._ready_seq, self._given_seq = None, 0, 0
@@ -737,6 +781,13 @@ class DecodePool:
                 frames = list(decode(packet))
             except Exception:
                 frames = []
+            if frames and self._give is not None:
+                try:
+                    self._give(seq, frames[-1])
+                    continue
+                except Exception as e:          # this frame is lost; the decoder goes on
+                    log.warning("a decoded frame couldn't be handed over: %s", e)
+                    frames = []
             with self._cond:
                 if not frames or seq < self._ready_seq:
                     self.dropped += 1
@@ -813,8 +864,9 @@ class YuvUpload:
         self.planes = [None, None, None]
         self.texture = self.fbo = None
 
-    def convert(self, frame):
-        """The frame's picture, as this upload's RGBA texture."""
+    def convert(self, frame, buffers=None):
+        """The frame's picture, as this upload's RGBA texture. `buffers`: its planes, where they are
+        in pixel buffers already."""
         if frame.format.name not in YUV_FORMATS:
             frame = frame.reformat(format="yuvj420p")
         w, h = frame.width, frame.height
@@ -831,7 +883,7 @@ class YuvUpload:
                 if t is not None:
                     t.release()
                 t = self.planes[i] = self.ctx.texture(size, channels, dtype="f1", alignment=1)
-            t.write(memoryview(plane))
+            t.write(memoryview(plane) if buffers is None else buffers[i])
             t.use(PLANE_UNITS[i])
         y, c = frame.planes[0], frame.planes[1]
         chroma_w = w // 2 if nv12 else c.width        # an NV12 plane's width counts bytes: U and V
@@ -931,8 +983,9 @@ class Decoders:
 
 
 class PyavCameraReceiver(Receiver):
-    """Reads a camera's MJPG with PyAV over DirectShow and decodes it on a DecodePool; the newest
-    frame goes up as YUV and becomes RGB on the GPU (YuvUpload). Raises where PyAV is missing or
+    """Reads a camera's MJPG with PyAV over DirectShow and decodes it on a DecodePool, whose threads
+    copy each frame's planes into buffers for the card (source_upload.HandOver); the newest goes up
+    as YUV and becomes RGB on the GPU (YuvUpload). Raises where PyAV is missing or
     the camera doesn't send MJPG at `size`; Camera In then reads it with OpenCV."""
     top_first = True
     closes_slowly = True        # close() joins its decoders
@@ -964,8 +1017,9 @@ class PyavCameraReceiver(Receiver):
             self.source = found
             self.workers = workers
             self.decoders = Decoders(av, decoder)
+            self.handed = HandOver()
             self.pool = DecodePool((p for p in self.container.demux(stream) if p.size), self.decoders.make,
-                                   workers, name=f"camera {found}")
+                                   workers, name=f"camera {found}", give=self._give)
         except BaseException:
             CAMERAS.give_back(found, self)
             raise
@@ -974,7 +1028,7 @@ class PyavCameraReceiver(Receiver):
 
     @property
     def dropped(self):
-        return self.pool.dropped
+        return self.pool.dropped + self.handed.dropped
 
     @property
     def via(self):
@@ -988,12 +1042,18 @@ class PyavCameraReceiver(Receiver):
     def waiting(self):
         return self.lost or super().waiting()
 
+    def _give(self, number, frame):
+        """A decoder's frame, on its thread."""
+        if frame.format.name not in YUV_FORMATS:
+            frame = frame.reformat(format="yuvj420p")
+        self.handed.give([np.frombuffer(p, np.uint8) for p in frame.planes[:3]], number, frame)
+
     def texture(self, ctx):
-        frame = self.pool.latest()
-        if frame is not None:
+        def upload(picture, buffers):
             if self._yuv is None:
                 self._yuv = YuvUpload(ctx)
-            self._texture = self._yuv.convert(frame)
+            self._texture = self._yuv.convert(picture.about, buffers)
+        if self.handed.take(ctx, upload):
             self._new_frame()
         return self._texture
 
@@ -1002,6 +1062,7 @@ class PyavCameraReceiver(Receiver):
             self._yuv.release()
             self._yuv = None
         self._texture = None
+        return self.handed.release()
 
     def close(self):
         CAMERAS.settle(self.source, self, False)
@@ -1010,7 +1071,6 @@ class PyavCameraReceiver(Receiver):
                 self.container.close()
         finally:
             CAMERAS.give_back(self.source, self)
-        self.release()
 
 
 def open_camera(name, options, platform=None):
@@ -1053,11 +1113,7 @@ def open_receiver(system, name, options, receives):
 def list_sources(system, receives):
     """The names of the sources `system` can receive from now. Raises Unavailable."""
     if system == "spout":
-        try:
-            import SpoutGL
-        except ImportError as e:
-            raise Unavailable(f"Spout needs Windows and SpoutGL ({e})") from e
-        return list(SpoutGL.SpoutReceiver().getSenderList())
+        return list(receives.spout_lister().getSenderList())
     if system == "syphon":
         try:
             from syphon.server_directory import SyphonServerDirectory
@@ -1065,9 +1121,7 @@ def list_sources(system, receives):
             raise Unavailable(f"Syphon needs macOS and syphon-python ({e})") from e
         return [syphon_name(s) for s in SyphonServerDirectory().servers]
     if system == "ndi":
-        finder = receives.ndi_finder()
-        finder.update_sources()
-        return list(finder.get_source_names())
+        return list(receives.ndi_finder().sources())
     if system == "omt":
         try:
             lib = omt_runtime.ensure("OMT In")
@@ -1085,6 +1139,16 @@ def close_receiver(receiver):
         (getattr(receiver, "close", None) or receiver.release)()
     except Exception:
         pass
+
+
+def let_go(receiver):
+    """Release a receiver's textures, on the frame thread. False while a thread of its own still fills
+    one: call again. Its errors are ignored, as close_receiver's are: the others still have to go."""
+    try:
+        return receiver.release() is not False
+    except Exception as e:
+        log.warning("a source's textures couldn't be released: %s", e)
+        return True
 
 
 class Opening:
@@ -1143,7 +1207,9 @@ class Receives:
     source module first asks for one, on a thread of its own (Opening): until it has opened, the
     module gets no picture and its status says it is opening. `texture_system` is what Texture
     In receives over, for `platform` (video_system: Spout on Windows, Syphon on macOS).
-    end_frame() releases the receivers no module used or kept that frame."""
+    end_frame() releases the receivers no module used or kept that frame. `grace`: how long a frame
+    waits for a source's first open (OPEN_GRACE); 0 in a show, where no frame waits for a device."""
+    grace = 0.0
 
     def __init__(self, open_receiver=open_receiver, list_sources=list_sources, platform=None):
         self.open_receiver, self.list_sources = open_receiver, list_sources
@@ -1153,6 +1219,7 @@ class Receives:
         self._abandoned = {}        # key -> Opening let go while it opened: asked for again, it is
                                     # revived, not opened twice (a hung open holds its device)
         self._closing = {}          # key -> the thread closing its receiver (closes_slowly, #701)
+        self._leaving = []          # closed receivers whose release() had something left to let go of
         self._released = False
         self.unavailable = {}       # system -> why (asked once)
         self.failed = {}            # key -> (time.monotonic() it failed, why): tried again later
@@ -1167,6 +1234,7 @@ class Receives:
         self._rested = {}           # owner -> its receiver's key, let go this frame (rest)
         self._lists = {}            # system -> (time.monotonic(), names)
         self._finder = None
+        self._spout = None
         self.ndi_addresses = ndi_runtime.Addresses()
         self._lock = threading.Lock()       # sources() is asked from the page's thread
         self._finder_lock = threading.Lock()    # and receivers open on threads of their own
@@ -1179,13 +1247,21 @@ class Receives:
             if self._finder is None:
                 try:
                     ndi_runtime.load()
-                    from cyndilib.finder import Finder
                 except (ImportError, OSError) as e:
                     raise Unavailable(ndi_runtime.missing(e)) from e
-                finder = Finder()
-                finder.open()
-                self._finder = finder
+                self._finder = ndi_runtime.Finder()
             return self._finder
+
+    def spout_lister(self):
+        """The Spout receiver sources() lists senders with, kept: making one takes 9 ms and holds the
+        interpreter, so the frame thread too, and the page asks every LIST_EVERY."""
+        if self._spout is None:
+            try:
+                import SpoutGL
+            except ImportError as e:
+                raise Unavailable(f"Spout needs Windows and SpoutGL ({e})") from e
+            self._spout = SpoutGL.SpoutReceiver()
+        return self._spout
 
     def ndi_address(self, owner, wanted):
         """The IP address of the NDI source `owner` (an NDI In set to `wanted`) receives, or None while
@@ -1227,9 +1303,11 @@ class Receives:
                 self._closing = {k: t for k, t in self._closing.items() if t.is_alive()}
                 after = [t for k, t in self._closing.items() if k[:2] == key[:2]]    # the same source
                 opening = self.opening[key] = Opening(self.open_receiver, system, name, dict(options), self, after)
-                opening.done.wait(OPEN_GRACE)
+                if self.grace and key not in self.failed:       # never for a retry
+                    opening.done.wait(self.grace)
             if not opening.done.is_set():
-                status["error"] = self._still_opening(opening, system, name)
+                again = why is not None and time.monotonic() - opening.since < RETRY_SHOWN
+                status["error"] = why if again else self._still_opening(opening, system, name)
                 return None
             del self.opening[key]
             if isinstance(opening.error, Unavailable):
@@ -1394,6 +1472,7 @@ class Receives:
         for key in [k for k in self.opening if k not in self._used]:
             self._abandon(key)
         self._abandoned = {k: o for k, o in self._abandoned.items() if not o.done.is_set()}
+        self._leaving = [r for r in self._leaving if not let_go(r)]
         self._used = set()
         self.status = {k: v for k, v in self.status.items() if k in owners}
         self.keys = {k: v for k, v in self.keys.items() if k in owners}
@@ -1406,8 +1485,9 @@ class Receives:
         receiver = self.receivers.pop(key)
         if wait or not getattr(receiver, "closes_slowly", False):
             close_receiver(receiver)
+            self._let_go(receiver)
             return
-        receiver.release()
+        self._let_go(receiver)
         closing = self._closing[key] = threading.Thread(target=close_receiver, args=(receiver,),
                                                         name=f"close {key[0]} {key[1]}", daemon=True)
         closing.start()
@@ -1419,9 +1499,15 @@ class Receives:
         as one that failed to open, until the source is back."""
         receiver = self.receivers.pop(key)
         self._fail(key, receiver.lost)
-        receiver.release()
+        self._let_go(receiver)
         threading.Thread(target=close_receiver, args=(receiver,), name=f"close {key[0]} {key[1]}",
                          daemon=True).start()
+
+    def _let_go(self, receiver):
+        """Release a receiver's textures, here on the frame thread; what a thread of its own still
+        fills (a copy that takes a millisecond), at a later end_frame."""
+        if not let_go(receiver):
+            self._leaving.append(receiver)
 
     def _abandon(self, key):
         opening = self._abandoned[key] = self.opening.pop(key)
@@ -1433,10 +1519,16 @@ class Receives:
         for closing in self._closing.values():      # the app is closing: its devices are let go first
             closing.join(Opening.CLOSE_WAIT)
         self._closing = {}
+        deadline = time.monotonic() + Opening.CLOSE_WAIT
+        while self._leaving and time.monotonic() < deadline:
+            self._leaving = [r for r in self._leaving if not let_go(r)]
+            time.sleep(0.001)
         for key in list(self.opening):
             self.opening.pop(key).abandon()
         self._abandoned = {}
         self._used, self.status, self.last_frames = set(), {}, {}
+        self._spout = None
+        NdiReceiver.settle()
         self.ndi_addresses.close()
         with self._finder_lock:
             self._released = True
