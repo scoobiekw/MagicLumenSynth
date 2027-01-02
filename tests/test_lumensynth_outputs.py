@@ -1096,6 +1096,24 @@ def test_a_full_screen_sends_each_frame_once_to_its_two_senders_in_turn(ctx):
         assert frames() == [4, 0] and handover.held["out1"] == {first: 6}
 
 
+@pytest.mark.parametrize("broken", [0, 1])
+def test_a_full_screen_whose_one_sender_fails_sends_every_frame_to_the_other(ctx, broken):
+    senders, names = Senders(), slots("Magic LumenSynth Full Screen out1")
+
+    def opens(system, name):
+        if name == names[broken]:
+            raise RuntimeError("no room for another sender")
+        return senders(system, name)
+    with make_host(ctx, opens) as host:
+        host.sends.screens = FakeScreens()
+        host.load_patch(flat_into_output(0.2, module="fullscreen_out", display="Projector"))
+        works = names[1 - broken]
+        for n in range(1, 5):
+            host.run_frame()
+            assert host.sends.screens.handover.held["out1"] == {works: n}
+            assert len(senders.live()[works].frames) == n and host.status()["outputs"]["out1"]["sending"]
+
+
 # --- A frame too big for what carries it (scoobiekw/MagicLumenSynth#970): Spout shares a Direct3D
 # 11 texture, at most 16384 px a side; OMT's codec (libvmx) takes at most 7680 x 4320 px. NDI's
 # documentation gives no limit, and none is made up here.

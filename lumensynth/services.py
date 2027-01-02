@@ -645,9 +645,13 @@ class FullScreenService(SendService):
             if slot != to:                      # kept open: a sender that no Output used in a frame is closed
                 sends.open("spout", slot, inst.id)
         if on_air:
-            handover.writing(inst.id, to)
-            sends.send("spout", to, self.texture, inst.id)
-            handover.wrote(inst.id, to, number if sends.status[inst.id]["sending"] else None)
+            for slot in sorted(slots, key=lambda s: s != to):       # the other only if its own can't be sent to
+                handover.writing(inst.id, slot)
+                sends.send("spout", slot, self.texture, inst.id)
+                sent = sends.status[inst.id]["sending"]
+                handover.wrote(inst.id, slot, number if sent else None)
+                if sent:
+                    break
             sends.screens.show(inst.id, params["display"], params["scaling"], name)
         sends.status[inst.id]["sender"] = name
 
