@@ -4,11 +4,13 @@ headless Host, stepping its time; then the page's transport bar in a headless Ed
 The clip is test_lumensynth_media.py's: 2 s at 10 frames a second, frame n red 10 n. It reaches a
 Video Out through a Mixer's A side, so the Mixer's crossfade takes it on air (0), through a fade, and
 off (1); or through a Bus router, whose Preview keeps it lined up."""
+import gc
 import json
 import os
 import socket
 import sys
 import time
+import weakref
 
 import pytest
 
@@ -234,6 +236,51 @@ def test_continue_is_as_far_along_as_the_time_that_passed(host, clip, loop, spee
     head = there if loop == "once" else there + FRAME * speed * service(host).transport.bounce
     assert position(host) == pytest.approx(head, abs=1e-4)
     assert value(host, "playing") is (loop != "once")
+
+
+def test_a_held_clip_says_where_it_stands_once_and_again_when_that_changes(host, clip):
+    """Nothing is worked out again for a clip that stands still off air; its name, a point or its Bypass is."""
+    through_a_mixer(host, file=clip, off_air="stop")
+    fade(host, 1.0)
+    play(host, 2 * FRAME)
+    said = service(host).playing_now
+    play(host, 1.0)
+    assert said["held"] and service(host).playing_now is said
+    host.graph.instances["m1"].name = "Intro"
+    play(host, 2 * FRAME)                       # (Measurements are read as the next frame starts)
+    assert service(host).playing_now["name"] == "Intro"
+    assert {m["name"] for m in host.measures()} >= {"Intro/position", "Intro/remaining"}
+    tell(host, "in_point/now", 0.5)
+    play(host, 2 * FRAME)
+    assert service(host).playing_now["remaining"] == at(1.0)
+    tell(host, "bypass", 1)
+    play(host, FRAME)
+    assert service(host).playing_now["bypassed"]
+
+
+def test_a_clip_replaced_by_one_that_wont_open_is_let_go(host, clip):
+    through_a_mixer(host, file=clip)
+    play(host, 2 * FRAME)
+    was = weakref.ref(service(host).media)
+    assert was() is not None and service(host).playing_now is not None
+    tell(host, "file", "missing.mp4")
+    for _ in range(50):                         # (its player's thread lets go of it as it ends)
+        play(host, FRAME)
+        gc.collect()
+        if was() is None:
+            break
+        time.sleep(0.02)
+    assert was() is None
+
+
+def test_a_synced_clip_off_air_follows_the_tempo_though_nothing_of_its_own_is_set(host, clip):
+    through_a_mixer(host, file=clip, sync=True, beats=8)
+    fade(host, 1.0)
+    play(host, 3 * FRAME)
+    rate, bpm = service(host).transport.rate, host.clock.bpm
+    assert host.clock.tap.set_tempo(host.time, bpm / 2)
+    play(host, 2 * FRAME)
+    assert host.clock.bpm == bpm / 2 and service(host).transport.rate == pytest.approx(rate / 2)
 
 
 @pytest.mark.parametrize("choice", ["stop", "pause"])

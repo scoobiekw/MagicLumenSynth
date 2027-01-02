@@ -34,6 +34,7 @@ they stay right while frames are held up. One whose target isn't a time is left 
 
 The same page's clock: this computer's, so it agrees with the Countdowns whatever the device's says.
 """
+import functools
 import logging
 import os
 import re
@@ -49,13 +50,20 @@ SOUND = "Sound"
 UNNAMED = re.compile(r"media( ?\d+)?", re.I)        # a name the app gave
 
 
+@functools.lru_cache(maxsize=256)
+def _named(name, path, sequence):
+    """(what a Media called `name` is shown as, its file's name)."""
+    file = os.path.basename(re.sub(r"[\\/]+$", "", path).replace("\\", "/"))
+    return (file if sequence else os.path.splitext(file)[0]) if UNNAMED.fullmatch(name) else name, file
+
+
 def times(name, path, m, t, measured, playing, show_rate, outside, held, sound, bypassed):
     """What MediaService leaves for lines() each frame, or None for a Media with no time: `m` its
     media.Media, `t` its media.Transport and `measured` its measures(); `playing`: whether it is
     asked to play; `outside`, `held`, `bypassed` as MediaService._publish's; `sound`: it is a sound file, turned up."""
     if m.duration <= 0:
         return None
-    file = os.path.basename(re.sub(r"[\\/]+$", "", path).replace("\\", "/"))
+    shown, file = _named(name, path, m.kind == "sequence")
     if t.loop == "once" and measured["remaining"] == 0:
         state = "ended"
     elif not playing:
@@ -64,8 +72,7 @@ def times(name, path, m, t, measured, playing, show_rate, outside, held, sound, 
         state = outside
     else:
         state = "playing" if t.rate and show_rate and t.span > 0 else "paused"
-    return {"name": (file if m.kind == "sequence" else os.path.splitext(file)[0]) if UNNAMED.fullmatch(name) else name,
-            "file": file, "total": measured["total"], "remaining": measured["remaining"], "state": state, "loop": t.loop,
+    return {"name": shown, "file": file, "total": measured["total"], "remaining": measured["remaining"], "state": state, "loop": t.loop,
             "backwards": (t.heading() > 0) != (show_rate >= 0), "held": bool(held), "audio": m.kind == "audio", "sound": sound,
             "bypassed": bypassed}
 

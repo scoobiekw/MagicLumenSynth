@@ -1816,6 +1816,17 @@ def test_a_patch_carries_its_profile_and_a_differing_copy_asks_which(running, tm
     assert not r.ptz("edit", "pan", 7, 7)[0]                               # not a range
 
 
+def test_an_edit_of_the_patchs_copy_in_place_is_seen(running):
+    """The copy is compared every frame, without reading it again while it stays as it was."""
+    r = running(extra={"ptz_profile": TONGVEO.to_dict()})
+    r.run(0.2)
+    was = r.report()
+    assert was["profile_state"] == "same"
+    r.host.graph.instances["ptz1"].extra["ptz_profile"]["pan"] = [5, 24000]
+    r.run(0.2)
+    assert r.report()["profile_state"] == "differs" and r.report()["profile"]["pan"] == [5, 24000]
+
+
 def test_a_profile_found_in_settings_becomes_the_patchs_copy(running):
     r = running()
     r.run(0.3)

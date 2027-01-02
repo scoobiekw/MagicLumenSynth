@@ -279,3 +279,33 @@ def test_a_swap_keeps_the_groups_short_label_not_the_librarys(host):
     host.apply_edits([{"op": "short_label", "id": "group1", "short_label": ""}])
     host.swap_group("group1", "Wide")
     assert fed(host)[GROUP] == ["Moire"] and "short_label" not in host.patch()["groups"][0]
+
+
+def test_they_are_worked_out_once_and_again_only_after_a_change_that_reaches_them(host):
+    """Host.short_labels: the kept ones are always what a fresh look gives, and a frame or a fader makes none."""
+    def fresh():
+        patch = host.patch()
+        return short_labels.labels(short_labels.of_patch(patch), patch.get("groups") or [], patch.get("name"))
+
+    kept = host.short_labels()
+    assert kept == fresh() and {"left", "right", "fringes", "group1"} <= set(kept)
+    host.run_frame()
+    assert host.apply_control_message("/lumensynth/left/spacing", [0.07])
+    host.run_frame()
+    assert host.short_labels() is kept
+    for change in (lambda: host.apply_edits([{"op": "rename", "id": "left", "name": "Show: Moire grid"}]),
+                   lambda: host.apply_edits([{"op": short_labels.OP, "id": "left", short_labels.FIELD: "Mine"}]),
+                   lambda: host.apply_control_message(LEFT, ["Theirs"]),
+                   lambda: host.apply_edits([{"op": "undo"}]),
+                   lambda: host.apply_edits([{"op": "undo"}]),
+                   lambda: host.apply_edits([{"op": "undo"}]),
+                   lambda: host.apply_edits([{"op": "redo"}]),
+                   lambda: host.apply_control_message(GROUP, ["Waves"]),
+                   lambda: host.rename_instance("left", "west"),
+                   lambda: host.apply_edits([{"op": "remove_instance", "id": "west"}]),
+                   lambda: host.load_patch(copy.deepcopy(PATCH))):
+        change()
+        host.run_frame()
+        assert host.short_labels() == fresh()
+        assert host.short_labels() is not kept
+        kept = host.short_labels()

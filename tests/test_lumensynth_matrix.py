@@ -23,6 +23,7 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
+from lumensynth import matrix  # noqa: E402
 from lumensynth import node_graph  # noqa: E402
 from lumensynth import on_air  # noqa: E402
 from lumensynth import page_source  # noqa: E402
@@ -856,7 +857,7 @@ def test_a_pick_left_out_while_it_waits_never_lands(host, take):
     cut(host, 2, 3)
     check(host, "output1", 2, False)
     if take:
-        host.apply_control_message("/lumensynth/matrix1/take", [])
+        host.apply_control_message("/lumensynth/matrix1/take", [1])
     assert shown(host, 4.5) == [1, 3, 3]
 
 
@@ -885,7 +886,7 @@ def test_a_salvo_passes_over_what_the_filter_leaves_out_but_a_safe_one_loads_who
     held = {o["id"]: o["held"] for o in host.matrix("matrix1")["outputs"][:3]}
     assert held == {"output1": None, "output2": 2, "output3": 2}
     assert host.apply_control_message("/lumensynth/matrix1/salvo/load", ["Safe: two"])
-    host.apply_control_message("/lumensynth/matrix1/take", [])
+    host.apply_control_message("/lumensynth/matrix1/take", [1])
     assert shown(host) == [2, 2, 2]
 
 
@@ -977,3 +978,41 @@ def test_filter_sets_are_named_copies_of_the_whole_filter_loaded_and_removed(hos
     assert loaded() == [""]
     host.apply_control_message("/lumensynth/matrix1/filterset/remove", ["Decks"])
     assert "filter_sets" not in next(i for i in host.patch()["instances"] if i["id"] == "matrix1")
+
+
+def test_the_grid_and_the_input_labels_are_kept_until_something_they_show_changes(host):
+    """Host.matrix, Host.input_labels: asked for at every poll, worked out again after every kind of change that
+    reaches them, and after no other (a fader)."""
+    def fresh():
+        inst, instances = host.graph.instances["matrix1"], host.graph.instances
+        pending = {pid: value for _, q, pid, value in host._queued if q is inst}
+        held = host._held.get(id(inst), (inst, {}))[1]
+        return matrix.grid(inst, instances, pending, held, host.fields.get("groups") or [])
+
+    osc = host.apply_control_message
+    host.run_frame()
+    changes = [lambda: osc("/lumensynth/matrix1/output1", [3]),                                     # waits for the next bar
+               lambda: shown(host, 4),                                                              # and lands
+               lambda: osc("/lumensynth/matrix1/use_take", [1]),
+               lambda: osc("/lumensynth/matrix1/output2", [1]),                                     # held for Take
+               lambda: osc("/lumensynth/matrix1/take", [1]) and shown(host, 8),
+               lambda: osc("/lumensynth/matrix1/filter/output1", [2, 0]),
+               lambda: osc("/lumensynth/matrix1/filterset/save", ["Cameras"]),
+               lambda: osc("/lumensynth/matrix1/filter/clear", []),
+               lambda: osc("/lumensynth/matrix1/salvo/save", ["all"]),
+               lambda: host.remove_salvo("matrix1", "all"),
+               lambda: host.apply_edits([{"op": "rename", "id": "flat2", "name": "Camera"}]),
+               lambda: host.apply_edits([{"op": "undo"}]),
+               lambda: host.apply_edits([{"op": "label", "id": "matrix1", "port": "output2", "label": "Deck 1"}]),
+               lambda: host.remove_wire(("matrix1", "input3"))]
+    for n, change in enumerate(changes):
+        before = host.matrix("matrix1")
+        assert host.matrix("matrix1") is before == fresh()                             # kept, and right
+        assert osc("/lumensynth/flat2/level", [0.3])
+        host.run_frame()
+        assert host.matrix("matrix1") is before                                         # a fader reaches none of it
+        change()
+        assert host.matrix("matrix1") == fresh(), n
+        assert fresh() != before, n
+        assert host.input_labels("matrix1") == routers.input_labels(
+            host.graph.instances["matrix1"], host.graph.instances, host.fields.get("groups") or [])

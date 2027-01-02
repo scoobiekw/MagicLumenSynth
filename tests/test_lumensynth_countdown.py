@@ -78,6 +78,8 @@ def test_a_time_of_day_is_todays_until_it_is_more_than_twelve_hours_past():
 def test_a_target_that_is_no_time_says_so():
     with pytest.raises(ValueError, match="isn't a time"):
         parse_target("soon", D(2026, 12, 15))
+    with pytest.raises(ValueError, match="soon"):       # and again: what it read is kept, and that it was nothing too
+        parse_target("soon", D(2026, 12, 16))
 
 
 # ---------------------------------------------------------------- the pulses
