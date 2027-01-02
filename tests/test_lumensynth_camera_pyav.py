@@ -368,3 +368,33 @@ def test_a_camera_unplugged_under_pyav_is_lost_and_closes(monkeypatch):
     assert receiver.lost == "camera 'HDMI USB Camera' stopped: I/O error"
     receiver.close()
     assert container.closed
+
+
+def test_a_camera_hung_in_a_read_is_closed_and_free_again_once_the_read_ends(monkeypatch):
+    class Container:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    read = threading.Event()
+
+    def packets():
+        read.wait(30)
+        yield from ()
+    receiver = receives.PyavCameraReceiver.__new__(receives.PyavCameraReceiver)
+    receiver.source, receiver.container = "Hung", Container()
+    receiver.pool = DecodePool(packets(), slow_decoder((0, 0)), workers=1)
+    monkeypatch.setattr(receiver.pool, "close", lambda: DecodePool.close(receiver.pool, timeout=0.05))
+    receives.CAMERAS.take("Hung", receiver)
+    receiver.close()
+    assert not receiver.container.closed                        # never under the read
+    monkeypatch.setattr(receives.CAMERAS, "WAIT", 0.0)
+    with pytest.raises(receives.CameraInUse, match="closing"):
+        receives.CAMERAS.take("Hung", object())
+    read.set()
+    monkeypatch.setattr(receives.CAMERAS, "WAIT", 10.0)
+    again = object()
+    receives.CAMERAS.take("Hung", again)                        # waits until it is free
+    receives.CAMERAS.give_back("Hung", again)
+    assert receiver.container.closed

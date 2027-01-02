@@ -9,6 +9,7 @@ glfw                        # Full Screen's windows
 cyndilib==0.1.4             # NDI In and NDI Out
 opencv-python-headless      # Camera In
 av                          # Camera In's MJPG cameras at HD and UHD (PyAV, with FFmpeg)
+cramjam                     # Media's HAP clips: Snappy, which their frames are packed with
 cv2-enumerate-cameras
 pywebview
 python-rtmidi

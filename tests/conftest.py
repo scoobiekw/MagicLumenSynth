@@ -23,6 +23,7 @@ if os.environ.get("LUMENSYNTH_COMPILED"):
     use_compiled(os.environ["LUMENSYNTH_COMPILED"])
 
 from lumensynth import quality  # noqa: E402
+from lumensynth import receives  # noqa: E402
 from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from parts import in_part  # noqa: E402
@@ -38,6 +39,14 @@ def exact_quality(monkeypatch):
     tests' pictures are the numbers the modules give; a test of the default itself asks for it
     (settings.DEFAULT_QUALITY)."""
     monkeypatch.setattr(settings, "DEFAULT_QUALITY", {"level": quality.EXACT})
+
+
+@pytest.fixture(autouse=True)
+def sources_open_on_the_frame_that_asks(monkeypatch):
+    """A test steps frames by hand, as --out does, so its stand-in sources, which open at once, are
+    there on the frame that first asks (Receives.grace). In a show no frame waits: a test of that
+    sets grace back to 0."""
+    monkeypatch.setattr(receives.Receives, "grace", receives.OPEN_GRACE)
 
 
 @pytest.fixture

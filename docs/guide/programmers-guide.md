@@ -49,7 +49,7 @@ One thread draws the frames and owns OpenGL. Everything else talks to it.
 | The cue list, and what it works in the patch | `cues.py`, `cue_deck.py` |
 | The TouchOSC layout | `touchosc_export.py`, `touchosc_serve.py` |
 | The window's page | `page.html`, `page/`, `window.py` |
-| Pictures in and out | `receives.py`, `sends.py`, `media.py`, `mapping.py`, `projectors.py` |
+| Pictures in and out | `receives.py`, `sends.py`, `media.py`, `hap.py`, `mapping.py`, `projectors.py` |
 
 Each file starts with a docstring that says what it does and why. Read that first.
 

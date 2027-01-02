@@ -4,6 +4,7 @@ before the frame draws anything (Graph.run), and only once a fence says the GPU 
 frame after. The Viewers' and the thumbnails' readbacks (preview.py) do the same, and every path
 reuses its pixel buffers. A stand-in for the fences decides when the GPU is "done". They skip
 without an OpenGL 3.3 context."""
+import _ctypes
 import os
 import sys
 
@@ -226,3 +227,11 @@ def test_flow_after_a_skipped_readback_is_a_frames_worth():
     one = tracking.flow(base, moved, (0.0, 0.0, 1.0))
     two = tracking.flow(base, moved, (0.0, 0.0, 1.0), frames=2)
     assert one[0] > 0.05 and abs(two[0] - one[0] / 2) < 1e-6 and abs(two[2] - one[2] / 2) < 1e-6
+
+
+def test_gl_is_called_without_letting_go_of_the_interpreter(ctx):
+    """Another thread, busy, would take it for up to 5 ms at each call (HAP's upload makes three a frame)."""
+    found = gl_sync.functions({"glFenceSync": gl_sync._PROTOS["glFenceSync"]})
+    if found is None:
+        pytest.skip("no GL functions through ctypes here")
+    assert type(found[0])._flags_ & _ctypes.FUNCFLAG_PYTHONAPI

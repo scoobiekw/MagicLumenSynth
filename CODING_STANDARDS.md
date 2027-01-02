@@ -32,6 +32,8 @@ Patches, module presets, Looks and OSC addresses outlive releases. A renamed mod
 
 ## Setting up never changes playing
 
+Python runs one thread at a time, so work of more than a few milliseconds on another thread holds the frames up, even with no lock held. Run it as a job (`background.job(host, "what it does, in words")`) and call `give_way()` between its steps, holding no lock the frame thread takes: it then waits for each frame, and the frame log names it when a frame is late. In a listing that holds `Host.lock`, call `Host.breathe()` instead.
+
 What makes setting up quicker or richer (the layout editor, a dialog, a preview) is kept to whoever is setting up. A controller that only plays, an Output and the frame loop get what they got before, unless the change is meant for them and says so. (A partial redraw made for the layout editor also went to tablets that were playing, where a new fader then showed its saved value, not the live one: #828.)
 
 ## Issue references name their repo

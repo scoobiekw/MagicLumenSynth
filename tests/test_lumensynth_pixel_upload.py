@@ -1,6 +1,7 @@
 """CPU pictures uploaded through pixel buffers (lumensynth/pixel_upload.py): what reaches the
-texture is the picture, frame after frame round the ring, across size and channel changes, and
-through a CpuReceiver (its swizzle, its taps, its release). Skips without an OpenGL 3.3 context."""
+texture is the picture, frame after frame round the ring, across size and channel changes, as
+compressed blocks too, and through a CpuReceiver (its swizzle, its taps, its release). Skips without
+an OpenGL 3.3 context."""
 import os
 import sys
 
@@ -14,7 +15,12 @@ from gl_context import standalone_context  # noqa: E402
 
 pytest.importorskip("moderngl")
 from lumensynth import pixel_upload  # noqa: E402
+from lumensynth.pixel_upload import BC1  # noqa: E402
+from lumensynth.pixel_upload import BC3  # noqa: E402
+from lumensynth.pixel_upload import Blocks  # noqa: E402
 from lumensynth.pixel_upload import PixelUpload  # noqa: E402
+from lumensynth.pixel_upload import blocks_bytes  # noqa: E402
+from lumensynth.pixel_upload import takes_blocks  # noqa: E402
 from lumensynth.receives import CpuReceiver  # noqa: E402
 
 
@@ -74,6 +80,30 @@ def test_a_picture_that_isnt_contiguous_goes_up_whole(ctx):
     up = PixelUpload()
     assert (read(up.write(ctx, image)) == image).all()
     up.release()
+
+
+def red_blocks(size, fmt, red):
+    """A picture of one red (0..31), at half alpha in BC3, as the card's blocks."""
+    block = (bytes([128, 128]) + bytes(6) if fmt == BC3 else b"") + (red << 11).to_bytes(2, "little") * 2 + bytes(4)
+    return Blocks(size, fmt, np.frombuffer(block * (blocks_bytes(fmt, size) // len(block)), np.uint8))
+
+
+def test_blocks_round_the_ring_and_between_pictures_reach_the_texture(ctx):
+    if not takes_blocks(ctx):
+        pytest.skip("no compressed textures here")
+    seen = []
+    up = PixelUpload(seen.append)
+    for n in range(2 * pixel_upload.RING + 1):
+        t = up.write(ctx, red_blocks((10, 7), BC3, 4 * n + 1))              # not a multiple of 4
+        assert t.size == (10, 7) and len(seen) == 1 and len(up._buffers) == min(n + 1, pixel_upload.RING)
+        red = 255 * (4 * n + 1) / 31
+        assert np.abs(read(t) - np.array([red, 0, 0, 128])).max() <= 1
+    image = picture(10, 7, 4, 1)
+    assert (read(up.write(ctx, image)) == image).all() and len(seen) == 2       # the same size, not compressed
+    opaque = up.write(ctx, red_blocks((10, 7), BC1, 31))
+    assert opaque.components == 3 and len(seen) == 3 and (read(opaque) == (255, 0, 0)).all()
+    up.release()
+    assert up.texture is None and up._buffers == []
 
 
 class Feed(CpuReceiver):

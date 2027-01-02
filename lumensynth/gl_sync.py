@@ -9,10 +9,12 @@ frame that would map it asks done() first: a zero-timeout glClientWaitSync, whic
 frame more. A readback passed over MAX_SKIPS frames is mapped anyway (overdue), so a fence that
 never answers can only cost what mapping cost before.
 
-moderngl has no fences (5.x, nor the 6 betas), so the four GL functions come through ctypes from
-the context current on the frame thread: wglGetProcAddress on Windows, eglGetProcAddress or
-glXGetProcAddressARB on Linux, the OpenGL framework on macOS. Where none can be found, fence()
-gives None and done(None) is True: every readback maps when due, as it did before fences.
+moderngl has no fences (5.x, nor the 6 betas), so their GL functions come through ctypes from
+the context current on the frame thread (functions(), which pixel_upload.py uses too):
+wglGetProcAddress on Windows, eglGetProcAddress or glXGetProcAddressARB on Linux, the OpenGL
+framework on macOS. They are called without letting go of the interpreter, as moderngl's own are: a
+call takes microseconds, and getting the interpreter back from a busy thread up to 5 ms. Where none can be found, fence() gives None and done(None) is True: every
+readback maps when due, as it did before fences.
 """
 import ctypes
 import ctypes.util
@@ -81,6 +83,13 @@ _PROTOS = {
 
 def _functions():
     """(glFenceSync, glClientWaitSync, glDeleteSync) of the current context, or None."""
+    return functions(_PROTOS)
+
+
+def functions(protos):
+    """The GL functions named in `protos` ({name: (result, *arguments)}, ctypes types) of the context
+    current on this thread, as a tuple in that order, or None if one can't be found. For functions
+    of OpenGL 1.2 and later: Windows finds no older ones this way."""
     if sys.platform == "win32":
         gl = ctypes.WinDLL("opengl32")
         gl.wglGetCurrentContext.restype = ctypes.c_void_p
@@ -88,10 +97,10 @@ def _functions():
             return None
         gl.wglGetProcAddress.argtypes = (ctypes.c_char_p,)
         gl.wglGetProcAddress.restype = ctypes.c_void_p
-        return _resolve(gl.wglGetProcAddress, ctypes.WINFUNCTYPE)
+        return _resolve(gl.wglGetProcAddress, protos)
     if sys.platform == "darwin":
-        gl = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
-        return tuple(_typed(getattr(gl, name), name) for name in _PROTOS)
+        gl = ctypes.PyDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+        return tuple(_typed(getattr(gl, name), *types) for name, types in protos.items())
     egl_name = ctypes.util.find_library("EGL")
     if egl_name:
         egl = ctypes.CDLL(egl_name)
@@ -99,7 +108,7 @@ def _functions():
         if egl.eglGetCurrentContext():
             egl.eglGetProcAddress.argtypes = (ctypes.c_char_p,)
             egl.eglGetProcAddress.restype = ctypes.c_void_p
-            return _resolve(egl.eglGetProcAddress, ctypes.CFUNCTYPE)
+            return _resolve(egl.eglGetProcAddress, protos)
     gl_name = ctypes.util.find_library("GL")
     if not gl_name:
         return None
@@ -109,22 +118,21 @@ def _functions():
         return None
     gl.glXGetProcAddressARB.argtypes = (ctypes.c_char_p,)
     gl.glXGetProcAddressARB.restype = ctypes.c_void_p
-    return _resolve(gl.glXGetProcAddressARB, ctypes.CFUNCTYPE)
+    return _resolve(gl.glXGetProcAddressARB, protos)
 
 
-def _resolve(get_proc, functype):
+def _resolve(get_proc, protos):
     out = []
-    for name, (res, *args) in _PROTOS.items():
+    for name, types in protos.items():
         addr = get_proc(name.encode())
         if not addr:
             return None
-        out.append(functype(res, *args)(addr))
+        out.append(ctypes.PYFUNCTYPE(*types)(addr))
     return tuple(out)
 
 
-def _typed(f, name):
-    f.restype, *args = _PROTOS[name]
-    f.argtypes = args
+def _typed(f, res, *args):
+    f.restype, f.argtypes = res, args
     return f
 
 

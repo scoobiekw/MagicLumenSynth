@@ -6,7 +6,8 @@ reaches its window over Spout, on the GPU: its service (services.py) sends it un
 own (sender_name), and the window receives it in a GL context of the window's own. All the windows
 belong to one thread, which GLFW needs: it opens, moves and closes them as the Outputs ask
 (Screens.show, once a frame), lists the displays, and draws each window at the display's refresh
-with vsync, the newest frame each time, so the output never tears.
+with vsync, the newest frame each time, so the output never tears. How many refreshes each
+frame stays up is counted as it goes (present_log.py: Screens.shown, logs/present.log).
 
 A window shows the picture placed by its Output's Scaling (placement): fit (all of it, black
 bars), fill (cropped to cover), stretch, or 1:1 (pixel for pixel, centred).
@@ -40,6 +41,7 @@ import time
 from collections import namedtuple
 
 from . import keys
+from . import present_log
 from . import store
 
 log = logging.getLogger(__name__)
@@ -156,6 +158,8 @@ class Screens:
         self._unlisted = None           # why the displays couldn't be listed, while none has been
         self._again = {}                # owner: when to open its window again, after it failed
         self._said = {}                 # a failure: when it was last logged
+        self.shown = {}                 # owner: how evenly its display shows the frames (present_log.Shown)
+        self._counting = True           # until the count fails: it is a log, and must never cost the picture
 
     def available(self):
         return self.platform == "win32" or self.backend is not None
@@ -261,7 +265,25 @@ class Screens:
         finally:
             for owner in list(windows):
                 self._close(windows, owner)
+            try:
+                for shown in self.shown.values():
+                    shown.close()               # the present log's last line
+            except Exception as e:
+                self._say("the present log's last line", e)
             glfw.terminate()
+
+    def _count(self, owner, w, waits):
+        """Note in the present log which frame `owner`'s window has just shown. If that fails, the
+        counting ends and the windows go on."""
+        if not self._counting:
+            return
+        try:
+            if owner not in self.shown:
+                self.shown[owner] = present_log.Shown(owner)
+            self.shown[owner].swap(getattr(w, "frame", None), waits, w.display)
+        except Exception as e:
+            self._counting = False
+            self._say("the present log (it stops counting)", e)
 
     def _say(self, what, error):
         """Log a failure, the same one at most every SAY_EVERY."""
@@ -369,6 +391,8 @@ class Screens:
                 w.draw(vsync=i == 0)            # one window waits for the refresh, the rest don't
             except Exception as e:
                 self._failed(windows, owner, w.display, e)
+                continue
+            self._count(owner, w, i == 0)
         if not windows:
             time.sleep(0.05)
 
@@ -485,6 +509,7 @@ class _Window:
         self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
         self.vao = self.ctx.vertex_array(self.program, [])
         self.texture, self._vsync = None, None
+        self.frame = None               # the number of the sender's frame the last draw showed (present_log)
         self.receiver = SpoutGL.SpoutReceiver()
         self.receiver.setReceiverName(sender)
 
@@ -500,6 +525,16 @@ class _Window:
         glo = self.texture.glo if self.texture is not None else 0
         return self.receiver.receiveTexture(glo, GL_TEXTURE_2D, True, 0)
 
+    def _frame_number(self):
+        """The number the sender gave the frame just received (present_log), None with no picture or
+        where Spout can't say: a count, which must never cost the draw."""
+        try:
+            if self.texture is None or not self.receiver.isConnected():
+                return None
+            return self.receiver.getSenderFrame()
+        except Exception:
+            return None
+
     def draw(self, vsync):
         g = self.glfw
         g.make_context_current(self.win)
@@ -514,6 +549,7 @@ class _Window:
             self.texture = self.ctx.texture((self.receiver.getSenderWidth(), self.receiver.getSenderHeight()), 4)
             self.texture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
             self._receive()
+        self.frame = self._frame_number()
         w, h = g.get_framebuffer_size(self.win)
         self.ctx.screen.use()
         self.ctx.viewport = (0, 0, w, h)

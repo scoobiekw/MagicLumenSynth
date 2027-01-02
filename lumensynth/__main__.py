@@ -41,6 +41,7 @@ from PIL import Image
 from . import compiled
 from . import ffgl
 from . import logfile
+from . import present_log
 from . import process_end
 from . import settings
 from . import window
@@ -58,6 +59,7 @@ from .manifest import ManifestError
 from .midi import RTPMIDI_PORT
 from .osc import OSC_PORT
 from .oscquery import OSCQUERY_PORT
+from .receives import OPEN_GRACE
 from .version import APP_VERSION
 from .web_controller import PORT as CONTROLLER_PORT
 
@@ -112,6 +114,7 @@ def main(argv=None):
         ap.error(f"--size must be WIDTHxHEIGHT, not {args.size!r}")
     if not args.out:                            # a run, not one frame: stderr and logs/lumensynth.log (#347)
         logfile.setup(settings.config_dir())
+        present_log.setup(settings.config_dir())
         logging.getLogger("lumensynth").info("MagicLumenSynth %s starting: %s", APP_VERSION, " ".join(argv))
     if args.out or args.headless:
         return run_headless(args, size)
@@ -230,7 +233,8 @@ def render_one(host, args):
             patch = json.load(f)
     else:
         patch = DEFAULT_PATCH
-    try:
+    host.receives.grace = OPEN_GRACE        # one frame is all there is: a source that opens at once is on it
+    try:                                    # (set before the patch loads, which already opens its sources)
         host.load_patch(patch)
     except ManifestError as e:
         print(f"can't load the patch: {e}", file=sys.stderr)

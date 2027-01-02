@@ -143,7 +143,10 @@ def test_a_controller_is_sent_what_an_output_shows_when_its_pick_is_refused(ctx,
             server.handle("/lumensynth/m/output2", [2], sender="127.0.0.1")      # first contact: a full sync
             assert values(ctl.received())["/lumensynth/m/output1"] == [1]
             assert not server.handle("/lumensynth/m/output1", [2], sender="127.0.0.1")
-            assert values(ctl.received()) == {"/lumensynth/m/output1": [1], "/lumensynth/m/output1/norm": [1 / 64]}
+            got = values(ctl.received())
+            assert got["/lumensynth/m/output1"] == [1] and got["/lumensynth/m/output1/norm"] == [1 / 64]
+            assert got["/lumensynth/m/output1/offered"] == [1]          # (with what it may pick)
+            assert all(a.startswith("/lumensynth/m/output1") for a in got)      # and nothing of the rest
         finally:
             fb.close()
 

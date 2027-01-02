@@ -1,7 +1,8 @@
 """The Media module's service ("services": ["media"]; scoobiekw/MagicLumenSynth#218): plays the
 file its `file` parameter names (media.py) and binds the frame at the play head for its pass, as
 the source services do (services.py, "texture_in, ndi, camera"), so shaders/LumenSource.glsl
-places it with `fit`. Sets source_frame, source_size, source_live and source_top_first (1).
+places it with `fit`. Sets source_frame, source_size, source_live, source_top_first (1) and
+source_ycocg (1 for a HAP Q clip's compressed frames, whose colour the shader turns into RGB).
 
 Each frame (run or idle: by default a Media keeps playing off air, so its Measurements keep time;
 only the upload waits until it runs) it:
@@ -35,7 +36,8 @@ only the upload waits until it runs) it:
   from them needs no settling (measure_triggers.py); an audio file adds "level" (0..1, peak, as
   the audio input's). Opening a file restarts them (Measurements.restart);
 - asks its Player (media.Player) for the frame at the play head, in the direction it is heading,
-  and uploads the nearest one decoded when it has changed. An audio file plays out through
+  and uploads the nearest one decoded when it has changed (a HAP clip's as the compressed
+  texture it is, where the card takes those: pixel_upload.py). An audio file plays out through
   AudioOut at `volume`.
 
 It is still (services.Service.still, graph.may_hold): it does that frame's work in hold_key,
@@ -48,6 +50,7 @@ import moderngl
 from . import audio
 from . import media
 from . import now_playing
+from . import pixel_upload
 from .measurements import SECONDS
 from .measurements import UNIPOLAR
 from .pixel_upload import PixelUpload
@@ -76,6 +79,7 @@ class MediaService:
         self.offered = ()           # the Measurement keys offered
         self.pixels = PixelUpload(_linear)      # the frame uploaded, through pixel buffers
         self.uploaded = None        # (Media, frame index) in the texture
+        self.ycocg = False          # the texture's colour is YCoCg (HAP Q)
         self._fired = None          # the Triggers' counts as last seen
         self._scrub = None          # scrub as last seen
         self._time = None           # the frame time last stepped to
@@ -197,7 +201,7 @@ class MediaService:
     def _open(self, path, fps):
         self._close()
         self.opened, self.playing_now = (path, fps), None
-        self.media = media.open_media(path, fps)
+        self.media = media.open_media(path, fps, blocks=pixel_upload.takes_blocks(self.graph.ctx))
         self.player = media.Player(self.media)
         self.ready, self.uploaded = False, None
         self.transport = media.Transport()
@@ -271,6 +275,7 @@ class MediaService:
         if frame is not None and self.uploaded != (m, frame[0]):
             self.pixels.write(self.graph.ctx, frame[1])
             self.uploaded = (m, frame[0])
+            self.ycocg = isinstance(frame[1], pixel_upload.Blocks) and frame[1].ycocg
             self._pictures += 1
         texture = self.pixels.texture
         return texture if frame is not None and texture is not None else None
@@ -286,7 +291,7 @@ class MediaService:
         (texture or self.graph.empty).use(unit)
         size = texture.size if texture is not None else (1, 1)
         return {"source_frame": unit, "source_size": (float(size[0]), float(size[1])),
-                "source_live": int(texture is not None), "source_top_first": 1}
+                "source_live": int(texture is not None), "source_top_first": 1, "source_ycocg": int(self.ycocg)}
 
     def port_uniforms(self, inst, params, unit, index):
         return {}
@@ -305,7 +310,7 @@ class MediaService:
     def take_over(self, old):
         """Carry on with the old service's file, play head and Measurements (a live edit)."""
         self.pixels.release()
-        for k in ("media", "player", "out", "transport", "opened", "ready", "pixels", "uploaded",
+        for k in ("media", "player", "out", "transport", "opened", "ready", "pixels", "uploaded", "ycocg",
                   "_fired", "_scrub", "_time", "_held", "_ended", "state", "playing_now"):
             setattr(self, k, getattr(old, k))
         old._handed = True
