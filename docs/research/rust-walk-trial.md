@@ -239,7 +239,7 @@ way until step 3 moves them.
 2. Running free: pictures can't be compared frame by frame, so late and uneven frames are counted in turns, with the
    page open, a full collection every few seconds and a flood of MIDI.
 
-**Try the risk first, in a day or two and apart from the app:** a Rust thread with a shared context draws a fixed plan
+**Try the risk first, apart from the app:** a Rust thread with a shared context draws a fixed plan
 of the show patch's size at 60 fps while Python is stopped for 100 ms at a time. No late frame, and the idea holds. If
 the driver makes the two contexts wait for each other, it doesn't, and step 2 needs another shape (two processes).
 
