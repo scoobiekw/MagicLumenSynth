@@ -207,9 +207,13 @@ def test_what_a_watched_viewer_follows_runs(checked):
     assert frame(checked) - {"viewer1", "out1", "solid3"} == {"solid2"}
 
 
+PHASE = {"id": "pattern1", "module": "pattern"}         # (a failed module's output is of its input's kind: not a picture)
+PHASE_WIRE = {"from": ["pattern1", "phase"], "to": ["color1", "picture"]}
+
+
 def test_a_module_that_fails_passes_its_input_on_at_once(checked, monkeypatch):
-    checked.load_patch(solids({"id": "color1", "module": "color"}, {"id": "out1", "module": "video_out"},
-                              wires=[wire("solid1", "color1"), wire("color1", "out1")]))
+    checked.load_patch(solids(PHASE, {"id": "color1", "module": "color"}, {"id": "color2", "module": "color"}, {"id": "out1", "module": "video_out"},
+                              wires=[PHASE_WIRE, wire("color1", "color2"), wire("color2", "out1")]))
     frame(checked)
     draw = rust_walk.RustGraph._draw
 
@@ -222,7 +226,22 @@ def test_a_module_that_fails_passes_its_input_on_at_once(checked, monkeypatch):
     for _ in range(3):
         frame(checked)
     assert "didn't run" in checked.graph.errors["color1"]
-    assert (checked.read_output("color1") == checked.read_output("solid1")).all()
+    assert (checked.read_output("color1") == checked.read_output("pattern1", "phase")).all()
+
+
+def test_a_history_over_the_budget_passes_its_input_on_until_there_is_room(checked):
+    checked.load_patch(solids(PHASE, {"id": "delay1", "module": "delay", "params": {"length": 10}}, {"id": "color2", "module": "color"},
+                              {"id": "out1", "module": "video_out"},
+                              wires=[{**PHASE_WIRE, "to": ["delay1", "picture"]}, wire("delay1", "color2"), wire("color2", "out1")]))
+    enough = checked.history_budget
+    for budget, refused in ((enough, False), (1, True), (enough, False)):
+        checked.history_budget = budget
+        checked.apply_control_message("/lumensynth/color2/gain_r", [0.5 if refused else 1.0])
+        for _ in range(3):
+            frame(checked)
+        assert (checked.graph.instances["delay1"].refused is not None) == refused
+        with checked.graph.values_held():
+            assert checked.graph._describe(("delay1", "picture"))[0] == ("phase" if refused else "picture")
 
 
 @pytest.mark.parametrize("name", ["effect_chain", "bus_router", "matrix_router"])

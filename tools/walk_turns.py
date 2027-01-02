@@ -60,7 +60,7 @@ def take():
         try:
             os.mkdir(LOCK)
         except FileExistsError:
-            time.sleep(5)
+            time.sleep(0.5)
             continue
         with open(os.path.join(LOCK, "owner.txt"), "w", encoding="utf-8") as f:
             f.write(f"{NAME} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -101,12 +101,12 @@ def report(folder, kinds):
         for scene, parts in found["frames"].items():
             rows = [row for part in parts for row in part]
             runs[kind, scene.split()[0]][int(r)] = {
-                **{f"{n} {said}": at([row[k] for row in rows], q) for k, n in enumerate(("wall", "cpu", "walk"))
+                **{f"{n} {said}": at([row[k] for row in rows], q) for k, n in enumerate(("wall", "cpu", "walk", "set_time", "run"))
                    for q, said in ((0.5, "median"), (0.95, "p95"))}, "drew": statistics.fmean(row[5] for row in rows), "frames": len(rows)}
     kinds = kinds or sorted({k for k, _ in runs})
     for scene in sorted({s for _, s in runs}):
         print(f"\n{scene}: ms a frame; each run's figure in order, the middle one, and how far runs of the kind differ")
-        for number in ("cpu median", "cpu p95", "wall median", "wall p95", "walk median"):
+        for number in ("walk median", "walk p95", "cpu median", "cpu p95", "wall median", "wall p95", "set_time median", "run median"):
             print(f"  {number}")
             for kind in kinds:
                 mine = runs.get((kind, scene), {})
