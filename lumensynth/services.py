@@ -621,7 +621,12 @@ class OmtSendService(SendService):
 
 class FullScreenService(SendService):
     """A Full Screen output (screens.py): encodes its picture as Video Out does, shares it over
-    Spout under a name of its own, and asks for its window on its display while On and on air."""
+    Spout under a name of its own, with the frame before it (screens.Handover), and asks for its
+    window on its display while On and on air."""
+
+    def __init__(self, graph):
+        super().__init__(graph)
+        self._number = None         # the number of the frame in self.texture, once it has been shared
 
     def sends(self, params):
         return bool(params["on"])
@@ -631,17 +636,30 @@ class FullScreenService(SendService):
         self.graph.sends.status.pop(inst.id, None)      # it sends nothing now, whatever its last frame said
 
     def after(self, inst, params, on_air):
-        self._encode(inst, params)
         sends = self.graph.sends
-        if not params["on"]:                    # a full preview of it draws it still
-            sends.status.pop(inst.id, None)
-        else:
-            name = screens.sender_name(inst.id)
-            if not on_air:                      # the warm-up: its sender stays, or opens at its first send
-                sends.open("spout", name, inst.id)
-                return
-            sends.send("spout", name, self.texture, inst.id)
+        handover, name = sends.screens.handover, screens.sender_name(inst.id)
+        before, showing = screens.BEFORE.format(sender=name), params["on"] and on_air
+        if showing and handover.spare and self._number is not None:
+            self._share(inst, before, self._number)     # self.texture is still the last frame
+        self._encode(inst, params)
+        self._number = handover.number(inst.id) if showing else None
+        if showing:
+            self._share(inst, name, self._number)
             sends.screens.show(inst.id, params["display"], params["scaling"], name)
+        elif params["on"]:                      # the warm-up: its senders stay, or open at their first send
+            if handover.spare:
+                sends.open("spout", before, inst.id)
+            sends.open("spout", name, inst.id)
+        else:                                   # a full preview of it draws it still
+            sends.status.pop(inst.id, None)
+
+    def _share(self, inst, name, number):
+        """Send self.texture, frame `number`, as `name`, and tell its window so."""
+        sends = self.graph.sends
+        handover = sends.screens.handover
+        handover.writing(inst.id, name)
+        sends.send("spout", name, self.texture, inst.id)
+        handover.wrote(inst.id, name, number if sends.status[inst.id]["sending"] else None)
 
 
 SURFACE_VERTEX = """#version 330 core

@@ -7,8 +7,11 @@ own (sender_name), and the window receives it in a GL context of the window's ow
 belong to one thread, which GLFW needs: it opens, moves and closes them as the Outputs ask
 (Screens.show, once a frame), lists the displays, and draws each window at the display's refresh
 with vsync, so the output never tears. Where the display refreshes a whole number of times a frame,
-each frame stays up for that many (Hold), then the newest is taken. How many refreshes each
-frame stays up is counted as it goes (present_log.py: Screens.shown, logs/present.log).
+each frame stays up for that many (Hold), then the next is taken. So that a turn of the thread that
+comes late loses no frame, at up to a frame's delay, the frame before the newest is shared as well
+(Handover), and one that hasn't been shown waits its turn (Waiting); File > Settings > Full Screen
+switches both off. How many refreshes each frame stays up, and what the late turns waited for, is
+counted as it goes (present_log.py: Screens.shown, logs/present.log).
 
 A window shows the picture placed by its Output's Scaling (placement): fit (all of it, black
 bars), fill (cropped to cover), stretch, or 1:1 (pixel for pixel, centred).
@@ -50,7 +53,10 @@ log = logging.getLogger(__name__)
 
 SCALINGS = ("fit", "fill", "stretch", "one_to_one")
 SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Screen shares its frame as
+BEFORE = "{sender} (the frame before)"      # ... and the frame before that one (Handover)
 LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
+OURS_EVERY = 5.0        # s between looks at which displays the app's own windows are on, while a Full Screen shows
+IDS_FOR = 5.0           # s after the displays changed that which monitor each is, is asked again at every look
 AGAIN = 1.0             # s before a window that couldn't open or draw is opened again
 SAY_EVERY = 60.0        # s between log lines about the same failure
 NAMES_FILE = "displays.json"    # in the settings folder: the names the displays were given (Screens.remember)
@@ -71,6 +77,35 @@ Want = namedtuple("Want", "display scaling sender")
 
 def sender_name(owner):
     return SENDER.format(owner=owner)
+
+
+class Handover:
+    """Which frame each Full Screen's senders hold, told by the frame thread to the windows' thread.
+
+    A Spout sender holds one frame, and a turn of the windows' thread can come after the next has replaced it
+    (on the show's laptop turns came up to 80 ms late, 2027-01-01). So a Full Screen shares two: under its
+    sender_name every frame, which other apps can take too, and under BEFORE the frame before that one.
+    `spare` off, only the first."""
+
+    def __init__(self):
+        self.spare = True
+        self.held = {}          # owner: {sender: the number of the frame in it, None while it is written}
+        self._numbers = {}      # owner: its last frame's number, which never starts again: its window may outlive a patch
+
+    def number(self, owner):
+        """The number of `owner`'s next frame."""
+        self._numbers[owner] = self._numbers.get(owner, 0) + 1
+        return self._numbers[owner]
+
+    def writing(self, owner, sender):
+        self.held.setdefault(owner, {})[sender] = None
+
+    def wrote(self, owner, sender, number):
+        """`sender` holds frame `number` now, or nothing (None: it couldn't be sent)."""
+        if number is None:
+            self.held[owner].pop(sender, None)
+        else:
+            self.held[owner][sender] = number
 
 
 def placement(src, dst, scaling):
@@ -167,6 +202,8 @@ class Screens:
         self._said = {}                 # a failure: when it was last logged
         self.shown = {}                 # owner: how evenly its display shows the frames (present_log.Shown)
         self._counting = True           # until the count fails: it is a log, and must never cost the picture
+        self.handover = Handover()
+        self._looked = 0.0              # when it last looked at which displays the app's own windows are on
 
     def available(self):
         return self.platform == "win32" or self.backend is not None
@@ -287,7 +324,9 @@ class Screens:
         try:
             if owner not in self.shown:
                 self.shown[owner] = present_log.Shown(owner)
-            self.shown[owner].swap(getattr(w, "frame", None), waits, w.display)
+            spent = getattr(w, "spent", None)
+            self.shown[owner].swap(getattr(w, "frame", None), waits, w.display,
+                                   {"listing the displays": self._listing, **spent} if spent else None)
         except Exception as e:
             self._counting = False
             self._say("the present log (it stops counting)", e)
@@ -330,6 +369,9 @@ class Screens:
                 store.write_json(self._names_file, {"names": {k: list(v) for k, v in self._names.items()}})
             except OSError as e:
                 self._say(f"writing {self._names_file}", e)
+        if windows and self._guard is None and self._listed - self._looked < OURS_EVERY:
+            return                              # 1 to 20 ms, which a window's turn can't spare each second
+        self._looked = self._listed
         try:
             self._ours = glfw.app_display_devices(exclude=[w.handle for w in windows.values()])
             self.ui_devices = set(self._ours)
@@ -339,9 +381,11 @@ class Screens:
     def _turn(self, glfw, windows, blocked):
         """Once round: the events, the displays, and each window opened, moved, closed and drawn."""
         glfw.poll()
-        now = time.monotonic()
+        now, self._listing = time.monotonic(), 0.0
         if now - self._listed >= LIST_EVERY:
+            began = time.perf_counter()
             self._list(glfw, windows)
+            self._listing = time.perf_counter() - began
         ours = self._ours
         with self._lock:
             wants = dict(self._wants)
@@ -384,6 +428,8 @@ class Screens:
                                                  lambda: self.on_blackout())
                 windows[owner].place(d)
                 windows[owner].scaling = want.scaling
+                windows[owner].spare = self.handover.spare
+                windows[owner].held = self.handover.held.get(owner, {})
             except Exception as e:
                 self._failed(windows, owner, d.name, e)
                 continue
@@ -440,6 +486,7 @@ def video_mode(glfw, monitor):
 
 class _Glfw:
     """GLFW on this (the windows') thread: the displays, the app's own windows, and windows."""
+    _rows, _ids, _sure = None, {}, 0.0      # the displays as last listed, which monitors they are, and when that is settled
 
     def __init__(self):
         import glfw
@@ -457,7 +504,7 @@ class _Glfw:
             return self._displays()
 
     def _displays(self):
-        g, out, ids = self.glfw, [], self.monitor_ids()
+        g, rows = self.glfw, []
         for m in g.get_monitors() or []:
             name = g.get_monitor_name(m)
             name = name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)
@@ -469,8 +516,13 @@ class _Glfw:
             device = device.decode() if isinstance(device, bytes) else device
             which = g.get_win32_monitor(m)         # \\.\DISPLAY1\Monitor0
             which = which.decode() if isinstance(which, bytes) else which
-            out.append((name, device, x, y, mode.size.width, mode.size.height, mode.refresh_rate, ids.get(which)))
-        return out
+            rows.append((name, device, x, y, mode.size.width, mode.size.height, mode.refresh_rate, which))
+        now = time.monotonic()
+        if rows != self._rows:
+            self._rows, self._sure = rows, now + IDS_FOR
+        if now <= self._sure:                       # 3 to 8 ms with one display: only around a change
+            self._ids = self.monitor_ids()
+        return [(*row[:7], self._ids.get(row[7])) for row in rows]
 
     def monitor_ids(self):
         return _monitor_ids()
@@ -505,6 +557,7 @@ class Hold:
     def __init__(self, clock=time.perf_counter):
         self.clock = clock
         self.each = 1                   # the refreshes a frame is held for
+        self.fits = False               # the frames fit the display a whole number of times (known after HOLD_OVER / 2)
         self._refresh = 0
         self._new = deque(maxlen=HOLD_OVER + 1)     # (refresh, frame) as each of the last new frames was taken
         self._ups, self._since = 1, 0.0     # the frame that is up: its refreshes so far (1: none yet, so none is held), and when it was taken
@@ -519,7 +572,7 @@ class Hold:
     def took(self, frame):
         if frame is None or (self._new and frame < self._new[-1][1]):      # no picture, or its sender began again
             self._new.clear()
-            self.each = 1
+            self.each, self.fits = 1, False
         if frame is None or (self._new and frame == self._new[-1][1]):
             return
         now = self.clock()
@@ -527,11 +580,39 @@ class Hold:
             self._new.clear()
         self._new.append((self._refresh, frame))
         self._ups, self._since = 1, now
-        each = 1
+        each = 0.0
         if len(self._new) > HOLD_OVER / 2:
             each = (self._refresh - self._new[0][0]) / (frame - self._new[0][1])
-        fits = 1 <= round(each) <= HOLD_EACH and abs(each - round(each)) <= HOLD_NEAR
-        self.each = round(each) if fits else 1
+        self.fits = 1 <= round(each) <= HOLD_EACH and abs(each - round(each)) <= HOLD_NEAR
+        self.each = round(each) if self.fits else 1
+
+
+class Waiting:
+    """The frames a window has been handed and hasn't shown, at most two: the next one and, when the window's
+    thread fell behind, the one after it. Showing them in turn in place of the newest keeps a late turn from losing
+    a frame (on the show's laptop 1% of them, 2027-01-01), for up to a frame's delay.
+
+    came() and take() also give back the pictures that won't be shown, to be drawn into again."""
+
+    def __init__(self):
+        self._frames = deque()          # (frame, picture), oldest first
+
+    def came(self, frame, picture):
+        lost = [self._frames.popleft()[1]] if len(self._frames) == 2 else []    # further behind than that: one goes
+        self._frames.append((frame, picture))
+        return lost
+
+    def take(self, spare):
+        """((frame, picture), lost): the next to show, or with `spare` off the newest. (None, []): none has come."""
+        if not self._frames:
+            return None, []
+        taken = self._frames.popleft() if spare else self._frames.pop()
+        return taken, [] if spare else self.clear()
+
+    def clear(self):
+        lost = [picture for _, picture in self._frames]
+        self._frames.clear()
+        return lost
 
 
 class _Window:
@@ -561,11 +642,13 @@ class _Window:
         self.ctx = moderngl.create_context()
         self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)
         self.vao = self.ctx.vertex_array(self.program, [])
-        self.texture, self._vsync = None, None
+        self.texture, self._vsync = None, None      # texture: the picture that is up
         self.frame = None               # the number of the sender's frame the last draw showed (present_log)
-        self.hold = Hold()
-        self.receiver = SpoutGL.SpoutReceiver()
-        self.receiver.setReceiverName(sender)
+        self.hold, self.waiting, self.spare = Hold(), Waiting(), True
+        self.held, self._got = {}, 0    # which frame each of its senders holds (Handover.held), and the newest received
+        self._receivers, self._sizes, self._free = {}, {}, []       # by sender; and pictures to receive into
+        self._receiver = SpoutGL.SpoutReceiver
+        self.spent = None               # s the last draw took, by what it did (present_log)
 
     def place(self, display):
         at = (display.x, display.y, display.width, display.height)
@@ -576,29 +659,69 @@ class _Window:
             self.display, self._at = display.name, at
 
     def _receive(self):
-        glo = self.texture.glo if self.texture is not None else 0
-        return self.receiver.receiveTexture(glo, GL_TEXTURE_2D, True, 0)
+        """Put the frames its senders hold that it hasn't had among those waiting to be shown, oldest first."""
+        held = self.held
+        if self.sender not in held:                         # nothing is sent: the last picture stays up
+            self._spend(self.waiting.clear())
+            self.frame = None
+            return
+        for frame, sender in sorted((n, s) for s, n in list(held.items()) if n is not None and n > self._got):
+            if frame <= self._got:                          # both hold it
+                continue
+            picture = self._fetch(sender)
+            if picture is None:
+                continue
+            if held.get(sender) != frame:                   # written again meanwhile: it may be a later one
+                self._spend([picture])
+                continue
+            self._got = frame
+            self._spend(self.waiting.came(frame, picture))
 
-    def _take(self):
-        """The sender's newest frame, into self.texture."""
-        self._receive()
-        if self.receiver.isUpdated():                       # connected, or the frame's size changed
-            if self.texture is not None:
-                self.texture.release()
-            self.texture = self.ctx.texture((self.receiver.getSenderWidth(), self.receiver.getSenderHeight()), 4)
-            self.texture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
-            self._receive()
-        self.frame = self._frame_number()
+    def _fetch(self, sender):
+        """The new frame `sender` holds, None if there is none to be had."""
+        receiver = self._receivers.get(sender)
+        if receiver is None:
+            receiver = self._receivers[sender] = self._receiver()
+            receiver.setReceiverName(sender)
+        picture = self._picture(sender)
+        ok = receiver.receiveTexture(picture.glo if picture is not None else 0, GL_TEXTURE_2D, True, 0)
+        if receiver.isUpdated():                            # connected, or the frame's size changed
+            self._sizes[sender] = receiver.getSenderWidth(), receiver.getSenderHeight()
+            self._spend([picture])
+            picture = self._picture(sender)
+            ok = receiver.receiveTexture(picture.glo, GL_TEXTURE_2D, True, 0)
+        if ok and picture is not None and receiver.isFrameNew():    # else nothing was drawn into it
+            return picture
+        self._spend([picture])
+        return None
 
-    def _frame_number(self):
-        """The number the sender gave the frame just received (present_log), None with no picture or
-        where Spout can't say: a count, which must never cost the draw."""
-        try:
-            if self.texture is None or not self.receiver.isConnected():
-                return None
-            return self.receiver.getSenderFrame()
-        except Exception:
+    def _picture(self, sender):
+        """A picture of `sender`'s size to receive into, None before it is known."""
+        size = self._sizes.get(sender)
+        if size is None:
             return None
+        for picture in self._free:
+            if picture.size == size:
+                self._free.remove(picture)
+                return picture
+        picture = self.ctx.texture(size, 4)
+        picture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
+        return picture
+
+    def _spend(self, pictures):
+        """Keep `pictures` to receive into again, and let go of those of a size no sender has now."""
+        self._free += [p for p in pictures if p is not None]
+        for picture in [p for p in self._free if p.size not in self._sizes.values()]:
+            self._free.remove(picture)
+            picture.release()
+
+    def _next(self, spare):
+        """Put up the next frame waiting, or the newest."""
+        taken, lost = self.waiting.take(spare)
+        if taken is not None:
+            lost.append(self.texture)
+            self.frame, self.texture = taken
+        self._spend(lost)
 
     def draw(self, vsync):
         g = self.glfw
@@ -607,9 +730,14 @@ class _Window:
             g.swap_interval(1 if vsync else 0)
             self._vsync = vsync
         g.set_window_should_close(self.win, False)          # Alt+F4 doesn't take a show down
-        if not self.hold.keep():
-            self._take()
+        began = time.perf_counter()
+        keep, spare = self.hold.keep(), self.spare and self.hold.fits
+        if spare or not keep:                               # with a spare, no frame goes by unseen
+            self._receive()
+        if not keep:
+            self._next(spare)
             self.hold.took(self.frame)
+        received = time.perf_counter()
         w, h = g.get_framebuffer_size(self.win)
         self.ctx.screen.use()
         self.ctx.viewport = (0, 0, w, h)
@@ -618,13 +746,16 @@ class _Window:
             self.ctx.viewport = placement(self.texture.size, (w, h), self.scaling)
             self.texture.use(0)
             self.vao.render(vertices=3)
+        drawn = time.perf_counter()
         g.swap_buffers(self.win)
+        self.spent = {"receiving": received - began, "drawing": drawn - received, "swap": time.perf_counter() - drawn}
 
     def close(self):
         try:
             self.glfw.make_context_current(self.win)
-            self.receiver.releaseReceiver()
-            for obj in (self.texture, self.vao, self.program):
+            for receiver in self._receivers.values():
+                receiver.releaseReceiver()
+            for obj in (self.texture, *self.waiting.clear(), *self._free, self.vao, self.program):
                 if obj is not None:
                     obj.release()
             self.ctx.release()

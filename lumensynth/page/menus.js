@@ -769,7 +769,7 @@ const menubar = (() => {
     tr.insertCell().append(rate);
     const rateSays = tr.insertCell();             // what the chosen rate does, as it's chosen
     const sayRate = () => rateSays.textContent = st.fps_pinned ? `${st.fps_pinned} fps now, given this run`
-      : rate.value === st.auto ? `Automatic: the fastest of ${st.rates.join(", ")} fps that renders within the headroom`
+      : rate.value === st.auto ? `Automatic: the fastest of ${st.rates.join(", ")} fps that renders within the headroom; it only goes down while a Full Screen or a projector shows the picture`
       : `${rate.value} fps while a frame renders in time; past that the fps drops`;
     rate.onchange = sayRate;
     sayRate();
@@ -807,6 +807,14 @@ const menubar = (() => {
       + "(a module that has none yet still gets one): "
       + "working them out and reading them back costs every few frames time a large patch needs. Viewers stay live. "
       + `Default: ${st.thumbnails_default.on_air ? "on" : "off"}.`}));
+    const spareFrame = Object.assign(document.createElement("input"), {type: "checkbox", id: "spareFrame",
+      checked: st.full_screen.spare});
+    const sfl = document.createElement("label");
+    sfl.append(spareFrame, " Keep one frame ready, so that none is skipped");
+    section("Full Screen", sfl, Object.assign(document.createElement("p"), {textContent:
+      "On, movement is smoother and the picture can reach the display up to one frame later (33 ms at 30 fps). "
+      + "Off, a busy moment can skip a frame. "
+      + `It works where the display's refresh is a multiple of the frame rate, as 60 Hz is of 30 fps. Default: ${st.full_screen_default.spare ? "on" : "off"}.`}));
     const [bklo, bkhi] = st.blackout_range;
     const blackoutBeats = Object.assign(document.createElement("input"), {type: "number", min: bklo, max: bkhi, step: 1,
       value: st.blackout.beats, id: "blackoutBeats"});
@@ -1051,7 +1059,7 @@ const menubar = (() => {
       const history = {budget_gb: Number(budget.value)};
       const r = await api("/api/settings", {ports, frame_rate, history, quality: {level: quality.value},
                                             blackout: {beats: blackoutBeats.value},    // "" is refused, not 0
-                                            thumbnails: {on_air: thumbsOnAir.checked}, osc_names: {use_0_3: oldNames.checked},
+                                            thumbnails: {on_air: thumbsOnAir.checked}, full_screen: {spare: spareFrame.checked}, osc_names: {use_0_3: oldNames.checked},
                                             pulse: {on: pulseOn.checked, host: pulseHost.value, port: pulsePort.value,
                                                     addresses: Object.fromEntries(Object.entries(pulseAddresses).map(([k, el]) => [k, el.value]))},
                                             touchosc: {palette: palette(), serve: {on: serveOn.checked, port: servePort.value}},
@@ -1059,12 +1067,12 @@ const menubar = (() => {
       const serveError = r.touchosc_serving && r.touchosc_serving.error ? ` But: ${r.touchosc_serving.error}.` : "";
       const wcError = r.controller_serving && r.controller_serving.error ? ` But: ${r.controller_serving.error}.` : "";
       const npError = r.now_playing_serving && r.now_playing_serving.error ? ` But: ${r.now_playing_serving.error}.` : "";
-      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, OSC addresses, Blackout fade, Pulse, history budget, TouchOSC serving, the web controller and the Now playing page are in use now, and the next TouchOSC layout exported takes the colors; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError + npError;
+      const saved = "Saved. The frame rate, Viewers' fps, quality, thumbnails, Full Screen's spare frame, OSC addresses, Blackout fade, Pulse, history budget, TouchOSC serving, the web controller and the Now playing page are in use now, and the next TouchOSC layout exported takes the colors; changed ports take effect the next time MagicLumenSynth starts." + serveError + wcError + npError;
       if (r.ok && sf && !samePath(shaders.input.value.trim() || sf.default, sf.path))
         return shaderFolderDialog(sf, shaders.input.value.trim(), saved);
       if (r.ok) return dialog("Settings", saved);
       error.textContent = r.error;                  // the dialog again, as typed, saying what's wrong
-      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails", osc_names: "OSC addresses",
+      const at = {ports: "Ports", frame_rate: "Frame rate", history: "History memory", quality: "Quality", thumbnails: "Thumbnails", full_screen: "Full Screen", osc_names: "OSC addresses",
                   blackout: "Blackout", pulse: "Pulse", touchosc: "Color palette", controller: "Web controller", now_playing: "Now playing page"}[r.field];
       if (at) openTab(settingsTabAt(at));           // at the tab of the setting at fault
       show();
@@ -1084,6 +1092,7 @@ const menubar = (() => {
       quality.value = st.quality_default.level;
       sayQuality();
       thumbsOnAir.checked = st.thumbnails_default.on_air;
+      spareFrame.checked = st.full_screen_default.spare;
       oldNames.checked = st.osc_names_default.use_0_3;
       rigColours();
       serveOn.checked = serveDefault.on;

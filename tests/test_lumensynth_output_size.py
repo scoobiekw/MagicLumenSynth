@@ -59,7 +59,7 @@ class FakeScreens:
     """Stands in for the Full Screen windows."""
 
     def __init__(self):
-        self.shown = []
+        self.shown, self.handover = [], screens.Handover()
 
     def show(self, owner, display, scaling, sender):
         self.shown.append((owner, display, scaling, sender))

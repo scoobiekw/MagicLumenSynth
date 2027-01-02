@@ -161,3 +161,27 @@ def test_the_readout_a_controller_shows():
     status = {"target": 50, "actual": 49.6, "render_ms": 6.4}
     assert live.fps_readout(status) == "50 / 50 fps  6 ms"
     assert live.fps_readout(status, auto=True) == "50 / 50 auto fps  6 ms"
+
+
+def test_full_screens_spare_frame_is_kept_in_a_file_of_its_own(tmp_path):
+    assert settings.read_full_screen(tmp_path) == {"spare": True}
+    settings.write_frame_rate(tmp_path, {"rate": 30})
+    assert settings.write_full_screen(tmp_path, {"spare": False}) == settings.read_full_screen(tmp_path) == {"spare": False}
+    assert settings.read_frame_rate(tmp_path)["rate"] == 30
+    for bad in ({"spare": 1}, {"spares": True}, [], None):
+        with pytest.raises(ValueError):
+            settings.check_full_screen(bad)
+    (tmp_path / settings.FULL_SCREEN).write_text("{")
+    assert settings.read_full_screen(tmp_path) == {"spare": True}       # damaged: the default
+
+
+def test_automatic_never_goes_up_while_the_picture_is_showing_and_isnt_put_off_by_one_long_frame():
+    auto = AutoRate()
+    for t in range(20):
+        assert auto.rate(float(t), 40.0 if t in (10, 11) else 8.0, showing=True) == 60      # a clip that opened
+    for t in range(20, 30):
+        auto.rate(float(t), 28.0, showing=True)
+    assert auto.current == 30
+    for t in range(30, 3000):
+        assert auto.rate(float(t), 5.0, showing=True) == 30
+    assert auto.rate(3000.0, 5.0) == 60             # the Full Screen is off: it may try again

@@ -22,6 +22,7 @@ HEADROOM = 0.9              # default share of a frame the work may take before 
 HEADROOMS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)   # the headrooms the Settings menu offers
 AUTO_HOLD = 2.0             # seconds Automatic keeps a rate before it may change it again
 AUTO_RETRY, AUTO_RETRY_MOST = 60.0, 960.0   # seconds before a rate that was too fast is tried again: twice as long each time
+AUTO_SURE = 5.0             # seconds a rate is too fast before Automatic lowers it while a Full Screen shows
 AUTO_HITCH = 5.0            # ... and the first time, when it had held for AUTO_RETRY: it may have been one long frame
 CPU_FRAMES = 120            # frames FrameCost averages over (2 s at 60 fps: thread_time's 15.6 ms steps even out)
 GPU_LAG = 4                 # frames FrameCost waits before it reads a frame's GPU time
@@ -68,7 +69,10 @@ class AutoRate:
     another patch or canvas. (On a laptop whose card needed about
     20 ms a frame, Automatic went up to 60 and back down every 2 seconds, and a third of the frames
     were late.) The card's own time (FrameCost) doesn't decide it: a card with little to do slows
-    its clock down, so at 30 fps the same passes can read three times as long."""
+    its clock down, so at 30 fps the same passes can read three times as long.
+
+    While the picture is `showing` on a Full Screen it only goes down, and only for a rate that has been
+    too fast for AUTO_SURE seconds on end: a try at a faster one costs frames the audience sees."""
 
     def __init__(self, rates=RATES, hold=AUTO_HOLD):
         self.rates, self.hold = rates, hold
@@ -77,6 +81,7 @@ class AutoRate:
     def reset(self):
         """Start again from the fastest rate."""
         self.current, self._since = max(self.rates), None
+        self._slow = None                           # while showing: since when the rate has been too fast
         self.forget()
 
     def forget(self):
@@ -84,7 +89,7 @@ class AutoRate:
         self._failed, self._again = None, 0.0       # the slowest rate that was too fast, and when to try it again
         self._wait = AUTO_RETRY                     # seconds to wait after the next that is
 
-    def rate(self, now, render_ms, headroom=HEADROOM):
+    def rate(self, now, render_ms, headroom=HEADROOM, showing=False):
         if self._since is None:
             self._since = now
         if render_ms is not None and now - self._since >= self.hold:
@@ -92,6 +97,11 @@ class AutoRate:
             if self._failed is not None:
                 rates = [r for r in rates if r < self._failed or r == self._failed and now >= self._again]
             chosen = auto_rate(render_ms, headroom, rates)
+            if showing:
+                self._slow = None if chosen >= self.current else now if self._slow is None else self._slow
+                if self._slow is None or now - self._slow < AUTO_SURE:
+                    return self.current
+            self._slow = None
             if chosen < self.current:
                 if now - self._since >= AUTO_RETRY:     # it held until now: a clip that opened, or a heavier look
                     self._wait = AUTO_HITCH
