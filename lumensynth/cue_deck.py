@@ -24,6 +24,7 @@ class Deck:
         self.graph, self.fire, self.cut = graph, fire, cut
         self._feeds = None          # {instance id: [(its output, the instance that feeds, that one's port)]}
         self._matrices = {}         # {Matrix id: _shown}
+        self._reached = {}          # {instance id: reaches}
 
     def _media(self, iid):
         """(its instance, its MediaService); (None, None) for an instance that isn't a Media."""
@@ -40,6 +41,11 @@ class Deck:
         """{Bus router id: its inputs that its picture arrives at now, lowest first}, for the first Bus
         router down each way its picture can take, through whatever is between: no inputs for one
         that it reaches only through a Matrix output showing something else now."""
+        if iid not in self._reached:        # (once a look: the page asks for every cue, with the host locked)
+            self._reached[iid] = self._walk(iid)
+        return self._reached[iid]
+
+    def _walk(self, iid):
         if self._feeds is None:
             self._feeds = {}
             for inst in self.graph.instances.values():
