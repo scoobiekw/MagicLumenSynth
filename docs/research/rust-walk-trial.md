@@ -51,6 +51,21 @@ kept walk's was about 0.5 ms lower with its own work unchanged, so that came fro
 Of Rust's saving, the kept Python walk has most: Rust takes another 0.25 to 0.35 ms off the median (1.5 to 2.1%) and
 0.4 to 0.9 ms off p95 (2.4 to 5.3%).
 
+### When everything changes at once
+
+The kept walk saves by remembering answers, so the scenes that change most are the hard ones for it. The show patch, two
+rounds each: a sine modulator on 60 parameters, and a module's Bypass switched before every frame.
+
+| ms, own work | today's | kept | Rust | Rust saves (least to most) | of 16.7 ms |
+|---|---|---|---|---|---|
+| modulators, median | 3.24 (0.01) | 2.06 (0.03) | 1.33 (0.03) | 1.91 (1.89 to 1.93) | 11.4% |
+| modulators, p95 | 5.30 (0.27) | 3.46 (0.12) | 1.97 (0.09) | 3.32 (3.14 to 3.51) | 19.9% |
+| flips, median | 3.10 (0.35) | 2.48 (0.05) | 1.40 (0.09) | 1.69 (1.47 to 1.91) | 10.1% |
+| flips, p95 | 4.98 (0.07) | 3.65 (0.07) | 2.03 (0.40) | 2.95 (2.78 to 3.11) | 17.7% |
+
+Rust costs about the same whatever moves (1.22 at rest, 1.33 to 1.44 here and in the fade); the kept walk goes from 1.54
+to 2.48. So Rust's lead over the kept walk, 0.3 ms at rest, is 0.7 to 1.1 ms here (4.4 to 6.5%).
+
 ### Every saving, as a share of a 60 fps frame
 
 Small savings are listed because they add up. Against today's walk, medians of the four rounds:
