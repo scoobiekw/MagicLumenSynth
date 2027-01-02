@@ -1,16 +1,18 @@
 """Play the app as at a show, with nobody there, and say how many frames were late (tools/laptop_test.ps1, step 7).
 
-    python tools/play_itself.py --out results                       # 30 fps with Full Screen's spare frame, then without
+    python tools/play_itself.py --out results                       # 30 fps, then again with the graphics card watched
     python tools/play_itself.py --out results --rates 30 --seconds 60 --patch show.json
 
 A rate is a number of fps, or auto for Automatic; "30-no-spare" is 30 fps with File > Settings > Full Screen's
-spare frame switched off. For each it starts the app from this checkout on a copy of your settings folder, so your settings,
+spare frame switched off, and "30-card" is 30 fps with an NVIDIA card's clocks read five times a second into
+`graphics card 30-card.csv` (a run of its own, as the reading itself could hold a frame up). For each it starts the app from this checkout on a copy of your settings folder, so your settings,
 your patch and your logs stay as they are. Once the app has settled, it holds still for 10 s and moves the
 crossfader from end to end for 20 s, in turn, over OSC as a controller does. Then it quits the app, keeps the
 run's logs in the results folder and adds its figures to `played itself.txt`. The app has to be closed first:
 the copies use its ports. Each Full Screen that is on shows on its display, as at the show."""
 import argparse
 import collections
+import contextlib
 import ctypes
 import json
 import math
@@ -32,6 +34,8 @@ HZ = 30                                 # OSC messages a second while fading, ab
 SETTLE = 25.0                           # seconds after the page answers that aren't counted, and on to a full minute
 CLOSE = 60.0                            # seconds the app gets to close by itself
 NO_SPARE = "-no-spare"                  # at the end of a rate: Full Screen keeps no frame ready
+CARD = "-card"                          # at the end of a rate: the graphics card is watched
+CARD_READ = "timestamp,pstate,clocks.gr,clocks.mem,utilization.gpu,power.draw,temperature.gpu,clocks_throttle_reasons.active"
 START = 240.0                           # seconds to wait for a first start, which compiles every shader
 
 LATE = re.compile(r"\S+ \S+\s+frame \d+: ([\d.]+) of ([\d.]+) ms, CPU \S+ \| cause: (.*?)(?: \||$)")
@@ -145,13 +149,30 @@ def keep(settings, name, **values):
         json.dump({**kept, **values}, f)
 
 
+@contextlib.contextmanager
+def watching(path, command=("nvidia-smi", "--format=csv", "-lms", "200", f"--query-gpu={CARD_READ}")):
+    """The graphics card's readings in the file `path` meanwhile; without nvidia-smi it says so and nothing is read."""
+    with open(path, "w", encoding="utf-8") as out:
+        try:
+            smi = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as e:
+            smi = None
+            print(f"  the graphics card can't be read: {e}", flush=True)
+        try:
+            yield
+        finally:
+            if smi is not None:
+                smi.terminate()
+                smi.wait(10)
+
+
 def play(args, rate, patch, move, work):
     """One run at `rate`: its figures, and the frames drawn while it was counted."""
     settings = os.path.join(work, f"settings {rate}")
     copy_settings(args.settings, settings)
-    fps = rate.removesuffix(NO_SPARE)
+    fps = rate.split("-")[0]
     keep(settings, "frame_rate.json", rate=fps if fps == "auto" else int(fps))
-    keep(settings, "full_screen.json", spare=fps == rate)
+    keep(settings, "full_screen.json", spare=not rate.endswith(NO_SPARE))
     command = [sys.executable, "-m", "lumensynth", "--patch", patch, "--port", str(args.port), "--osc-port", str(args.osc_port),
                *args.app]
     print(f"\n{rate}: starting the app. Its window and your picture will show.", flush=True)
@@ -205,8 +226,8 @@ def main(argv=None):
     ap.add_argument("--settings", default=os.path.join(os.environ.get("APPDATA", ""), "MagicLumenSynth"),
                     help="the settings folder to copy (default: yours)")
     ap.add_argument("--patch", help="the patch to play (default: the one last open)")
-    ap.add_argument("--rates", nargs="+", default=["30", "30-no-spare"],
-                    choices=[r + s for r in ("25", "30", "50", "60", "auto") for s in ("", NO_SPARE)])
+    ap.add_argument("--rates", nargs="+", default=["30", "30-card"],
+                    choices=[r + s for r in ("25", "30", "50", "60", "auto") for s in ("", NO_SPARE, CARD)])
     ap.add_argument("--seconds", type=float, default=120.0, help="seconds counted at each rate")
     ap.add_argument("--move", help="what to move, as instance/parameter (default: the patch's crossfader)")
     ap.add_argument("--port", type=int, default=8775)
@@ -228,7 +249,9 @@ def main(argv=None):
     try:
         patch = shutil.copy2(source, os.path.join(work, "patch.json"))
         for rate in args.rates:
-            f, frames = play(args, rate, patch, move, work)
+            card = os.path.join(args.out, f"graphics card {rate}.csv")
+            with watching(card) if rate.endswith(CARD) else contextlib.nullcontext():
+                f, frames = play(args, rate, patch, move, work)
             text.append(sentence(rate, f, frames))
             print(text[-1], flush=True)
     finally:

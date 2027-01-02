@@ -790,7 +790,7 @@ class _Window:
         self._spend(lost)
 
     def draw(self, vsync):
-        g = self.glfw
+        g, start = self.glfw, time.perf_counter()
         g.make_context_current(self.win)
         if vsync != self._vsync:
             g.swap_interval(1 if vsync else 0)
@@ -814,7 +814,8 @@ class _Window:
             self.vao.render(vertices=3)
         drawn = time.perf_counter()
         g.swap_buffers(self.win)
-        self.spent = {"receiving": received - began, "drawing": drawn - received, "swap": time.perf_counter() - drawn}
+        self.spent = {"the graphics card": began - start, "receiving": received - began, "drawing": drawn - received,
+                      "swap": time.perf_counter() - drawn}
 
     def close(self):
         try:

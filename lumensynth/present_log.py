@@ -19,7 +19,8 @@ shows here too, as the one before it staying up.
 Every EVERY seconds a Full Screen that showed frames writes one line:
 
     projector on Dell (HDMI): 300 frames in 10.0 s, usually up 2 refreshes; 24 uneven (8.0%):
-    12 up 1, 12 up 3; 0 never shown; 600 swaps 16.7 ms apart, 3 late (receiving 2, swap 1), the longest 41.0 ms
+    12 up 1, 12 up 3; 0 never shown; 600 swaps 16.7 ms apart, 3 late (receiving 2, swap 1) from 4.1 to 4.3 s,
+    the longest 41.0 ms
 
     uneven        frames up for another number of refreshes than most were
     never shown   frames the sender numbered that no refresh showed (the window's thread missed
@@ -27,7 +28,9 @@ Every EVERY seconds a Full Screen that showed frames writes one line:
     late          swaps more than LONG times the usual gap after the one before: the window's own
                   thread missed a refresh. In brackets, what most of each one's time went on: the
                   swap itself (the display or the graphics card kept it waiting), or what the thread
-                  did since the last; "elsewhere" is another window, or the thread not getting to run
+                  did since the last: "messages" are what Windows had to tell the window, "the graphics
+                  card" is making its GL context current; "elsewhere" is another window, or the thread
+                  not getting to run. Then when in the line's seconds the first and the last ended
     stopped       (only when it happened) seconds in gaps over PAUSE: the window was closed, or its
                   thread stood still
 
@@ -36,6 +39,7 @@ picture comes back is left out. A second Full Screen's swap doesn't wait for its
 (screens.py: one window waits, the rest don't): its line says so, and its "refreshes" are the
 first window's.
 """
+import itertools
 import logging
 import os
 import statistics
@@ -112,9 +116,10 @@ def line(what, seconds, up, never, gaps, stopped=0.0, waits=True, spent=()):
     text += f"; {never} never shown"
     if gaps:
         middle = statistics.median(gaps)
-        late = sum(1 for g in gaps if g > LONG * middle)
+        late = [at for g, at in zip(gaps, itertools.accumulate(gaps)) if g > LONG * middle]
         why = ", ".join(f"{k} {n}" for k, n in reasons(gaps, spent).most_common())
-        text += (f"; {len(gaps) + 1} swaps {1000.0 * middle:.1f} ms apart, {late} late{f' ({why})' if why else ''}, "
+        when = f" from {late[0]:.1f} to {late[-1]:.1f} s" if late else ""
+        text += (f"; {len(gaps) + 1} swaps {1000.0 * middle:.1f} ms apart, {len(late)} late{f' ({why})' if why else ''}{when}, "
                  f"the longest {1000.0 * max(gaps):.1f} ms")
     if stopped:
         text += f"; stopped {stopped:.1f} s"

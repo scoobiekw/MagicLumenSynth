@@ -310,4 +310,4 @@ def test_a_late_swap_says_what_took_it():
             gap = 0.060                             # nothing of its own took it: the thread didn't get to run
         now[0] += gap
         shown.swap(n // 2, spent=spent)
-    assert "4 late (listing the displays 2, swap 1, elsewhere 1), the longest 60.0 ms" in said[0]
+    assert "4 late (listing the displays 2, swap 1, elsewhere 1) from 1.7 to 6.8 s, the longest 60.0 ms" in said[0]

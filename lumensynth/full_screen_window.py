@@ -116,7 +116,9 @@ class Loop:
         self.window.scaling = order["scaling"]
 
     def turn(self):
+        start = time.perf_counter()
         self.lib.poll()
+        messages = time.perf_counter() - start
         block, number = self.block, self.block.get(ORDER)
         if number != block.get(DONE):
             try:
@@ -132,7 +134,7 @@ class Loop:
         try:
             self.window.spare = bool(block.get(SPARE))
             self.window.draw(vsync=True)
-            self.shown.swap(self.window.frame, True, self.window.display, self.window.spent)
+            self.shown.swap(self.window.frame, True, self.window.display, {"messages": messages, **self.window.spent})
             if time.monotonic() - self.counted >= COUNTS_EVERY:
                 self.counted = time.monotonic()
                 block.write(COUNTS, self.shown.counts())

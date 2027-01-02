@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -74,3 +75,16 @@ def test_a_run_changes_its_own_value_in_a_settings_file_and_leaves_the_rest(tmp_
     play_itself.keep(str(tmp_path), "full_screen.json", spare=False)
     assert json.loads((tmp_path / "frame_rate.json").read_text(encoding="utf-8")) == {"rate": 30, "headroom": 0.2}
     assert json.loads((tmp_path / "full_screen.json").read_text(encoding="utf-8")) == {"spare": False}
+
+
+def test_the_cards_readings_are_kept_while_a_run_plays_and_a_computer_without_the_reader_still_plays(tmp_path, capsys):
+    path = tmp_path / "graphics card 30-card.csv"
+    reader = (sys.executable, "-u", "-c", "import time; print('P0, 1290 MHz'); time.sleep(60)")
+    with play_itself.watching(path, reader):
+        end = time.monotonic() + 20
+        while not path.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+    assert path.read_text().split() == ["P0,", "1290", "MHz"]
+    with play_itself.watching(path, ("no-such-reader",)):
+        pass
+    assert "can't be read" in capsys.readouterr().out
