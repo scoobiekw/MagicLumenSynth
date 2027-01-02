@@ -160,6 +160,15 @@ def held(app):
     return [tuple(h["from"]) for h in app.state()["graph"]["groups"][0]["held"]]
 
 
+def caught_up(page, app):
+    """Wait until the page draws the wires and held sources the app has: a box's ports move as its rows come
+    and go, so a port looked for sooner can be elsewhere by the time the mouse lets go."""
+    shown = lambda: page.evaluate("[STATE.graph.wires.map(w => [...w.from, ...w.to]), STATE.graph.groups[0].held.map(h => h.from)]")  # noqa: E731
+    now = lambda: [[list(w) for w in wires(app)], [list(h) for h in held(app)]]  # noqa: E731
+    assert until(lambda: [sorted((got := shown())[0]), got[1]] == now()), (shown(), now())
+    time.sleep(0.2)                                         # drawn, and the view fitted
+
+
 def point_named(page, name):
     """Where the In box's point called `name` is."""
     names = page.evaluate(f"[...({NAMES})].map(t => t.textContent)")
@@ -183,11 +192,11 @@ def test_a_source_dropped_on_a_closed_group_waits_on_its_in_box_to_be_patched(ap
 
         page.evaluate("graphOpen('fx'); 1")
         assert until(lambda: page.evaluate(names) == ["Rings", "FX send", "Dots"]), page.evaluate(names)
-        time.sleep(0.5)
+        caught_up(page, app)
         page.drag(point_named(page, "Dots"), port(page, "fourth/picture/in"))
         picture = sorted([*before, (*dots, "fourth", "picture")])
         assert until(lambda: wires(app) == picture), wires(app)
-        time.sleep(0.5)
+        caught_up(page, app)
         page.drag(point_named(page, "Dots"), port(page, "echo/delay/in"))        # a field input
         both = sorted([*picture, (*dots, "echo", "delay")])
         assert until(lambda: wires(app) == both), wires(app)
@@ -196,7 +205,7 @@ def test_a_source_dropped_on_a_closed_group_waits_on_its_in_box_to_be_patched(ap
             assert until(lambda: wires(app) == wanted), wires(app)
         assert held(app) == [dots]
         # unwiring a point's last wire keeps the point
-        time.sleep(0.8)
+        caught_up(page, app)
         x, y = port(page, "third/picture/in")
         page.drag([x, y], [x - 60, y + 90])
         assert until(lambda: held(app) == [dots, ("sends", "output2")]), held(app)
@@ -204,11 +213,11 @@ def test_a_source_dropped_on_a_closed_group_waits_on_its_in_box_to_be_patched(ap
         # beside the Group port the wire had, which stays, as a port does: "picture 3"
         assert until(lambda: page.evaluate(names) == ["Rings", "picture 3", "Dots", "FX send"]), page.evaluate(names)
         # and so does Delete
-        time.sleep(0.5)
+        caught_up(page, app)
         page.drag(point_named(page, "FX send"), port(page, "third/picture/in"))
         assert until(lambda: wires(app) == before), wires(app)
         assert app.edit([{"op": "remove_group_input", "id": "fx", "from": ["sends", "output2"]}])["ok"]
-        time.sleep(0.8)
+        caught_up(page, app)
         press_delete(page, "third/picture")
         assert until(lambda: ("sends", "output2") in held(app)), held(app)
         assert until(lambda: "FX send" in page.evaluate(names))
@@ -216,23 +225,23 @@ def test_a_source_dropped_on_a_closed_group_waits_on_its_in_box_to_be_patched(ap
         # at the top level: a waiting row's wire dragged off lets the source go
         page.evaluate("graphOpen(null); 1")
         assert until(lambda: page.evaluate(drawn))
-        time.sleep(0.8)
+        caught_up(page, app)
         x, y = port(page, "fx/dots.picture/in")
         page.drag([x, y], [x - 40, y + 120])
         assert until(lambda: held(app) == [("sends", "output2")]), held(app)
         # and Delete does too
-        time.sleep(0.8)
+        caught_up(page, app)
         press_delete(page, "fx/sends.output2")
         assert until(lambda: held(app) == []), held(app)
 
         # onto a wired Group port: held, the wire left alone; with Shift: replaced, as on a Router
-        time.sleep(0.8)
+        caught_up(page, app)
         wired = "fx/picture/in"
         left = wires(app)
         page.drag(port(page, "dots/picture/out"), port(page, wired))
         assert until(lambda: held(app) == [dots]), held(app)
         assert wires(app) == left
-        time.sleep(0.8)
+        caught_up(page, app)
         shift_drag(page, port(page, "dots/picture/out"), port(page, wired))
         replaced = sorted([*(w for w in left if w != ("source", "picture", "first", "picture")), (*dots, "first", "picture")])
         assert until(lambda: wires(app) == replaced), wires(app)

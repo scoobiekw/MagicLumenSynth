@@ -214,11 +214,14 @@ class TestThePane:
 
     def test_a_double_click_on_a_line_renames_it_and_presses_nothing_in_the_card_it_opens(self, app, pane):
         at = pane.page.evaluate(f"{MIDDLE}(document.querySelector('#instances .box[data-id=rings] .title'))")
+        # the second click is one of a double-click for 800 ms (viewers.js), and a busy app takes that long to
+        # open the card: the page's clock goes ten times slower, so the click is in time however long that is
+        pane.page.evaluate("(() => { const now = performance.now.bind(performance), t = now(); performance.now = () => t + (now() - t) / 10; return 1; })()")
         for n in (1, 2):
             for kind in ("mousePressed", "mouseReleased"):
                 pane.page.call("Input.dispatchMouseEvent", type=kind, x=at[0], y=at[1], button="left", clickCount=n)
             if n == 1:
-                pane.shows({"rings": "open"}, seconds=0.7)
+                pane.shows({"rings": "open"})
         assert pane.until(lambda: pane.page.evaluate("document.querySelector('#instances .box[data-id=rings] input.rename')?.value") == "Rings")
 
     def test_what_is_wrong_shows_on_a_line_and_a_quick_click_away_wins(self, app, pane):

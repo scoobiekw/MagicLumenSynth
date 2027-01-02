@@ -28,6 +28,10 @@ from lumensynth import settings  # noqa: E402
 from lumensynth import touchosc_export  # noqa: E402
 from parts import in_part  # noqa: E402
 
+LATE = bool(os.environ.get("LUMENSYNTH_LATE"))      # the page's tests, as on a busy computer
+if LATE:
+    from late import is_page_test  # noqa: E402
+    from late import late  # noqa: E402, F401
 
 @pytest.fixture(autouse=True)
 def exact_quality(monkeypatch):
@@ -53,7 +57,10 @@ def as_buttons(monkeypatch):
 
 
 def pytest_collection_modifyitems(config, items):
-    """CI's Linux jobs each run a part of the suite, TESTS_PART="2/3" (parts.py)."""
+    """CI's Linux jobs each run a part of the suite, TESTS_PART="2/3" (parts.py), and its late run the page's tests."""
+    if LATE:
+        config.hook.pytest_deselected(items=[item for item in items if not is_page_test(item.path)])
+        items[:] = [item for item in items if is_page_test(item.path)]
     part = os.environ.get("TESTS_PART")
     if part:
         mine = in_part({item.path.name for item in items}, part)

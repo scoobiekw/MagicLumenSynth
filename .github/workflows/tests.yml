@@ -114,6 +114,26 @@ jobs:
           & $env:PY -m pytest -rs -m timing                # then the speed tests alone, unloaded
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Page? (the change touches the app's page or a test that opens it)
+        id: page
+        run: |
+          $changed = git diff --name-only HEAD^1 HEAD
+          $watched = '^(lumensynth/(page/.*|page\.html)|tests/(late|conftest)\.py|tools/page_probe\.py|\.github/workflows/tests\.yml)$'
+          $tests = $changed | Where-Object { $_ -match '^tests/test_.*\.py$' -and (Test-Path $_) -and (Select-String -Path $_ -Pattern 'page_probe\.Browser\(\w+\.url' -Quiet) }
+          $run = [bool]($changed -match $watched) -or [bool]$tests
+          "Late run: $run"
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "run=$("$run".ToLower())`n")
+
+      - name: Test the page late
+        if: steps.page.outputs.run == 'true'
+        # as on a busy computer (tests/late.py), so a test or a page that doesn't wait fails here, not now and then
+        env:
+          REQUIRE_GL: "1"
+          LUMENSYNTH_LATE: "1"
+        run: |
+          & $env:PY -m pytest -rs -n 4 -m "not timing"     # about 8 min; with 8 at once, 6, but two pages once heard nothing for a minute
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Compiled? (the change touches the graph walk's compiled modules or their build)
         id: compiled
         run: |

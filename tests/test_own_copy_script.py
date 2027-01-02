@@ -267,7 +267,9 @@ def test_stopping_a_copy_stops_its_children_and_frees_its_ports(one_file_copy, t
 
     assert {parent.pid, server} <= {int(s) for s in stopped}
     assert not _running(server) and parent.wait(10) is not None
-    assert not _serving(port)
+    # by who listens there: another test may have been given the port as soon as it was free
+    listening = _ps(f"(Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue).OwningProcess")
+    assert not {int(s) for s in listening.split()} & {int(s) for s in stopped}
 
 
 def test_refuses_a_process_that_is_not_one_of_its_copies(tmp_path):

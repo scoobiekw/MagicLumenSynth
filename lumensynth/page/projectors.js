@@ -30,16 +30,19 @@ const projectorList = (() => {
   const param = (id, pid) => CFG.control.param.replace("{instance}", id).replace("{param}", pid);
   const screenOf = n => state.projector_screens.find(s => String(s.n) === n);
   const fields = ({name, x, y, width, height}) => ({name, x, y, width, height});
-  const line = id => state.projectors.find(l => l.id === id);
+  const line = id => state.projectors.find(l => l.id === id) || (state.other_outputs || []).find(o => o.id === id);
+  const changes = new Map();                // id -> {word: hostWord(), now: the new values its line shows until the host's word is fresh}
 
   // a change's answer. One that applied shows on its line at once (`now`, the line's new values),
   // and the next change goes by it, without waiting for the next poll; why one didn't apply stays
   // on the line until one does
   async function said(id, sent, now) {
-    const r = await sent;
+    const change = changes.get(id) || {word: hostWord(), now: {}};
+    changes.set(id, change);
+    const r = await change.word.tell(sent);
     if (r.ok) {
       refused.delete(id);
-      Object.assign(line(id) || {}, now);
+      Object.assign(change.now, now);
     } else refused.set(id, r.error || "That can't be done now");
     update(state);
   }
@@ -207,13 +210,7 @@ const projectorList = (() => {
   function plain_of(id, hasOn) {
     const li = el("li", {className: "proj-other"}), name = el("span", {className: "proj-name"}), note = el("span", {className: "proj-note"});
     const to = el("span", {className: "dim proj-to"}), change = changers(id);
-    const [onLabel, shows] = switched("proj-on", "On", v => {
-      const now = (state.other_outputs || []).find(o => o.id === id);
-      send(param(id, "on"), v ? 1 : 0).then(r => {
-        if (r.ok) { refused.delete(id); if (now) now.on = v; } else refused.set(id, r.error || "That can't be done now");
-        update(state);
-      });
-    });
+    const [onLabel, shows] = switched("proj-on", "On", v => said(id, send(param(id, "on"), v ? 1 : 0), {on: v}));
     const placer = el("button", {type: "button", className: "small proj-place", textContent: "Place on canvas"});
     placer.onmousedown = e => e.preventDefault();
     placer.onclick = () => place(id);
@@ -310,7 +307,8 @@ const projectorList = (() => {
   function update(s) {
     state = s;
     if (!root || !s) return;
-    if (s.patches_opened !== opened) { opened = s.patches_opened; refused.clear(); failed = ""; }
+    if (s.patches_opened !== opened) { opened = s.patches_opened; refused.clear(); changes.clear(); failed = ""; }
+    for (const [id, {word, now}] of changes) if (word.fresh()) changes.delete(id); else Object.assign(line(id) || {}, now);
     const lines = s.projectors || [], outs = new Map(mappingList.rows(s).map(r => [r.id, r])), drawn = mappingList.drawn(s);
     for (const [id, li] of cards) { const l = line(id); if (l) draw(li, l); else cards.delete(id); }
     for (const [id, li] of rows) if (!lines.some(l => l.id === id)) { li.remove(); rows.delete(id); refused.delete(id); }

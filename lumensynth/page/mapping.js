@@ -197,7 +197,7 @@ const mappingPane = (() => {
   let drag = null;                          // {kind: "points" | "box", from: {key: [x, y]}, x0, y0, x, y, moved, kept,
                                             //  guides (mapSnap's), and dragStart()'s keys}
   let inflight = false, pending = null, gesture = null;     // gesture: the Mapping a drag's gesture is open on
-  let landedAt = 0;                         // when the last edit's answer came: a poll asked for before it may not have it
+  const edited = hostWord(), pickTold = hostWord();      // the edits sent, and the picks (poll.js)
   let steps = [];                           // undos and redos waiting for the drag just let go to land (undoRedo)
   let shown = {src: null, frame: -1}, listSig = "", dragged = null;     // shown: the Camera view's picture in img
   let live;                                 // the stage's live picture (#952); live.drawn: the key of what is on it
@@ -219,7 +219,6 @@ const mappingPane = (() => {
   let drawing = null;                       // a mask being drawn: {points: [[x, y]], hover: [x, y] | null}
   let beforeMasks = null, maskList, maskFields, maskSig = "", draggedMask = null;
   let toggles = {}, told = null;            // the Edit and Test card buttons; the selection last sent
-  let telling = 0, toldAt = 0;              // how many of those aren't answered yet; when the last answer came
   let pointFields;                          // the one selected point's place, in px: typed in
   let viewport;                             // the current surface's viewport: numbers and 1:1 (#972)
   let keyOn = false, kframe = null, kSel = null, keyBtns;  // the keystone (#305): shown, its frame, the corner picked
@@ -238,11 +237,10 @@ const mappingPane = (() => {
 
   const dragging = () => !!(drag || camDrag || vdrag);
   async function edit(edits) {
-    const r = await outputsEdit(edits.map(e => {
+    const r = await edited.tell(outputsEdit(edits.map(e => {
       const skip = e.snap ? hiddenIn(e.id) : [];              // no snapping to a corner the pane hides
       return {...e, hand: true, ...(skip.length ? {snap_skip: skip} : {})};
-    }));
-    landedAt = performance.now();
+    })));
     msg.textContent = r.ok ? "" : r.error || "That edit can't apply";
     return r;
   }
@@ -1132,7 +1130,7 @@ const mappingPane = (() => {
     swatchEl.hidden = false;
     swatchEl.style.background = info.colour || "transparent";
     const keying = drag && drag.kind === "keystone";     // the host moves the points: show them as it does
-    if (keying || (!drag && !vdrag && !inflight && !pending && polledAt > landedAt)) {     // OSC, another window
+    if (keying || (!drag && !vdrag && !inflight && !pending && edited.fresh())) {     // OSC, another window
       const was = local, a = canvasEdit.ahead(s);
       local = JSON.parse(JSON.stringify(info.mapping)); override = {};
       if (a && a.mapping === mid && surface(a.surface)) surface(a.surface).from = a.points.map(([, x, y]) => [x, y]);
@@ -1142,7 +1140,7 @@ const mappingPane = (() => {
     const added = before && surfaces().find(x => !before.has(x.id));
     if (added) { before = null; current = added.id; picked = true; sel = new Set([1, 2, 3, 4].map(n => key(added.id, n))); }
     const said = info.selected || null;     // picked elsewhere (another window): this pane follows
-    const since = !telling && polledAt > toldAt;      // a poll from before that may still say the pick before it
+    const since = pickTold.fresh();         // else the poll may still say the pick before it
     if (since && said !== heard) {
       if (said && said !== current && surface(said) && !drag && !vdrag) {
         current = said; sel = new Set(); picked = true;
@@ -1542,9 +1540,8 @@ const mappingPane = (() => {
     if (!mid) return;                       // with a crosshair on each point selected on the output
     const [now, points, keystone] = tellWhat();
     if (now === told) return;
-    told = now; telling++;
-    try { await api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current, points, keystone}]}); } catch (err) { /* stopping */ }
-    telling--; toldAt = performance.now();
+    told = now;
+    try { await pickTold.tell(api("/api/edit", {edits: [{op: "map_select", id: mid, surface: current, points, keystone}]})); } catch (err) { /* stopping */ }
   }
   function drawFit() {                      // what Fit to a surface shows and hides (the side column: drawSide)
     const on = fitted(), more = local.surfaces.length - 1;
