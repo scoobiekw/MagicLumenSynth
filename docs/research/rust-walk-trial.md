@@ -66,6 +66,26 @@ rounds each: a sine modulator on 60 parameters, and a module's Bypass switched b
 Rust costs about the same whatever moves (1.22 at rest, 1.33 to 1.44 here and in the fade); the kept walk goes from 1.54
 to 2.48. So Rust's lead over the kept walk, 0.3 ms at rest, is 0.7 to 1.1 ms here (4.4 to 6.5%).
 
+### Late frames
+
+`tools/walk_late.py`: the show patch paced at 60 fps as the app paces it, its crossfader at each end, in the middle and
+swept between them. A frame is late if it starts more than half a period (8.3 ms) after it was due. Two rounds each, 4,802
+frames a version. (A third is left out for all three: another session's test ran during part of it.)
+
+| | today's | kept | Rust |
+|---|---|---|---|
+| late frames | 0 | 0 | 0 |
+| longest from one frame's start to the next | 16.81 ms | 16.78 ms | 16.72 ms |
+| a frame's work in the sweep, median | 4.10 to 4.33 ms | 2.92 to 3.00 ms | 2.37 to 2.38 ms |
+| the same, p99 | 6.90 to 6.97 ms | 4.17 to 4.87 ms | 3.41 to 4.65 ms |
+| the longest of any frame | 12.9 ms | 11.2 ms | 11.3 ms |
+
+(Work here is wall time, with Spout's sends and the uploads.) **Step 1 removes no late frames here, because there are
+none to remove**: on this PC, with no page open, no MIDI and nothing else running, today's walk holds 60 fps too. What
+step 1 adds is room, about 1.8 ms in a middling frame of the sweep, 11% of a frame. Its slowest frame is hardly shorter,
+so what makes that one slow isn't the walk. How evenly a display shows the frames can't come from this, as no Full Screen
+was opened, and the show laptop was not measured.
+
 ### Every saving, as a share of a 60 fps frame
 
 Small savings are listed because they add up. Against today's walk, medians of the four rounds:

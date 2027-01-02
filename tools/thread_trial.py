@@ -33,6 +33,7 @@ drawn with for the first time three times a second, by whichever thread draws th
   ready     compiled and drawn with once by Python's context, into a pixel, as Host.precompile does
   undrawn   only compiled
   round     hold, gc, heavy, long, mapped and process together
+Others are made by name: --scenes hold+long,gc+mapped.
 With --who python the heavy, long, upload and compile work falls in the frame, before the plan, as it does in the app today.
 
 Counted for each: late frames (begun more than half a period after they were due, as run_live counts), the longest from
@@ -73,6 +74,12 @@ SCENES = {"still": (), "hold": ("hold",), "gc": ("gc",), "heavy": ("heavy",), "l
           "mapped": ("mapped",), "binary": ("binary",), "process": ("process",), "helped": ("helped",),
           "behind": ("behind",), "ready": ("ready",), "undrawn": ("undrawn",),
           "round": ("hold", "gc", "heavy", "long", "mapped", "process")}
+
+
+def kinds_of(scene):
+    return SCENES[scene] if scene in SCENES else tuple(scene.split("+"))
+
+
 EVERY = {"heavy": 1, "long": 6, "upload": 1, "mapped": 1, "compile": 6, "big": 20, "binary": 20, "process": 20, "helped": 20, "behind": 20}
 AHEAD = 20      # frames from one to the next
 INPUTS = 3
@@ -469,7 +476,7 @@ class Work:
 
     def frame(self, scene, n, t):
         """The scene's work of frame `n`, on the thread whose context it is."""
-        for kind in SCENES[scene]:
+        for kind in kinds_of(scene):
             if kind == "behind":
                 self.compile_behind(n, t)
                 continue
@@ -501,7 +508,7 @@ class Holder(threading.Thread):
         self.sleep = ctypes.PyDLL("kernel32").Sleep             # (PyDLL: the interpreter is kept for the call)
 
     def run(self):
-        kinds = [k for k in ("hold", "gc") if k in SCENES[self.scene]]
+        kinds = [k for k in ("hold", "gc") if k in kinds_of(self.scene)]
         n = 0
         while kinds and not self.stop.wait(0.05):
             kind, at = kinds[n % len(kinds)], time.perf_counter()
@@ -657,6 +664,9 @@ def run(args):
                     ms = [1000 * (b - a) for a, b in each]
                     took[kind] = {"times": len(ms), "median": at(ms, 0.5), "worst": max(ms)}
                 out["scenes"][scene] = {**summary(rows, args.fps), "meanwhile": took, "overdue": overdue(rows, args.fps, work.took)}
+                zero = rows[0][0]           # (each frame's due, begun, handed over and finished; each event: s from the first's due)
+                out["scenes"][scene]["rows"] = [[round(x - zero, 5) for x in r[:4]] for r in rows]
+                out["scenes"][scene]["events"] = {k: [[round(a - zero, 5), round(b - zero, 5)] for a, b in v] for k, v in work.took.items()}
                 if work.fresh:
                     out["scenes"][scene]["ahead"] = [len(work.fresh), work.ahead_ms]
             # the same last frame, drawn again from here with moderngl: the picture has to be the thread's, bit for bit
