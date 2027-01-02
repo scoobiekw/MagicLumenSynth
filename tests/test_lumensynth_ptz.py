@@ -641,9 +641,11 @@ class Running:
         return self.run(WAIT, until=held)
 
     def ready(self):
-        """Run until the camera answers and its pan, tilt and zoom have been read back."""
+        """Run until the camera answers and a frame has taken its pan, tilt and zoom. Read back alone isn't
+        enough: they can come between two frames, and the frame that first takes them sets a held speed to 0."""
         assert self.run(WAIT, until=lambda: self.report().get("answering")
-                        and {"pan", "tilt", "zoom"} <= set(self.report()["readback"]))
+                        and {"pan", "tilt", "zoom"} <= set(self.report()["readback"])
+                        and None not in self.host.service("ptz1", "ptz").drive.cmd.values())
 
     def learn(self):
         """Start Learn's sweep; if it doesn't start, the assertion says why."""

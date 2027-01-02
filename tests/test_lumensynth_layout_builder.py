@@ -1395,8 +1395,11 @@ def test_a_page_keeps_its_socket_when_a_slow_answer_comes_before_the_pongs_it_he
     monkeypatch.setattr(controller, "handle", late)
     with page_probe.Browser(web_controller.editor_url(controller.port, CODE), size=(1024, 768), gpu=False) as b:
         until_true(b, f"!!(window.__lumen && window.__lumen.builder) && {BUILDER}.on", why="the page never started editing")
+        before, looked = b.evaluate("window.__lumen.sockets()"), time.monotonic()
         time.sleep(3.5)
-        assert b.evaluate("window.__lumen.sockets()") == 1
+        sockets = b.evaluate("window.__lumen.sockets()")
+        assert sockets == 1, (f"{before} as it started editing, {looked - answered[0]:.1f} s after the first of {len(answered)} "
+                              f"answers; looked at again {time.monotonic() - looked:.1f} s later")
 
 
 @in_a_browser
