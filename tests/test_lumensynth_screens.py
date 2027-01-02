@@ -706,7 +706,6 @@ def sender_and_window(monkeypatch):
     if not glfw.init():
         pytest.skip("GLFW didn't start")
     name = f"LumenSynth test {os.getpid()} {time.monotonic_ns()}"
-    before = screens.BEFORE.format(sender=name)
     for call in ("show_window", "swap_buffers"):
         monkeypatch.setattr(glfw, call, lambda win: None)
     glfw.default_window_hints()
@@ -716,13 +715,15 @@ def sender_and_window(monkeypatch):
         pytest.skip("no GL window here")
     glfw.make_context_current(home)
     ctx, handover = moderngl.create_context(), screens.Handover()
-    senders = {n: SpoutGL.SpoutSender() for n in (name, before)}
+    senders = {n: SpoutGL.SpoutSender() for n in screens.slots(name)}
     for n, sender in senders.items():
         sender.setSenderName(n)
     w = screens._Window(glfw, screens.Display("Test", "Test", "", 0, 0, 64, 32), name)
-    last = []
 
-    def share(n, grey, size, number):
+    def send(grey, size=(64, 32)):
+        glfw.make_context_current(home)
+        number, slots = handover.number("fs"), handover.slots(name)
+        n = slots[(number - 1) % len(slots)]
         handover.writing("fs", n)
         texture = ctx.texture(size, 4, bytes((grey, grey, grey, 255)) * (size[0] * size[1]))
         senders[n].sendTexture(texture.glo, screens.GL_TEXTURE_2D, *size, True, 0)
@@ -730,20 +731,14 @@ def sender_and_window(monkeypatch):
         texture.release()
         handover.wrote("fs", n, number)
 
-    def send(grey, size=(64, 32)):
-        glfw.make_context_current(home)
-        if last and w.spare:
-            share(before, *last[-1])
-        last.append((grey, size, handover.number("fs")))
-        share(name, *last[-1])
-
     def turn(keep=False):
         w.hold.keep, w.held = lambda: keep, handover.held.get("fs", {})
         w.draw(vsync=False)
         return w.frame, w.texture.read()[0] if w.texture is not None else None
 
     w.hold.fits, w.hold.took = True, lambda frame: None
-    w.send, w.turn, w.stop = send, turn, lambda: handover.wrote("fs", name, None)
+    w.send, w.turn, w.handover = send, turn, handover
+    w.stop = lambda: [handover.wrote("fs", n, None) for n in screens.slots(name)]
     yield w
     w.close()
     glfw.make_context_current(home)
@@ -764,9 +759,15 @@ def test_a_window_shows_each_frame_it_is_sent_once_and_in_turn(sender_and_window
     assert w.turn() == (2, 20) and w.turn() == (3, 30) and w.turn() == (3, 30)
     w.send(40), w.send(50)                          # the window's turn came too late for 40
     assert w.turn() == (4, 40) and w.turn() == (5, 50)
-    w.spare = False
+    w.spare = False                                 # the frames don't fit the display: still sent to both in turn
     w.send(60), w.send(70)
     assert w.turn() == (7, 70)                      # the newest
+    w.handover.spare = False                        # switched off: every frame goes to the first
+    w.send(80), w.send(90)
+    assert w.turn() == (9, 90) and list(w.held) == [w.sender]
+    w.spare = w.handover.spare = True               # and on again
+    w.send(100), w.send(110)
+    assert w.turn() == (10, 100) and w.turn() == (11, 110)
 
 
 def test_a_window_connects_to_both_its_senders_before_it_misses_a_frame(sender_and_window):
@@ -802,7 +803,7 @@ def test_a_frame_written_over_while_it_is_received_is_left_for_later(sender_and_
 
     def overtaken(sender):
         picture = fetch(sender)
-        w.held[w.sender] = None                     # the frame thread has begun to write the next
+        w.held[sender] = None                       # the frame thread has begun to write the next
         return picture
     w._fetch = overtaken
     assert w.turn() == (1, 10)

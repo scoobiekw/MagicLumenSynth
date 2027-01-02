@@ -39,7 +39,7 @@ IDLE = 0.005            # s between looks while one side waits for the other
 
 ABSENT, WRITING = -1, 0     # in place of a frame's number: the sender holds nothing, and the next is being written
 SIZE = 32768
-STOP, ORDER, DONE, SPARE, NEW, BEFORE, KEYS, SAID, HEARD, COUNTS = range(10)    # the Block's numbers, 8 bytes each
+STOP, ORDER, DONE, SPARE, SLOT_1, SLOT_2, KEYS, SAID, HEARD, COUNTS = range(10)    # the Block's numbers, 8 bytes each
 RING, RING_KEYS = 16, 16                                                # the last keys pressed: (key, scancode, mods) each
 TEXTS = {ORDER: (1024, 4096), SAID: (8192, 16384), COUNTS: (24576, 8192)}   # a text's place and room, by its number
 
@@ -108,7 +108,7 @@ class Process:
 
     def __init__(self):
         self.block = Block(f"Local\\lumensynth-{os.getpid()}-{uuid.uuid4().hex}")
-        for at in (NEW, BEFORE):
+        for at in (SLOT_1, SLOT_2):
             self.block.put(at, ABSENT)
         line, env = command(self.block.name)
         try:
@@ -150,12 +150,12 @@ class Remote:
     handle = None           # its window is another process's: never one of the app's own
     elsewhere = True        # drawn there too: the app's other windows don't keep time by it
 
-    def __init__(self, process, display, sender, before, on_key, present, give_back=lambda process: None, show=True):
-        """`before`: the sender of the frame before. on_key(key, scancode, mods): a key was pressed on it.
+    def __init__(self, process, display, sender, second, on_key, present, give_back=lambda process: None, show=True):
+        """`sender`, `second`: its two senders (screens.slots). on_key(key, scancode, mods): a key was pressed on it.
         present(line): a line for the present log. give_back(process): it has closed, and its process is free."""
         self.process, self.sender, self.display, self.scaling, self.spare = process, sender, display.name, "fit", True
         self._on_key, self._present, self._give_back, self._show = on_key, present, give_back, show
-        self._places = {sender: NEW, before: BEFORE}
+        self._places = {sender: SLOT_1, second: SLOT_2}
         self._at, self._sent, self._held, self._error = display, None, None, None
         self.shown = Counted()
         self._keys = process.block.get(KEYS)
@@ -265,6 +265,6 @@ class Remote:
         except NoProcess:
             self.process.end()
             return
-        for at in (NEW, BEFORE):
+        for at in (SLOT_1, SLOT_2):
             self.process.block.put(at, ABSENT)
         self._give_back(self.process)
