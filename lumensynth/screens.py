@@ -55,9 +55,11 @@ AGAIN = 1.0             # s before a window that couldn't open or draw is opened
 SAY_EVERY = 60.0        # s between log lines about the same failure
 NAMES_FILE = "displays.json"    # in the settings folder: the names the displays were given (Screens.remember)
 STARTUP_GUARD = 10.0    # s at most that startup waits to see the app's own window
-HOLD_OVER = 60          # refreshes that Hold works out the refreshes a frame from
+HOLD_OVER = 30          # frames that Hold works out the refreshes a frame from, half of them at least
 HOLD_NEAR = 0.1         # ... which count as a whole number this near one (30 fps with a frame late here and there)
 HOLD_MOST = 0.05        # s a frame is held at most, whatever the refreshes say (a frame at 24 fps is 0.042)
+HOLD_EACH = 20          # refreshes a frame at most (24 fps on 480 Hz): with more, the swaps aren't waiting for a display
+HOLD_PAUSE = 0.1        # s without a new frame, after which the refreshes a frame are worked out afresh
 
 Display = namedtuple("Display", "name label device x y width height")
 # GLFW keeps one list of windows and monitors for the process: the Full Screen windows' thread and
@@ -504,7 +506,7 @@ class Hold:
         self.clock = clock
         self.each = 1                   # the refreshes a frame is held for
         self._refresh = 0
-        self._new = deque()             # (refresh, frame) as each new frame was taken, over HOLD_OVER refreshes
+        self._new = deque(maxlen=HOLD_OVER + 1)     # (refresh, frame) as each of the last new frames was taken
         self._ups, self._since = 1, 0.0     # the frame that is up: its refreshes so far (1: none yet, so none is held), and when it was taken
 
     def keep(self):
@@ -520,13 +522,16 @@ class Hold:
             self.each = 1
         if frame is None or (self._new and frame == self._new[-1][1]):
             return
+        now = self.clock()
+        if now - self._since > HOLD_PAUSE:
+            self._new.clear()
         self._new.append((self._refresh, frame))
-        self._ups, self._since = 1, self.clock()
-        while self._refresh - self._new[0][0] > HOLD_OVER:
-            self._new.popleft()
-        refreshes, frames = self._refresh - self._new[0][0], frame - self._new[0][1]
-        each = refreshes / frames if refreshes >= HOLD_OVER / 2 else 1
-        self.each = max(1, round(each)) if abs(each - round(each)) <= HOLD_NEAR else 1
+        self._ups, self._since = 1, now
+        each = 1
+        if len(self._new) > HOLD_OVER / 2:
+            each = (self._refresh - self._new[0][0]) / (frame - self._new[0][1])
+        fits = 1 <= round(each) <= HOLD_EACH and abs(each - round(each)) <= HOLD_NEAR
+        self.each = round(each) if fits else 1
 
 
 class _Window:

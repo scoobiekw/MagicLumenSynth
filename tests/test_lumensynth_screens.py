@@ -596,12 +596,13 @@ def uneven(counted, each, after=0):
     return sum(1 for c in counted[after:] if c != each) / len(counted[after:])
 
 
-@pytest.mark.parametrize("fps, hz, each", [(30, 60.0, 2), (30, 59.94, 2), (30, 60.003, 2), (25, 50.0, 2), (30, 119.88, 4), (24, 72.0, 3)])
+@pytest.mark.parametrize("fps, hz, each", [(30, 60.0, 2), (30, 59.94, 2), (30, 60.003, 2), (25, 50.0, 2), (30, 119.88, 4), (24, 72.0, 3), (30, 300.0, 10)])
 def test_each_frame_is_up_as_long_as_the_others_wherever_it_falls_between_two_refreshes(fps, hz, each):
     worst = 0.0
     for phase in range(0, 42, 2):
         counted, never = ups(fps, hz, phase)
-        # from its third second on; the two clocks drift apart, so now and then a frame has to slip
+        # from its third second on; the two clocks drift apart, so now and then a frame has to slip. (At 300 Hz a
+        # refresh is as long as the frames' own jitter, so a few slip until they settle.)
         assert uneven(counted, each, after=2 * fps) <= 0.01 and never <= 6, phase
         worst = max(worst, uneven(ups(fps, hz, phase, hold=False)[0], each, after=2 * fps))
     assert worst > 0.05                         # what the newest frame at every refresh comes to
@@ -613,7 +614,7 @@ def test_a_window_whose_thread_is_often_late_still_shows_nearly_every_frame_even
         assert uneven(held[0], 2, after=60) < 0.06 and uneven(held[0], 2, after=60) < uneven(newest[0], 2, after=60), phase
 
 
-@pytest.mark.parametrize("fps, hz", [(60, 60.0), (50, 60.0), (25, 60.0), (60, 30.0)])
+@pytest.mark.parametrize("fps, hz", [(60, 60.0), (50, 60.0), (25, 60.0), (60, 30.0), (30, 3000.0)])
 def test_frames_that_dont_fit_the_display_or_have_one_refresh_each_are_taken_as_they_come(fps, hz):
     for phase in (1, 9, 15):
         assert ups(fps, hz, phase) == ups(fps, hz, phase, hold=False)
