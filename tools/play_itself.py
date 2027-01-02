@@ -1,11 +1,12 @@
 """Play the app as at a show, with nobody there, and say how many frames were late (tools/laptop_test.ps1, step 7).
 
-    python tools/play_itself.py --out results                       # 30 fps, then again with the graphics card watched
+    python tools/play_itself.py --out results            # 30 fps, then with the imported generators at half size
     python tools/play_itself.py --out results --rates 30 --seconds 60 --patch show.json
 
-A rate is a number of fps, or auto for Automatic; "30-no-spare" is 30 fps with File > Settings > Full Screen's
-spare frame switched off, and "30-card" is 30 fps with an NVIDIA card's clocks read five times a second into
-`graphics card 30-card.csv` (a run of its own, as the reading itself could hold a frame up). For each it starts the app from this checkout on a copy of your settings folder, so your settings,
+A rate is a number of fps, or auto for Automatic, and after it what is different in that run: "-no-spare" has File >
+Settings > Full Screen's spare frame switched off, "-half" draws every imported shader with nothing patched into it
+at Half size (in the run's copy of the patch), and "-card", last, reads an NVIDIA card's clocks five times a second
+into `graphics card 30-card.csv`, say, and sums them up. For each it starts the app from this checkout on a copy of your settings folder, so your settings,
 your patch and your logs stay as they are. Once the app has settled, it holds still for 10 s and moves the
 crossfader from end to end for 20 s, in turn, over OSC as a controller does. Then it quits the app, keeps the
 run's logs in the results folder and adds its figures to `played itself.txt`. The app has to be closed first:
@@ -33,8 +34,8 @@ STILL, FADE, SWEEP = 10.0, 20.0, 4.0    # seconds: held still, crossfading, one 
 HZ = 30                                 # OSC messages a second while fading, about a tablet's
 SETTLE = 25.0                           # seconds after the page answers that aren't counted, and on to a full minute
 CLOSE = 60.0                            # seconds the app gets to close by itself
-NO_SPARE = "-no-spare"                  # at the end of a rate: Full Screen keeps no frame ready
-CARD = "-card"                          # at the end of a rate: the graphics card is watched
+NO_SPARE, HALF, CARD = "-no-spare", "-half", "-card"    # after a rate: see above
+RATE = re.compile(r"(25|30|50|60|auto)(-no-spare)?(-half)?(-card)?")
 CARD_READ = "timestamp,pstate,clocks.gr,clocks.mem,utilization.gpu,power.draw,temperature.gpu,clocks_throttle_reasons.active"
 START = 240.0                           # seconds to wait for a first start, which compiles every shader
 
@@ -90,6 +91,37 @@ def figures(late, present, app, since):
     return {"late": sum(causes.values()), "causes": causes.most_common(6), "longest_ms": longest,
             "shown": sum(s[0] for s in shown), "uneven": sum(s[1] for s in shown), "never_shown": sum(s[2] for s in shown),
             "rate_changes": [(line[11:19], int(m[1])) for line in app if line[:19] >= since and (m := AUTOMATIC.search(line))]}
+
+
+def halved(patch):
+    """Switch Half size on for the imported shaders that draw from nothing, the heaviest boxes of most patches: their ids."""
+    fed = {w["to"][0] for w in patch.get("wires", [])}
+    found = [i for i in patch.get("instances", []) if i["module"].startswith(("shadertoy_", "isf_")) and i["id"] not in fed
+             and i.get("params", {}).get("half_size") is False]
+    for i in found:
+        i["params"]["half_size"] = True
+    return [i["id"] for i in found]
+
+
+def card_sentence(path):
+    """The graphics card's readings in `path` in words: its load, heat and clock, and when heat slowed it to a crawl."""
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            cells = [c.strip() for c in line.split(",")]
+            try:
+                rows.append((cells[0].split()[1], *(float(cells[k].split()[0]) for k in (2, 4, 5, 6))))
+            except (IndexError, ValueError):            # the heading, a line cut short, or [N/A]
+                continue
+    rows = rows[len(rows) // 6:]                        # without the start
+    if not rows:
+        return "  the graphics card gave no readings"
+    clock, load, power, heat = (sorted(r[k] for r in rows) for k in (1, 2, 3, 4))
+    middle = clock[len(clock) // 2]
+    slow = [r[0] for r in rows if r[1] < 0.75 * middle]
+    return (f"  the graphics card: {load[len(load) // 2]:.0f}% busy, {middle:.0f} MHz, {power[len(power) // 2]:.0f} W, up to {heat[-1]:.0f} C; "
+            + (f"under three quarters of its clock in {len(slow)} of {len(rows)} readings, first at {slow[0][:8]}" if slow
+               else "its clock never dropped far"))
 
 
 def sentence(name, f, frames):
@@ -172,7 +204,7 @@ def play(args, rate, patch, move, work):
     copy_settings(args.settings, settings)
     fps = rate.split("-")[0]
     keep(settings, "frame_rate.json", rate=fps if fps == "auto" else int(fps))
-    keep(settings, "full_screen.json", spare=not rate.endswith(NO_SPARE))
+    keep(settings, "full_screen.json", spare=NO_SPARE not in rate)
     command = [sys.executable, "-m", "lumensynth", "--patch", patch, "--port", str(args.port), "--osc-port", str(args.osc_port),
                *args.app]
     print(f"\n{rate}: starting the app. Its window and your picture will show.", flush=True)
@@ -220,14 +252,19 @@ def play(args, rate, patch, move, work):
     return figures(*(lines_of(logs, n) for n in ("late-frames.log", "present.log", "lumensynth.log")), since), frames
 
 
+def rate_of(text):
+    if not RATE.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"{text!r} isn't a rate such as 30, auto or 30-half-card")
+    return text
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, help="the results folder")
     ap.add_argument("--settings", default=os.path.join(os.environ.get("APPDATA", ""), "MagicLumenSynth"),
                     help="the settings folder to copy (default: yours)")
     ap.add_argument("--patch", help="the patch to play (default: the one last open)")
-    ap.add_argument("--rates", nargs="+", default=["30", "30-card"],
-                    choices=[r + s for r in ("25", "30", "50", "60", "auto") for s in ("", NO_SPARE, CARD)])
+    ap.add_argument("--rates", nargs="+", default=["30-card", "30-half-card"], type=rate_of)
     ap.add_argument("--seconds", type=float, default=120.0, help="seconds counted at each rate")
     ap.add_argument("--move", help="what to move, as instance/parameter (default: the patch's crossfader)")
     ap.add_argument("--port", type=int, default=8775)
@@ -249,10 +286,19 @@ def main(argv=None):
     try:
         patch = shutil.copy2(source, os.path.join(work, "patch.json"))
         for rate in args.rates:
-            card = os.path.join(args.out, f"graphics card {rate}.csv")
+            card, played = os.path.join(args.out, f"graphics card {rate}.csv"), patch
+            if HALF in rate:
+                with open(patch, encoding="utf-8-sig") as file:
+                    doc = json.load(file)
+                print(f"\n{rate}: at half size: {', '.join(halved(doc)) or 'nothing'}", flush=True)
+                played = os.path.join(work, "patch at half size.json")
+                with open(played, "w", encoding="utf-8") as file:
+                    json.dump(doc, file)
             with watching(card) if rate.endswith(CARD) else contextlib.nullcontext():
-                f, frames = play(args, rate, patch, move, work)
+                f, frames = play(args, rate, played, move, work)
             text.append(sentence(rate, f, frames))
+            if rate.endswith(CARD):
+                text[-1] += "\n" + card_sentence(card)
             print(text[-1], flush=True)
     finally:
         with open(os.path.join(args.out, "played itself.txt"), "w", encoding="utf-8") as f:

@@ -1,4 +1,5 @@
 """The laptop test that plays itself (tools/play_itself.py): what it moves, and what it reads from the app's logs."""
+import argparse
 import json
 import os
 import sys
@@ -88,3 +89,29 @@ def test_the_cards_readings_are_kept_while_a_run_plays_and_a_computer_without_th
     with play_itself.watching(path, ("no-such-reader",)):
         pass
     assert "can't be read" in capsys.readouterr().out
+
+
+def test_half_size_goes_on_for_imported_shaders_that_draw_from_nothing_only():
+    def box(i, module, **params):
+        return {"id": i, "module": module, "params": params}
+    patch = {"instances": [box("worms", "isf_cosmic", half_size=False), box("bubbles", "shadertoy_bubbles", half_size=False),
+                           box("melt", "isf_melt", half_size=False), box("circles", "pattern", half_size=False),
+                           box("already", "isf_x", half_size=True), box("cannot", "isf_y")],
+             "wires": [{"from": ["worms", "picture"], "to": ["melt", "picture"]}]}
+    assert play_itself.halved(patch) == ["worms", "bubbles"]
+    assert [i["params"].get("half_size") for i in patch["instances"]] == [True, True, False, False, True, None]
+
+
+def test_the_cards_readings_say_how_warm_it_got_and_when_it_slowed(tmp_path):
+    path, row = tmp_path / "card.csv", "2027/01/01 20:19:{:02d}.000, P0, {} MHz, 5620 MHz, 77 %, 69.00 W, {:.2f}, 0x20\n"
+    path.write_text("timestamp, pstate\n" + "".join(row.format(n, 930 if n in (40, 41) else 1400, 86.4) for n in range(60)))
+    said = play_itself.card_sentence(path)
+    assert "77% busy, 1400 MHz, 69 W, up to 86 C; under three quarters of its clock in 2 of 50 readings, first at 20:19:40" in said
+    path.write_text("".join(row.format(n, 1400, 70) for n in range(60)))
+    assert "never dropped far" in play_itself.card_sentence(path)
+
+
+def test_a_rate_can_say_what_else_differs():
+    assert play_itself.rate_of("30-half-card") == "30-half-card"
+    with pytest.raises(argparse.ArgumentTypeError):
+        play_itself.rate_of("31")
