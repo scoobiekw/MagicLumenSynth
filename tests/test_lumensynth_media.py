@@ -499,8 +499,8 @@ def test_stopping_a_player_while_its_file_opens_never_waits():
     start = time.monotonic()
     player.stop()
     assert time.monotonic() - start < 0.05
-    player._thread.join(1.0)
-    assert not player._thread.is_alive()
+    player.stop(wait=1.0)
+    assert player.ended.is_set()
 
 
 def test_audio_out_wraps_at_the_out_point_as_the_transport_does():

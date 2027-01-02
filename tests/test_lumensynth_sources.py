@@ -753,7 +753,10 @@ def test_an_open_that_fails_off_the_frame_thread_is_tried_again_after_a_while(ct
 
 def test_no_frame_waits_for_a_camera_that_isnt_there_however_often_it_is_tried(monkeypatch):
     """A patch that names a camera which isn't connected: listing the cameras took 20 ms, and every
-    RETRY_AFTER one frame waited for it. Each try here takes 30 ms; the frames' waits are added up."""
+    RETRY_AFTER one frame waited for it. Each try here takes 30 ms; the frames' waits are added up.
+    The computer is busy: a thread takes a tick of Windows' scheduler to begin, and its start() waits for that."""
+    begin = threading.Thread.start
+    monkeypatch.setattr(threading.Thread, "start", lambda self: (time.sleep(0.0156), begin(self))[1])
     monkeypatch.setattr(receives.Receives, "grace", 0.0)        # as in a show
     monkeypatch.setattr(receives, "RETRY_AFTER", 0.0)
     tried, frame_thread = [], threading.get_ident()
