@@ -218,6 +218,7 @@ class MediaService:
     def _open(self, path, fps):
         self._close()
         self.opened, self.playing_now = (path, fps), None
+        self._published = None              # (it holds the Media that was: a long sound's samples)
         self.media = media.open_media(path, fps, blocks=pixel_upload.takes_blocks(self.graph.ctx))
         self.player = media.Player(self.media)
         self.ready, self.uploaded = False, None
@@ -325,7 +326,7 @@ class MediaService:
 
     def reset(self):
         """After the warm-up: play from where a fresh patch would."""
-        self._time = self._held = self._settled = None
+        self._time = self._held = self._settled = self._published = None
         self.transport.restart()
 
     def take_over(self, old):

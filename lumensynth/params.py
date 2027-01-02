@@ -681,10 +681,9 @@ class Values:
         out = dict(self.targets)                # every instance's, every frame: what most of them are, at once
         for pid, g in self.glides.items():      # then the floats, as Glide.value has them
             out[pid] = g.target if g.elapsed >= g.duration else g.value
-        for moved in (self.mods, self.weighed_by):
-            for pid in moved:
-                if pid not in positions:
-                    out[pid] = self.modulated(self.manifest.parameter(pid))
+        for pid in (*self.mods, *self.weighed_by):      # (a copy: the page's poll reads this with no lock held)
+            if pid not in positions:
+                out[pid] = self.modulated(self.manifest.parameter(pid))
         out.update(positions)                   # a rate's is its position
         for pid in self.bends:
             bent = self.bent(self.manifest.parameter(pid))

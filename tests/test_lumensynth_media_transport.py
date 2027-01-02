@@ -4,11 +4,13 @@ headless Host, stepping its time; then the page's transport bar in a headless Ed
 The clip is test_lumensynth_media.py's: 2 s at 10 frames a second, frame n red 10 n. It reaches a
 Video Out through a Mixer's A side, so the Mixer's crossfade takes it on air (0), through a fade, and
 off (1); or through a Bus router, whose Preview keeps it lined up."""
+import gc
 import json
 import os
 import socket
 import sys
 import time
+import weakref
 
 import pytest
 
@@ -254,6 +256,21 @@ def test_a_held_clip_says_where_it_stands_once_and_again_when_that_changes(host,
     tell(host, "bypass", 1)
     play(host, FRAME)
     assert service(host).playing_now["bypassed"]
+
+
+def test_a_clip_replaced_by_one_that_wont_open_is_let_go(host, clip):
+    through_a_mixer(host, file=clip)
+    play(host, 2 * FRAME)
+    was = weakref.ref(service(host).media)
+    assert was() is not None and service(host).playing_now is not None
+    tell(host, "file", "missing.mp4")
+    for _ in range(50):                         # (its player's thread lets go of it as it ends)
+        play(host, FRAME)
+        gc.collect()
+        if was() is None:
+            break
+        time.sleep(0.02)
+    assert was() is None
 
 
 def test_a_synced_clip_off_air_follows_the_tempo_though_nothing_of_its_own_is_set(host, clip):

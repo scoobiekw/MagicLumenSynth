@@ -404,6 +404,26 @@ def test_glide_takes_seconds_on_floats_only(host):
     assert "glide" not in host.patch()["instances"][0] or host.patch()["instances"][0]["glide"] == {}
 
 
+def test_a_modulator_taken_away_or_added_while_the_values_are_read_breaks_nothing(monkeypatch):
+    """The page's poll reads Values.now with no lock held, as a controller may set a modulator."""
+    m = load_manifest(MODULES_DIR / "interference")
+    floats = [p.id for p in m.parameters if p.type == "float" and not p.rate]
+    lfo = {"shape": "sine", "rate": "1", "depth": 0.3}
+    values = Values(m, mods={pid: lfo for pid in floats[:2]})
+    plain, calls = Values.modulated, []
+
+    def meanwhile(self, p, base=None):
+        if not calls:
+            self.put_mod(floats[1], None)
+            self.put_mod(floats[2], lfo)
+            self.put_mod(floats[3], lfo)
+        calls.append(p.id)
+        return plain(self, p, base)
+
+    monkeypatch.setattr(Values, "modulated", meanwhile)
+    assert set(values.now()) == {p.id for p in m.parameters} and len(calls) > 1
+
+
 @pytest.mark.parametrize("folder", sorted(p.parent.name for p in MODULES_DIR.glob("*/manifest.json")))
 def test_every_value_read_at_once_is_the_one_read_by_itself(folder):
     """Values.now (every running instance's, every frame) against current, parameter by parameter: gliding, at rest,
