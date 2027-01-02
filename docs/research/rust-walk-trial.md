@@ -170,16 +170,17 @@ an instance that was written to.
 
 ## Is it right?
 
-On every frame compared, yes; some of this was run before the last changes.
+On every frame compared, yes.
 
 - **The frame comparison** plays today's walk and the trial side by side by hand (faders, modulators, tempo, routers,
   Takes, live edits, undo, renames) and compares every value, uniform sent, hold, order and picture, bit for bit. All 29
   bundled patches at four seeds, 15,930 frames: no differences. That was before the last change to `rust_walk.py`; since
-  then, 24 of them at a fifth seed (3,600 frames; the other five were ended by a memory guard) and seven with the Python
-  compiled (1,050 frames): no differences. The show patch at two seeds (300 frames), with the check on: no differences.
+  then, all 29 at a fifth seed (4,350 frames) and seven with the Python compiled (1,050 frames): no differences. The show
+  patch at two seeds (300 frames), with the check on: no differences. Five of the 29 and the show patch were compared
+  (again) with `main` of 2027-01-01 merged in, and 284 of the app's tests were run on the trial there: all pass.
 - **The parameters alone**: every bundled module's, 300 frames each of random writes, modulators, Ranges, tempos and odd
-  time steps, equal to the last bit and of the same type (`tests/test_rust_walk.py`, 65 tests, all passing when last
-  run, which was before the last change to `rust_walk.py`).
+  time steps, equal to the last bit and of the same type (`tests/test_rust_walk.py`, 65 tests, all
+  passing).
 - **The app's own tests** of the graph, the parameters and what uses them, with the trial switched on and `graph.py`
   asked the same questions on every frame: 3,538 pass in 108 files. Four fail, all in `test_lumensynth_frame_log.py`:
   they slow a module down by patching `Graph._run`, which the Rust walk doesn't pass through. With the delay put into

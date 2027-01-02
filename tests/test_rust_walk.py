@@ -25,6 +25,7 @@ import walk_compare  # noqa: E402
 from gl_context import standalone_context  # noqa: E402
 from lumensynth import Host  # noqa: E402
 from lumensynth import rust_walk  # noqa: E402
+from lumensynth.screens import Handover  # noqa: E402
 
 MODULES = os.path.join(os.path.dirname(params.__file__), "modules")
 MANIFESTS = [load_manifest(f).grown(["input1", "input2"], ["output1", "output2"])
@@ -152,6 +153,9 @@ def ctx():
 
 class Screens:
     """Displays with nothing on them: no window opens (Host.sends.screens)."""
+
+    def __init__(self):
+        self.handover = Handover()
 
     def __getattr__(self, name):
         return lambda *args, **kwargs: {}
