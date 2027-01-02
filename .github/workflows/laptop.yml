@@ -4,6 +4,7 @@
 #   laptop/all-...    build the exe, put it on the laptop, check that it starts, then the app plays itself
 #   laptop/exe-...    the same without the playing
 #   laptop/play-...   the app plays itself from this commit's code, no exe
+#   laptop/script-... the branch's own tools/on_laptop.py, with the app's packages, no exe
 #   laptop/build-...  the exe alone: the laptop isn't used
 #
 # The laptop is a self-hosted runner with a label of its own, so the Tests workflow never lands on it, and it never
@@ -26,7 +27,7 @@ concurrency:
 jobs:
   build:
     name: Build the exe
-    if: ${{ !startsWith(github.ref_name, 'laptop/play-') }}
+    if: ${{ !startsWith(github.ref_name, 'laptop/play-') && !startsWith(github.ref_name, 'laptop/script-') }}
     runs-on: windows-latest     # GitHub's, so neither PC is busy with it
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +68,8 @@ jobs:
         run: |
           $more = @()
           if (Test-Path from-build\MagicLumenSynth.exe) { $more += @("-Exe", "from-build\MagicLumenSynth.exe") }
-          if (-not $env:GITHUB_REF_NAME.StartsWith("laptop/exe-")) { $more += "-Play" }
+          if ($env:GITHUB_REF_NAME.StartsWith("laptop/script-")) { $more += "-Script" }
+          elseif (-not $env:GITHUB_REF_NAME.StartsWith("laptop/exe-")) { $more += "-Play" }
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\laptop_job.ps1 -Commit $env:GITHUB_SHA -Results results.bin @more
           exit $LASTEXITCODE
 

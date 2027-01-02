@@ -8,6 +8,7 @@ param(
     [string]$Exe = "",           # the new exe, if there is one
     [string]$Commit = "",
     [switch]$Play,               # let the app play itself
+    [switch]$Script,             # run the branch's tools/on_laptop.py
     [string]$Results = "results.bin",
     [double]$Idle = 5,           # minutes nobody has touched it
     [double]$Wait = 20,          # minutes to wait for that
@@ -87,6 +88,11 @@ try {
             $failed = $true
         } else { Write-Host "The new exe is on the laptop and starts." }
         Remove-Item Env:LUMENSYNTH_CONFIG_DIR
+    }
+    if ($Script) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "laptop_test.ps1") -Only 8 -NoAsk -Root $Root -Out (Join-Path $out "test") *> (Join-Path $out "test's messages.txt")
+        if ($LASTEXITCODE) { Write-Host "The script failed."; $failed = $true } else { Write-Host "The script ran to the end." }
+        Remove-Item (Join-Path $out "test.zip") -ErrorAction SilentlyContinue
     }
     if ($Play) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "laptop_test.ps1") -Only 7 -NoAsk -Root $Root -Out (Join-Path $out "test") *> (Join-Path $out "test's messages.txt")

@@ -73,3 +73,53 @@ def test_a_laptop_that_is_away_ends_the_run(monkeypatch):
     monkeypatch.setattr(laptop.time, "monotonic", lambda: next(clock))
     assert laptop.follow("laptop/play-1", away=30) == (7, "the laptop didn't take it")
     assert ("actions/runs/7/cancel", "-X", "POST") in asked
+
+
+@windows
+def test_one_session_at_a_time_has_the_laptop(tmp_path, monkeypatch, capsys):
+    """GitHub keeps one run waiting and drops the others, so the next isn't sent before the last is done."""
+    lock, first = str(tmp_path / "link" / "turn.lock"), None
+
+    def sleep(seconds):
+        nonlocal first
+        assert first is not None, "it waited for nobody"
+        first.__exit__(None, None, None)            # the other session's run is done
+        first = None
+    monkeypatch.setattr(laptop.time, "sleep", sleep)
+    with laptop.turn(lock):
+        pass
+    first = laptop.turn(lock)
+    first.__enter__()
+    with laptop.turn(lock):
+        assert first is None
+    assert capsys.readouterr().out.count("another session has the laptop") == 1
+
+
+def test_nothing_is_sent_until_the_laptop_is_there(monkeypatch):
+    seen = iter([None, {"status": "offline"}, {"status": "online"}])
+    monkeypatch.setattr(laptop, "laptop", lambda: next(seen))
+    monkeypatch.setattr(laptop.time, "sleep", lambda s: None)
+    assert laptop.come(1.0)
+    monkeypatch.setattr(laptop, "laptop", lambda: {"status": "offline"})
+    assert not laptop.come(0.0)
+
+
+@windows
+@pytest.mark.parametrize("code, ended", [(0, 0), (3, 1)])
+def test_a_branchs_own_script_runs_with_a_folder_and_the_patch(tmp_path, code, ended):
+    root, work, out, here = (tmp_path / n for n in ("code", "work", "out", "computer"))
+    for folder in (root / "tools", root / "requirements", here):
+        folder.mkdir(parents=True)
+    (root / "requirements" / "app-windows.txt").write_text("", encoding="utf-8")
+    (root / "tools" / "on_laptop.py").write_text(
+        "import os, sys\nout, patch = sys.argv[1:]\nprint('the patch is', os.path.basename(patch))\n"
+        f"open(os.path.join(out, 'figures.txt'), 'w').write('1.5 ms')\nsys.exit({code})\n", encoding="utf-8")
+    subprocess.run([sys.executable, "-m", "venv", str(work / "python")], check=True)
+    script = os.path.join(ROOT, "tools", "laptop_test.ps1")
+    # no clipboard: a failure is put on it for whoever sits there
+    command = f"function Set-Clipboard {{ }}; & '{script}' -Only 8 -NoAsk -Root '{root}' -Work '{work}' -Out '{out}' -Settings '{here}'; exit $LASTEXITCODE"
+    done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command], capture_output=True, text=True,
+                          env={**os.environ, "LOCALAPPDATA": str(here)})
+    assert done.returncode == ended, done.stdout + done.stderr
+    assert (out / "script" / "figures.txt").read_text() == "1.5 ms"
+    assert "the patch is last_patch.json" in done.stdout

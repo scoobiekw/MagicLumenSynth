@@ -56,7 +56,7 @@ function Invoke-Program($exe, $arguments, $log) {
 function Invoke-Step($number, $name, $body) {
     # A step that fails says why and the next one still runs.
     if ($Only -and $Only -ne $number) { return }
-    $name = "Step $number of 7: $name"
+    $name = "Step $number$(if ($number -le 7) { ' of 7' }): $name"
     Write-Step $name
     try { & $body } catch {
         Write-Host "This step stopped: $($_.Exception.Message)" -ForegroundColor Yellow
@@ -335,6 +335,24 @@ Invoke-Step 7 "the app playing itself" {
     if ($Ended) { throw "the app didn't play to the end (see above)" }
 }
 
+Invoke-Step 8 "a script of this branch's own" {
+    # tools/on_laptop.py <folder for its results> <this computer's patch>: started by tools/laptop.py script
+    if ($Only -ne 8) { Write-Host "Only when asked for: -Only 8"; return }
+    $run = Join-Path $Work "python\Scripts\python.exe"
+    if (-not (Test-Path $run)) { throw "step 4 has to work first: it installs the Python this uses" }
+    if (Get-AppProcess) { throw "LumenSynth is open: close it first" }
+    $root = Update-Code
+    Invoke-Program $run @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r",
+        (Join-Path $root "requirements\app-windows.txt")) (Join-Path $Out "install.txt")
+    if ($Ended) { throw "the packages didn't install (see above)" }
+    $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
+    $env:PYTHONUNBUFFERED = "1"
+    $own = Join-Path $Out "script"
+    New-Item -ItemType Directory -Force $own | Out-Null
+    Invoke-Program $run @((Join-Path $root "tools\on_laptop.py"), $own, (Join-Path $Settings "last_patch.json")) (Join-Path $Out "script.txt")
+    if ($Ended) { throw "the script failed (see above)" }
+}
+
 Write-Step "Finished"
 if ($Problems) {
     Write-Host "Something didn't work:" -ForegroundColor Yellow
@@ -348,7 +366,7 @@ Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $result -Force
 $dropbox = $null                         # the user's own Dropbox folder, when it syncs on this computer
 $info = Join-Path $env:LOCALAPPDATA "Dropbox\info.json"
 if (Test-Path $info) { $dropbox = (Get-Content $info -Raw | ConvertFrom-Json).personal.path }
-if ($dropbox -and (Test-Path $dropbox)) {
+if ($dropbox -and -not $Root -and (Test-Path $dropbox)) {        # a job from the other PC brings its results back itself
     Copy-Item $result $dropbox -Force
     Write-Host "Done. The results are in your Dropbox folder too: $dropbox" -ForegroundColor Green
 }
