@@ -21,6 +21,10 @@ ms ahead). The frames Rust draws are the same as today's, bit for bit, on every 
 **It removes no late frames on this PC, where there were none to remove.** What can make a frame late is Python being held
 up, which no faster walk changes: that is step 2's.
 
+**All of it was measured on a desktop PC.** What counts for a show is the show laptop, where dropped frames have been
+seen and where the processor and the card are slower. The same measurement is ready to run there and hasn't yet, so read
+the savings and the late frames here as a first look, not as what a show gets.
+
 ## The figures
 
 The show patch: 119 instances, 2,070 parameters, 1920x1080 at 30 fps, its Full Screen as a Video Out over Spout, two
