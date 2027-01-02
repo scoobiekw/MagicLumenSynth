@@ -769,6 +769,16 @@ def test_a_window_shows_each_frame_it_is_sent_once_and_in_turn(sender_and_window
     assert w.turn() == (7, 70)                      # the newest
 
 
+def test_a_window_connects_to_both_its_senders_before_it_misses_a_frame(sender_and_window):
+    w = sender_and_window
+    for grey in (10, 20):
+        w.send(grey)
+        assert w.turn()[1] == grey
+    assert len(w._receivers) == len(w._sizes) == 2
+    w.send(30), w.send(40)
+    assert w.turn() == (3, 30) and w.turn() == (4, 40)
+
+
 def test_a_window_follows_its_senders_size_and_keeps_the_last_picture_when_it_stops(sender_and_window):
     w = sender_and_window
     for grey in range(10, 90, 10):

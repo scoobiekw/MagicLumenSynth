@@ -665,6 +665,8 @@ class _Window:
             self._spend(self.waiting.clear())
             self.frame = None
             return
+        for sender in [s for s, n in list(held.items()) if n is not None and n <= self._got and s not in self._sizes]:
+            self._spend([self._fetch(sender)])              # connecting takes long: now, not at the first late turn
         for frame, sender in sorted((n, s) for s, n in list(held.items()) if n is not None and n > self._got):
             if frame <= self._got:                          # both hold it
                 continue
