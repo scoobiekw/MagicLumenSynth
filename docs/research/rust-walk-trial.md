@@ -6,7 +6,7 @@ uniforms) in Rust, with Python still making every OpenGL call. It is off by defa
 was changed. The questions: is it worth keeping, and worth going on to step 2 (drawing on a thread of Rust's own)?
 
 **Decided by the maintainer, 2027-01-01: step 1 is kept, as the base for step 2.** It stays on its branch and isn't
-merged by itself. Whether to build step 2 is open.
+merged by itself. Step 2 is to be planned next if the show laptop's figures agree with these. Building it is open.
 
 It follows [performance-review.md](performance-review.md) and the throwaway Python prototype after it, the "kept walk",
 which keeps its answers until something changes them.
