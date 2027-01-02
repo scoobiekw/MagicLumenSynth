@@ -5,6 +5,9 @@ The patch's "cue_lists" field holds its cue lists. This version plays the first:
     [{"id": 1, "cues": [{"id": 1, "media": "media1", "end": "next"},
                         {"id": 2, "media": "media2", "end": "loop", "name": "Loop"}]}]
 - media: the instance id of the Media it plays;
+- router: the instance id of the Bus router it plays on, once one was picked (scoobiekw/MagicLumenSynth#995).
+  Without it that is the only one its Media's wires reach; a cue with several to pick from, or with
+  one picked that its Media isn't wired to, plays and cuts nothing, and the pane says so;
 - end: what happens at the end of the clip (ENDS): the "next" cue starts, it goes round ("loop"),
   or it stays on its last frame ("hold", as "next" does on the last cue);
 - name: what the Cues pane calls it, if not its Media's name; id: which cue it is while the list is
@@ -17,9 +20,10 @@ first, a cue that plays no Media (Go passes over it), another `end` (held) and a
 field was a flat "cues" list in the test builds of 2026-12-31: one is read as the first list.
 
 It has no part in the modules. It works them as a hand would, through what they already have: a
-Media's `loop`, `off_air` and Restart, and the `program` of the Bus router its picture reaches (cue_deck.py):
-- a cue starting plays its Media from its start and cuts it to Program on that same frame, not
-  waiting for the Bus router's quantize;
+Media's `loop`, `off_air` and Restart, and the `program` of its Bus router (cue_deck.py):
+- a cue starting plays its Media from its start and cuts its Bus router to it on that same frame, not
+  waiting for the Bus router's quantize. It cuts no other, and changes no Matrix on the way: the input
+  is the one a Matrix output brings the clip to at that moment, and where none does nothing is cut;
 - the next cue's Media waits off air at its first frame, already decoded (off_air "stop"), and so
   does one the list has left;
 - a Bus router cut by hand to a cue's input (its button, on the page or a controller) starts that
@@ -54,6 +58,7 @@ ID = "cues"                         # the id the host's addresses take
 ADDRESS = "/lumensynth/cues/"
 SET = "set_cues"
 OPS = (SET,)
+INSTANCES = ("media", "router")     # a cue's keys that name an instance
 ENDS = ("next", "loop", "hold")
 END_NAMES = {"next": "Next cue", "loop": "Loop", "hold": "Hold last frame"}     # as the pane lists them
 TRIGGERS = {"go": "Go", "back": "Back", "reset": "Reset"}                       # and what fires them
@@ -90,6 +95,8 @@ def _read(cue):
     name = out.pop("name", None)
     if isinstance(name, str) and name.strip():
         out["name"] = name.strip()
+    if plays(out) and not (isinstance(out.get("router"), str) and out["router"]):
+        out.pop("router", None)
     return out
 
 
@@ -130,7 +137,7 @@ def apply(patch, edit, find_instance):
         if read is None or not (plays(read) and read.get("end") in ENDS or _same(read, was.get(read.get("id")))):
             raise ManifestError(f"a cue is a Media and what happens at its end ({', '.join(ENDS)}), not {cue!r}")
         if plays(read):
-            read["media"] = find_instance(patch, read["media"])
+            read.update({key: find_instance(patch, read[key]) for key in INSTANCES if key in read})
         cues.append(read)
     found = copy.deepcopy(lists(patch)) or [{"id": 1}]
     found[0]["cues"] = cues
@@ -144,18 +151,23 @@ def _same(cue, was):
 
 def prune(patch):
     """Keep the cues in step with the patch's instances (after every edit batch, and when a patch
-    loads): one that isn't a cue, or whose Media went, goes; none left takes the field away."""
+    loads): one that isn't a cue, or whose Media went, goes; none left takes the field away. One
+    whose Bus router went stays, with none picked."""
     if FIELD not in patch and OLD_FIELD not in patch:
         return patch
     here = {i["id"] for i in patch.get("instances", [])}
-    _keep(patch, [{**x, "cues": [c for c in map(_read, x["cues"]) if c is not None and (not plays(c) or c["media"] in here)]}
-                  for x in lists(patch)])
+    found = [{**x, "cues": [c for c in map(_read, x["cues"]) if c is not None and (not plays(c) or c["media"] in here)]}
+             for x in lists(patch)]
+    for cue in (c for x in found for c in x["cues"] if plays(c)):
+        if cue.get("router") not in here:
+            cue.pop("router", None)
+    _keep(patch, found)
     return patch
 
 
 def rename(found, old, new):
     """The cue lists `found` (a copy) with instance id `old` renamed `new`."""
-    return [{**x, "cues": [{**c, "media": new} if c.get("media") == old else c for c in x["cues"]]} for x in found]
+    return [{**x, "cues": [{**c, **{key: new for key in INSTANCES if c.get(key) == old}} for c in x["cues"]]} for x in found]
 
 
 def label(edits):
@@ -175,6 +187,7 @@ class CueList:
         """None running: the next Go starts the first cue."""
         self.current = None         # the running cue's id
         self.playing = None         # the Media it started: the cue may be given another while it runs
+        self.where = (None, None)   # and the Bus router and input it was cut to (Deck.start), for the same reason
         self.at = -1                # its place when it started: where Go carries on if it is removed
         self.wanted = None          # the id of the cue to start on the next frame
 
@@ -234,7 +247,7 @@ class CueList:
         router's restart_same on says it had another: host.CUT_AGAIN)."""
         to, at = None, self.place(cues)
         for router, was, now in cuts:
-            on = [n for n, c in enumerate(cues) if plays(c) and deck.on(c["media"], router, now)]
+            on = [n for n, c in enumerate(cues) if plays(c) and deck.on(c["media"], router, now, c.get("router"))]
             if on and (was != now or at not in on):
                 to = on[0]
         return to
@@ -249,17 +262,18 @@ class CueList:
         gone = at is None and self.current is not None
         if gone:                                # removed from the list: its id may come round again
             self.current = self.playing = None
+            self.where = (None, None)
         if to is None and cuts:
             to = self.launched(cues, cuts, deck)
         after = self.next(cues)
         if to is None and at is not None and cues[at].get("end") == "next" and after is not None:
-            if deck.over(self.playing, dt) and deck.can_show(cues[after]["media"]):
+            if deck.over(self.playing, dt, self.where) and deck.can_show(cues[after]["media"]):
                 to = after
         if to is not None:
             playing, leaving = cues[to]["media"], self.playing
             if leaving is not None and leaving != playing:
                 deck.line_up(leaving)
-            deck.start(playing)
+            self.where = deck.start(playing, cues[to].get("router"))
             self.current, self.playing, self.at = cues[to]["id"], playing, to
             at = to
         if at is not None:
@@ -273,6 +287,8 @@ class CueList:
         """The instance `old` is called `new` now."""
         if self.playing == old:
             self.playing = new
+        if self.where[0] == old:
+            self.where = (new, self.where[1])
 
     def controls(self, cues):
         """[(address, [args])] for feedback."""

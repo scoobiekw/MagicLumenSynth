@@ -56,8 +56,9 @@ class FakeDeck:
     def __init__(self):
         self.did, self.finished, self.broken = [], set(), set()
 
-    def start(self, media):
+    def start(self, media, picked=None):
         self.did.append(("start", media))
+        return picked or "r", "abc".index(media) + 1
 
     def line_up(self, media):
         self.did.append(("line up", media))
@@ -65,10 +66,10 @@ class FakeDeck:
     def go_round(self, media, on):
         self.did.append(("loop" if on else "once", media))
 
-    def on(self, media, router, n):
-        return (router, n) == ("r", "abc".index(media) + 1)
+    def on(self, media, router, n, picked=None):
+        return (router, n) == (picked or "r", "abc".index(media) + 1)
 
-    def over(self, media, dt):
+    def over(self, media, dt, where):
         return media in self.finished
 
     def can_show(self, media):
@@ -167,6 +168,20 @@ def test_the_edit_sets_the_whole_list_numbers_new_cues_and_refuses_what_isnt_one
 def test_removing_a_media_takes_its_cues():
     patch = rig(cues=[{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}])
     assert edits.apply(patch, [{"op": "remove_instance", "id": "m1"}])["cue_lists"] == [{"id": 1, "cues": [{"id": 2, "media": "m2", "end": "loop"}]}]
+
+
+def test_a_cue_names_the_bus_router_picked_for_it_until_that_goes():
+    patch = rig()
+    patch["instances"].append({"id": "r2", "module": "router"})
+    picked = edits.apply(patch, [{"op": "set_cues", "cues": [{"media": "m1", "router": "R2", "end": "next"}, {"media": "m2", "router": "", "end": "loop"}]}])
+    listed = [{"id": 1, "media": "m1", "router": "r2", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}]
+    assert picked["cue_lists"] == [{"id": 1, "cues": listed}] and cues.prune(dict(picked))["cue_lists"] == picked["cue_lists"]
+    with pytest.raises(ManifestError):
+        edits.apply(patch, [{"op": "set_cues", "cues": [{"media": "m1", "router": "r9", "end": "next"}]}])
+    assert cues.rename(picked["cue_lists"], "r2", "side_b")[0]["cues"][0]["router"] == "side_b"
+    without = edits.apply(picked, [{"op": "remove_instance", "id": "r2"}])
+    assert without["cue_lists"] == [{"id": 1, "cues": [{"id": 1, "media": "m1", "end": "next"}, listed[1]]}]
+    assert graph_history.restore(without, picked)["cue_lists"] == picked["cue_lists"]
 
 
 def test_the_flat_list_of_the_first_test_builds_is_read_as_the_first_list():
@@ -302,9 +317,45 @@ def tell(host, address, *args):
     return host.apply_control_message(address, list(args))
 
 
-def test_an_intro_runs_straight_into_a_loop_with_no_frame_missed_or_held(host, clips):
-    """Every host frame's picture, from Go: five of each of the intro's frames, then the loop's round and round."""
-    show(host, clips)
+def behind_a_matrix(*listed, shows=(0, 1, 2, 1)):
+    """The two clips through a Matrix to two Bus routers: its outputs 1 and 2 are r1's inputs, 3 and 4 r2's.
+    `shows`: what each output shows, 1 the intro, 2 the loop. Both Bus routers stand on their empty input 3."""
+    patch = two_routers(*listed)
+    patch["instances"].append({"id": "mx", "name": "Sources", "module": "matrix",
+                               "params": {"quantize": "immediate", **{f"output{n}": i for n, i in enumerate(shows, 1)}}})
+    patch["wires"] = wires("m1.picture mx.input1", "m2.picture mx.input2", "mx.output1 r1.input1", "mx.output2 r1.input2",
+                           "mx.output3 r2.input1", "mx.output4 r2.input2", "r1.program out1.picture")
+    return patch
+
+
+def two_routers(*listed):
+    """The two clips straight into two Bus routers, Side A (r1) and Side B (r2), each on its empty input 3."""
+    patch = rig(cue_lists=[{"id": 1, "cues": list(listed)}])
+    patch["instances"][3].update(name="Side A", params={"program": 3, "quantize": "immediate"})
+    patch["instances"].append({"id": "r2", "name": "Side B", "module": "router", "params": {"program": 3, "quantize": "immediate"}})
+    patch["wires"] = wires("m1.picture r1.input1", "m2.picture r1.input2", "m1.picture r2.input1", "m2.picture r2.input2",
+                           "r1.program out1.picture")
+    return patch
+
+
+def wires(*listed):
+    return [{"from": a.split("."), "to": b.split(".")} for a, b in map(str.split, listed)]
+
+
+def programs(host):
+    return value(host, "r1", "program"), value(host, "r2", "program")
+
+
+def problems(host):
+    return [c["problem"] for c in host.cues()["cues"]]
+
+
+@pytest.mark.parametrize("matrix", [False, True])
+def test_an_intro_runs_straight_into_a_loop_with_no_frame_missed_or_held(host, clips, matrix):
+    """Every host frame's picture, from Go: five of each of the intro's frames, then the loop's round and
+    round. Straight into one Bus router, and through a Matrix that brings the loop to its input 1."""
+    show(host, clips, behind_a_matrix({"id": 1, "media": "m1", "router": "r1", "end": "next"},
+                                      {"id": 2, "media": "m2", "router": "r1", "end": "loop"}, shows=(2, 1, 0, 0)) if matrix else None)
     assert picture(host) is None and host.cues()["next"] == 1
     decoded(host, "m1")                                 # waiting at its first frame, ready
     assert tell(host, GO)
@@ -323,7 +374,7 @@ def test_an_intro_runs_straight_into_a_loop_with_no_frame_missed_or_held(host, c
     assert [shown for shown, _ in runs] == want
     assert all(4 <= held <= 6 for _, held in runs)      # five, but for a time that rounds to a frame's edge
     assert host.cues()["current"] == 2 and host.cues()["next"] == 0
-    assert value(host, "r1", "program") == 2
+    assert value(host, "r1", "program") == (1 if matrix else 2)
 
 
 def test_the_operator_is_never_cut_away_from_and_a_missing_clip_holds_the_last_frame(host, clips):
@@ -380,6 +431,110 @@ def test_its_picture_is_found_through_an_effect_and_one_wired_nowhere_says_so(ho
     tell(host, GO)
     step(host, 1)
     assert value(host, "r1", "program") == 2
+
+
+def test_through_a_matrix_a_cue_cuts_only_its_own_bus_router_to_the_input_that_carries_the_clip(host, clips):
+    """(The flat list cut every Bus router behind the Matrix, each to its lowest input wired from it.)"""
+    show(host, clips, behind_a_matrix({"id": 1, "media": "m1", "router": "r1", "end": "next"}, {"id": 2, "media": "m2", "router": "r2", "end": "loop"}))
+    decoded(host, "m1")
+    tell(host, GO)
+    step(host, 1)
+    assert programs(host) == (2, 3) and picture(host) == ("intro", 0)
+    step(host, 5 * INTRO + 1)
+    assert host.cues()["current"] == 2 and programs(host) == (2, 1)
+    assert [value(host, "mx", f"output{n}") for n in (1, 2, 3, 4)] == [0, 1, 2, 1] and problems(host) == [None, None]
+
+
+def test_a_cue_whose_clip_no_matrix_output_carries_is_marked_and_cuts_nothing_until_one_does(host, clips):
+    show(host, clips, behind_a_matrix({"id": 1, "media": "m2", "router": "r1", "end": "next"}, {"id": 2, "media": "m1", "router": "r1", "end": "loop"}))
+    assert problems(host) == ["No Matrix output sends it to Side A now: it plays, but nothing is cut", None]
+    tell(host, GO)
+    step(host, 5 * LOOP + 10)                           # it plays to its end, and waits there: it isn't on Program
+    assert host.cues()["current"] == 1 and host.cues()["remaining"] == 0 and programs(host) == (3, 3)
+    tell(host, "/lumensynth/mx/output1", 2)
+    step(host, 2)
+    assert problems(host) == [None, None] and host.cues()["current"] == 1 and programs(host) == (3, 3)
+    tell(host, GOTO, 1)
+    step(host, 1)
+    assert programs(host) == (1, 3)                     # started again, it goes to the input that carries it now
+
+
+def test_a_clip_sent_elsewhere_by_the_matrix_as_it_plays_is_off_program_and_one_sent_twice_isnt(host, clips):
+    listed = {"id": 1, "media": "m1", "router": "r1", "end": "next"}, {"id": 2, "media": "m2", "router": "r1", "end": "loop"}
+    for shows, current in (({"output2": 0}, 1), ({"output1": 1}, 2)):       # taken off; on input 1 as well as 2, where it was cut to
+        show(host, clips, behind_a_matrix(*listed))
+        tell(host, GO)
+        step(host, 10)
+        for port, n in shows.items():
+            tell(host, f"/lumensynth/mx/{port}", n)
+        step(host, 5 * INTRO)
+        assert host.cues()["current"] == current and value(host, "r2", "program") == 3
+
+
+def test_a_cue_that_reaches_several_bus_routers_cuts_none_until_one_is_picked_and_then_only_that(host, clips):
+    show(host, clips, two_routers({"id": 1, "media": "m1", "end": "loop"}, {"id": 2, "media": "m2", "router": "r2", "end": "loop"}))
+    assert host.cues()["routers"] == {"m1": ["r1", "r2"], "m2": ["r1", "r2"]}
+    assert problems(host) == ["It can play on several Bus routers: pick one. Until then it plays, but nothing is cut", None]
+    tell(host, GO)
+    step(host, 10)
+    assert host.cues()["current"] == 1 and host.cues()["remaining"] < 0.85 and programs(host) == (3, 3)
+    host.apply_edits([{"op": "set_cues", "cues": [{"id": 1, "media": "m1", "router": "r1", "end": "loop"}, {"id": 2, "media": "m2", "router": "r2", "end": "loop"}]}])
+    assert problems(host) == [None, None]
+    tell(host, GOTO, 1)
+    step(host, 1)
+    assert programs(host) == (1, 3)
+    tell(host, GO)
+    step(host, 1)
+    assert programs(host) == (1, 2)                     # what the first left on Side A stays there
+
+
+def test_a_cue_isnt_moved_to_another_bus_router_when_the_picked_one_is_unwired(host, clips):
+    patch = two_routers({"id": 1, "media": "m1", "router": "r2", "end": "loop"})
+    patch["wires"] = [w for w in patch["wires"] if w["to"] != ["r2", "input1"]]
+    show(host, clips, patch)
+    assert problems(host) == ["Not wired to Side B, the Bus router picked: it plays, but nothing is cut"]
+    tell(host, GO)
+    step(host, 1)
+    assert host.cues()["current"] == 1 and programs(host) == (3, 3)
+
+
+def test_only_the_button_of_its_own_bus_router_starts_a_cue(host, clips):
+    show(host, clips, two_routers({"id": 1, "media": "m1", "router": "r1", "end": "next"}, {"id": 2, "media": "m2", "router": "r1", "end": "loop"}))
+    tell(host, "/lumensynth/r2/program", 1)
+    step(host, 1)
+    assert host.cues()["current"] == 0 and programs(host) == (3, 1)
+    assert pressed(host, 1) == 1 and programs(host) == (1, 1)
+
+
+def test_a_running_cue_goes_on_from_the_bus_router_it_started_on_though_that_is_renamed_or_another_picked(host, clips):
+    listed = [{"id": 1, "media": "m1", "router": "r1", "end": "next"}, {"id": 2, "media": "m2", "router": "r1", "end": "loop"}]
+    show(host, clips, two_routers(*listed))
+    tell(host, GO)
+    step(host, 10)
+    host.rename_instance("r1", "side_a")
+    saved = host.patch()["cue_lists"][0]["cues"]
+    assert saved == [{**c, "router": "side_a"} for c in listed]
+    host.apply_edits([{"op": "set_cues", "cues": [{**saved[0], "router": "r2"}, saved[1]]}])
+    step(host, 5 * INTRO)
+    assert host.cues()["current"] == 2 and value(host, "side_a", "program") == 2 and value(host, "r2", "program") == 3
+
+
+def test_a_pick_is_one_step_of_undo_and_goes_with_its_bus_router(host, clips):
+    listed = [{"id": 1, "media": "m1", "end": "next"}, {"id": 2, "media": "m2", "end": "loop"}]
+    show(host, clips, two_routers(*listed))
+    picked = [{**listed[0], "router": "r2"}, listed[1]]
+    host.apply_edits([{"op": "set_cues", "cues": picked}])
+    assert host.patch()["cue_lists"][0]["cues"] == picked
+    host.undo()
+    assert host.patch()["cue_lists"][0]["cues"] == listed
+    host.redo()
+    host.apply_edits([{"op": "remove_instance", "id": "r2"}])
+    assert host.patch()["cue_lists"][0]["cues"] == listed and problems(host) == [None, None]     # one left: found by itself
+    tell(host, GO)
+    step(host, 1)
+    assert value(host, "r1", "program") == 1
+    host.undo()
+    assert host.patch()["cue_lists"][0]["cues"] == picked
 
 
 def test_nothing_runs_until_go_and_a_patch_without_cues_is_as_it_was(host, clips):
@@ -571,6 +726,18 @@ def test_the_pane_builds_the_list_and_go_runs_the_intro_into_the_loop(tmp_path, 
             until(page, marks, "RUNNING,NEXT")
             page.evaluate("document.querySelector('#cues button[title^=\\'Remove this cue\\']').click()")
             until(page, marks, "NEXT")
+            # a clip that reaches two Bus routers: one is picked in its row, which is marked until then
+            two = two_routers({"id": 1, "media": "m1", "end": "next"})
+            two["instances"][:2] = patch["instances"][:2]       # with their files
+            (tmp_path / "two.json").write_text(json.dumps(two), encoding="utf-8")
+            assert app.open_patch_file(str(tmp_path / "two.json"))["ok"]
+            picker = "[...document.querySelectorAll('#cues select.router')].map(s => [...s.options].map(o => o.textContent + (o.selected ? '*' : '')).join()).join('|')"
+            until(page, picker, "Pick a Bus router*,Side A,Side B")
+            until(page, "document.querySelector('#cues .problem').textContent.includes('pick one')", True)
+            page.evaluate("(() => { const s = document.querySelector('#cues select.router'); s.value = 'r2'; s.onchange(); })()")
+            until(page, picker, "Side A,Side B*")
+            until(page, "document.querySelector('#cues .problem').textContent", "")
+            assert app.host.patch()["cue_lists"][0]["cues"] == [{"id": 1, "media": "m1", "router": "r2", "end": "next"}]
             # a list a newer version saved: what this one can't play shows, kept, with nothing to change in it
             (tmp_path / "newer.json").write_text(json.dumps({**patch, "cue_lists": newer()}), encoding="utf-8")
             assert app.open_patch_file(str(tmp_path / "newer.json"))["ok"]

@@ -1,14 +1,17 @@
 "use strict";
 // The Cues pane (layout "cues"; View > Cues shows it): the patch's cue list (cues.py), played with
-// Go. A cue names a Media and what happens at its end. The host runs the list and says which cue is
-// running and which is next (state's "cues"); an edit here sends the whole list as it is to be.
+// Go. A cue names a Media, the Bus router it plays on where its Media reaches several, and what
+// happens at its end. The host runs the list and says which cue is running, which is next and which
+// Bus routers each Media reaches (state's "cues"); an edit here sends the whole list as it is to be.
 const cuesPanel = (() => {
   let box = null, list, go, back, reset, now, add, msg, sig = "", rows = [], doc = {cues: []};
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const fire = (word, ...args) => send(CFG.cues.address + word, ...args);
   const media = s => (s.instances || []).filter(i => i.media);
   const fileOf = i => { const p = i.params.find(p => p.id === i.names_file); return p && p.value ? String(p.value).replace(/"/g, "").split(/[\\/]/).pop() : ""; };
-  const nameOf = (s, c) => c.name || ((s.instances || []).find(i => i.id === c.media) || {name: c.media || "A newer version's cue"}).name;
+  const called = (s, id) => ((s.instances || []).find(i => i.id === id) || {name: id}).name;
+  const nameOf = (s, c) => c.name || (c.media ? called(s, c.media) : "A newer version's cue");
+  const reached = id => (doc.routers || {})[id] || [];      // the Bus routers a Media reaches
   const time = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   async function set(change) {
     const cues = doc.cues.map(({problem, ...c}) => c);
@@ -70,7 +73,16 @@ const cuesPanel = (() => {
       name.onchange = () => set(cues => { cues[i].name = name.value; });
       const which = el("select", {title: "The Media it plays"});
       for (const m of media(s)) which.append(new Option(m.name + (fileOf(m) ? ` (${fileOf(m)})` : ""), m.id, false, m.id === c.media));
-      which.onchange = () => set(cues => { cues[i].media = which.value; });
+      which.onchange = () => set(cues => {
+        cues[i].media = which.value;
+        if (!reached(which.value).includes(cues[i].router)) delete cues[i].router;      // picked for the Media before
+      });
+      const routers = reached(c.media), on = el("select", {className: "router", title: "The Bus router it plays on. Starting the cue cuts that one and no other"});
+      if (!c.router) on.append(new Option("Pick a Bus router", "", true, true));
+      for (const id of routers) on.append(new Option(called(s, id), id, false, id === c.router));
+      if (c.router && !routers.includes(c.router)) on.append(new Option(`${called(s, c.router)} (not wired)`, c.router, true, true));
+      on.onchange = () => set(cues => { cues[i].router = on.value; });
+      const choice = routers.length > 1 || (c.router && !routers.includes(c.router));
       const end = el("select", {className: "end", title: "What happens at the end of the clip"});
       const ends = CFG.cues.ends;
       for (const [id, label] of Object.entries(c.end in ends ? ends : {...ends, [c.end]: `${ends.hold} (${c.end})`})) end.append(new Option(label, id, false, id === c.end));
@@ -84,7 +96,7 @@ const cuesPanel = (() => {
       gone.onclick = () => set(cues => { cues.splice(i, 1); });
       const problem = el("div", {className: "problem"});
       const learn = cueLearn(c);
-      row.append(start, mark, name, ...(c.media ? [which, end, learn] : []), move("↑", i - 1, "Move up"), move("↓", i + 1, "Move down"), gone, problem);
+      row.append(start, mark, name, ...(c.media ? [which, ...(choice ? [on] : []), end, learn] : []), move("↑", i - 1, "Move up"), move("↓", i + 1, "Move down"), gone, problem);
       list.append(row);
       rows.push({row, mark, problem, learn});
     });
@@ -95,7 +107,7 @@ const cuesPanel = (() => {
   function update(s) {
     if (!box) build();
     doc = s.cues || {cues: []};
-    const want = JSON.stringify([doc.cues.map(({problem, ...c}) => c), media(s).map(i => [i.id, i.name, fileOf(i)])]);
+    const want = JSON.stringify([doc.cues.map(({problem, ...c}) => c), media(s).map(i => [i.id, i.name, fileOf(i), reached(i.id).map(id => [id, called(s, id)])])]);
     if (want !== sig && !(list.contains(document.activeElement) && document.activeElement.type === "text")) { sig = want; rebuild(s); }
     const at = doc.current - 1, next = doc.next - 1, running = doc.cues[at], following = doc.cues[next];
     rows.forEach((r, i) => {
