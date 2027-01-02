@@ -349,7 +349,7 @@ class Screens:
             self.shown[owner] = w.shown
             return
         try:
-            if owner not in self.shown:
+            if not hasattr(self.shown.get(owner), "swap"):      # none yet, or its window's from a process of its own
                 self.shown[owner] = present_log.Shown(owner)
             spent = getattr(w, "spent", None)
             self.shown[owner].swap(getattr(w, "frame", None), waits, w.display,
@@ -466,13 +466,15 @@ class Screens:
                 "switches every projector off") if d.device in ours else None)
         if guard is not None:
             self._guard = None                  # startup's check is done
-        for i, (owner, w) in enumerate(list(windows.items())):
+        # one window waits for the refresh, the rest don't: the first that this thread draws itself
+        paces = next((o for o, w in windows.items() if not getattr(w, "elsewhere", False)), next(iter(windows), None))
+        for owner, w in list(windows.items()):
             try:
-                w.draw(vsync=i == 0)            # one window waits for the refresh, the rest don't
+                w.draw(vsync=owner == paces)
             except Exception as e:
                 self._failed(windows, owner, w.display, e)
                 continue
-            self._count(owner, w, i == 0)
+            self._count(owner, w, owner == paces)
         if not windows:
             time.sleep(0.05)
 
@@ -567,7 +569,7 @@ class _Glfw:
         if self.alone:
             process = None
             try:
-                process = self._waiting.pop() if self._waiting else full_screen_process.Process()
+                process = self._process()
                 return full_screen_process.Remote(
                     process, display, sender, BEFORE.format(sender=sender), lambda key, scancode, mods: on_key(None, key, scancode, self.glfw.PRESS, mods),
                     present_log.log.info, self._waiting.append)
@@ -580,6 +582,17 @@ class _Glfw:
                     self._waiting.append(process)
                 raise
         return _Window(self.glfw, display, sender, on_key)
+
+    def _process(self):
+        """A process for a window: one that waits, or a new one where none does that still runs."""
+        while self._waiting:
+            process = self._waiting.pop()
+            try:
+                process.check()
+                return process
+            except full_screen_process.NoProcess:
+                process.end()
+        return full_screen_process.Process()
 
     def terminate(self):
         while self._waiting:

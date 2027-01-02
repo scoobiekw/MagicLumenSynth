@@ -148,6 +148,7 @@ class Remote:
     """A Full Screen's window in `process`, used as a screens._Window is. Raises NoProcess if the process can't
     be used, and RuntimeError for a window that couldn't open or draw."""
     handle = None           # its window is another process's: never one of the app's own
+    elsewhere = True        # drawn there too: the app's other windows don't keep time by it
 
     def __init__(self, process, display, sender, before, on_key, present, give_back=lambda process: None, show=True):
         """`before`: the sender of the frame before. on_key(key, scancode, mods): a key was pressed on it.
@@ -181,7 +182,10 @@ class Remote:
 
     def _tell(self, sender, number):
         """`sender` holds frame `number`: None while it is written, ABSENT for none."""
-        self.process.block.put(self._places[sender], number or WRITING)
+        try:
+            self.process.block.put(self._places[sender], number or WRITING)
+        except (TypeError, ValueError):                 # the windows' thread has just closed the Block: this is the frame thread
+            pass
 
     def place(self, display):
         self._at, self.display = display, display.name
@@ -240,7 +244,7 @@ class Remote:
             except ValueError:                          # being written: the next round's
                 pass
         self._raise()
-        if vsync:                                       # the first window's: the others' rounds are in the same wait
+        if vsync:                                       # the first's, where the app draws none itself: one wait for them all
             time.sleep(ROUND)
 
     def close(self):

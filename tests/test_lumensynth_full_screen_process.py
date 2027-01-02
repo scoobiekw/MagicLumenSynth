@@ -159,6 +159,55 @@ def test_without_a_process_the_app_draws_the_window_itself(monkeypatch):
     assert lib.window(DELL, "fs") == ("the app's", DELL, "fs")
 
 
+def test_a_waiting_process_that_has_ended_is_left_for_a_new_one(monkeypatch, block):
+    lib, gone, new = screens._Glfw.__new__(screens._Glfw), FakeProcess(block), FakeProcess(block)
+    gone.code = 1
+    lib.glfw, lib.alone, lib._waiting = type("G", (), {"PRESS": 1}), True, [gone]
+    monkeypatch.setattr(fsp, "Process", lambda: new)
+    w = lib.window(DELL, "fs")
+    assert isinstance(w, fsp.Remote) and w.process is new and gone.ended and lib._waiting == []
+
+
+def test_a_frame_shared_as_the_window_goes_harms_nothing():
+    memory = fsp.Block(f"Local\\lumensynth-test-{uuid.uuid4().hex}")
+    w, hand = remote(FakeProcess(memory)), screens.Handover()
+    hand.writing("o", "fs")
+    w.held = hand.held["o"]
+    memory.close()                                      # between the frame thread's look at `tell` and its call
+    hand.wrote("o", "fs", 2)
+    assert hand.held["o"]["fs"] == 2
+
+
+class Turned:
+    """A window of _turn's, which notes whether it was asked to wait for the refresh."""
+    def __init__(self, sender, elsewhere):
+        self.sender, self.elsewhere, self.display, self.waits = sender, elsewhere, "Dell", []
+        self.shown = fsp.Counted() if elsewhere else None
+
+    def place(self, display):
+        pass
+
+    def draw(self, vsync):
+        self.waits.append(vsync)
+
+
+@pytest.mark.parametrize("kinds, waits", [((True, False, False), (False, True, False)), ((True, True), (True, False)), ((False, True), (True, False))])
+def test_the_first_window_the_app_draws_itself_waits_for_the_refresh(kinds, waits):
+    s = screens.Screens(backend=type("Lib", (), {"poll": lambda self: None})())
+    s.displays, s._listed, s._ours, s._again = [DELL], time.monotonic() + 60, set(), {}
+    windows = {f"o{n}": Turned(f"s{n}", elsewhere) for n, elsewhere in enumerate(kinds)}
+    s._wants = {o: screens.Want("Dell", "fit", w.sender) for o, w in windows.items()}
+    s._turn(s.backend, windows, set())
+    assert [w.waits for w in windows.values()] == [[v] for v in waits]
+
+
+def test_a_window_the_app_draws_after_one_in_a_process_is_counted():
+    s, w = screens.Screens(backend=object()), Turned("s", False)
+    s.shown["o"], w.frame = fsp.Counted(), 1
+    s._count("o", w, True)
+    assert s._counting and s.shown["o"].counts()["swaps"] == 0 and hasattr(s.shown["o"], "swap")
+
+
 def _displays():
     try:
         lib = screens._Glfw()
