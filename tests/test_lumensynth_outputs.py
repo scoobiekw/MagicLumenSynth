@@ -32,6 +32,7 @@ from lumensynth import ndi_runtime  # noqa: E402
 from lumensynth import sends  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.screens import Handover  # noqa: E402
+from lumensynth.screens import slots  # noqa: E402
 from lumensynth.sends import Sends  # noqa: E402
 from lumensynth.sends import open_sender  # noqa: E402
 
@@ -1068,6 +1069,49 @@ def test_a_full_screen_output_shares_its_frame_and_asks_for_its_window_while_on(
         host.run_frame()
         host.run_frame()
         assert len(screens.shown) == asked
+
+
+def test_a_full_screen_sends_each_frame_once_to_its_two_senders_in_turn(ctx):
+    senders = Senders()
+    with make_host(ctx, senders) as host:
+        host.sends.screens = FakeScreens()
+        handover = host.sends.screens.handover
+        host.load_patch(flat_into_output(0.2, module="fullscreen_out", display="Projector"))
+        first, second = slots("Magic LumenSynth Full Screen out1")
+
+        def frames():
+            return [len(senders.live()[n].frames) if n in senders.live() else 0 for n in (first, second)]
+        counts, held = [], []
+        for _ in range(4):
+            host.run_frame()
+            counts.append(frames())
+            held.append(dict(handover.held["out1"]))
+            status = host.status()["outputs"]["out1"]
+            assert status["sending"] and status["sender"] == first      # one name, whichever sender it was
+        assert counts == [[1, 0], [1, 1], [2, 1], [2, 2]] and len(senders.opened) == 2
+        assert held == [{first: 1}, {first: 1, second: 2}, {first: 3, second: 2}, {first: 3, second: 4}]
+        handover.spare = False                                          # File > Settings > Rendering
+        host.run_frame()
+        host.run_frame()
+        assert frames() == [4, 0] and handover.held["out1"] == {first: 6}
+
+
+@pytest.mark.parametrize("broken", [0, 1])
+def test_a_full_screen_whose_one_sender_fails_sends_every_frame_to_the_other(ctx, broken):
+    senders, names = Senders(), slots("Magic LumenSynth Full Screen out1")
+
+    def opens(system, name):
+        if name == names[broken]:
+            raise RuntimeError("no room for another sender")
+        return senders(system, name)
+    with make_host(ctx, opens) as host:
+        host.sends.screens = FakeScreens()
+        host.load_patch(flat_into_output(0.2, module="fullscreen_out", display="Projector"))
+        works = names[1 - broken]
+        for n in range(1, 5):
+            host.run_frame()
+            assert host.sends.screens.handover.held["out1"] == {works: n}
+            assert len(senders.live()[works].frames) == n and host.status()["outputs"]["out1"]["sending"]
 
 
 # --- A frame too big for what carries it (scoobiekw/MagicLumenSynth#970): Spout shares a Direct3D

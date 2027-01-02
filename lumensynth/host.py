@@ -323,6 +323,7 @@ import re
 import secrets
 import threading
 import time
+import weakref
 import zlib
 from pathlib import Path
 from typing import NamedTuple
@@ -879,6 +880,8 @@ class Host:
         self._pending_edits = []            # (edits, label, what they were checked with, _staged_graph's, or None)
                                             # (apply_edits) from other threads, for the next frame
         self._edits_applied = 0             # live edits applied: what an edit was checked with is the patch still
+        self._shorts = (None, {})           # short_labels(): (what they were worked out from, them)
+        self._kept = (None, {})             # _keep(): (the patch as it was, {name: (key, result)})
         self._staged = None                 # (edits, the graph then, its Graph or None) for the first of them that
                                             # compiles: built and warmed up as a frame ended (_stage_pending)
         self._ready = None                  # that Graph while its edits apply (_swap_in takes it)
@@ -2641,9 +2644,9 @@ class Host:
             if len(args) != 1 or not isinstance(args[0], str):     # /lumensynth/<instance>/short_label
                 return False, "not a short label"
             iid = name[len(PREFIX) + 1:-len(short_labels.SUFFIX)]
-            now = dict(self._short_labels()).get(SHORT_LABEL.format(instance=iid))
+            now = self.short_labels().get(iid)
             try:
-                if now is not None and short_labels.text(args[0]) == now[0]:
+                if now is not None and short_labels.text(args[0]) == now:
                     return True, ""                 # what it is already (a controller echoing feedback): kept as it is
                 self.apply_edits([{"op": short_labels.OP, "id": iid, short_labels.FIELD: args[0]}])
             except ValueError as e:
@@ -5768,12 +5771,23 @@ class Host:
                         out.append((addr + LABEL, [matrix_module.output_label(inst, p.id)]))
         return out + self._short_labels()
 
+    def short_labels(self):
+        """{id: short label} of every instance and Group (#581): its own, else its name shortened (short_labels.py).
+        Kept, and worked out again only after what can change one: an edit (a name, a label, a Group and who is in
+        it; Undo too), an id's rename, another patch. Read it, never change it."""
+        with self.lock:
+            graph = self.graph
+            if graph is None:
+                return {}
+            of = (weakref.ref(graph), self._edits_applied)
+            if self._shorts[0] != of:
+                self._shorts = (of, short_labels.labels(short_labels.of_instances(graph.instances),
+                                                        groups_module.of(self.fields), self.fields.get("name")))
+            return self._shorts[1]
+
     def _short_labels(self):
-        """Each instance's and Group's short label (host locked; #581), at
-        /lumensynth/<id>/short_label: its own, else its name shortened (short_labels.py)."""
-        shown = short_labels.labels(short_labels.of_instances(self.graph.instances if self.graph else {}),
-                                    groups_module.of(self.fields), self.fields.get("name"))
-        return [(SHORT_LABEL.format(instance=iid), [text]) for iid, text in shown.items()]
+        """Each instance's and Group's short label (host locked), at /lumensynth/<id>/short_label."""
+        return [(SHORT_LABEL.format(instance=iid), [text]) for iid, text in self.short_labels().items()]
 
     def _control_feedback(self, sent):
         """Each Group's Controls' feedback (host locked): what `sent` (controls()) has at the inner
@@ -5875,6 +5889,18 @@ class Host:
         for fn in list(self.control_listeners):
             fn(params)
 
+    def _keep(self, name, key, build):
+        """build()'s result (host locked), kept until `key` differs or the patch changes by more than parameters'
+        values: its instances, wires, names, Groups, a Matrix's Salvos. The page asks for these at every poll."""
+        of = (weakref.ref(self.graph), self._edits_applied, self.structure)
+        if self._kept[0] != of:
+            self._kept = (of, {})
+        kept = self._kept[1]
+        found = kept.get(name)
+        if found is None or found[0] != key:
+            found = kept[name] = (key, build())
+        return found[1]
+
     def inputs(self, instance_id):
         """An instance's input ports, in order: its module's, with a growing row (a Router's)
         as the instance has it now, up to one spare. Raises KeyError for an unknown instance."""
@@ -5892,7 +5918,8 @@ class Host:
             inst = self._instance(instance_id)
             if inst is None:
                 raise KeyError(f"no instance {instance_id!r} in the patch")
-            return routers.input_labels(inst, self.graph.instances, groups_module.of(self.fields))
+            return self._keep(("input labels", inst.id), None, lambda: routers.input_labels(
+                inst, self.graph.instances, groups_module.of(self.fields)))
 
     def matrix(self, instance_id):
         """A Matrix router's grid, as the Parameters pane draws it (matrix.grid), with the
@@ -5904,7 +5931,8 @@ class Host:
                 raise KeyError(f"no Matrix router {instance_id!r} in the patch")
             pending = {pid: value for _, q, pid, value in self._queued if q is inst}     # the last one wins
             held = self._held.get(id(inst), (inst, {}))[1]
-            return matrix_module.grid(inst, self.graph.instances, pending, held, groups_module.of(self.fields))
+            return self._keep(("matrix", inst.id), (dict(inst.values.targets), pending, dict(held)), lambda: matrix_module.grid(
+                inst, self.graph.instances, pending, held, groups_module.of(self.fields)))
 
     def watch(self, instance_ids):
         """Set the instances the window shows (Viewers; an Output's full preview): from the next frame they

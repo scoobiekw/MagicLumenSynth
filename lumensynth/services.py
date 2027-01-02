@@ -296,6 +296,13 @@ class Service:
                             # nothing else from frame to frame and reads no clock (but one its hold_key
                             # tells the outcome of: a Strobe's), so its instance may
                             # keep last frame's picture while none of those changed (graph.may_hold)
+    _inst = None            # its instance, once asked for (_owner)
+
+    def _owner(self):
+        """The instance it is a service of: the same one for as long as its graph runs."""
+        if self._inst is None:
+            self._inst = next(i for i in self.graph.instances.values() if self in i.services)
+        return self._inst
 
     def hold_key(self, inst):
         """For a still service: what it gives inst's pass that the instance's parameters and wires
@@ -393,27 +400,67 @@ def _full_frame(inst):
     return None
 
 
-def _full_frame_upstream(graph, inst):
-    """(instance, texture) nearest upstream of inst that has a full-size frame
-    (Service.full_frame), by the wires as they show this frame (graph.through: past bypasses
-    and Routers' cuts; no feedback wire), or None."""
-    seen, todo = {inst.id}, [inst]
-    while todo:
-        nxt = []
-        for i in todo:
-            for port, wired in i.wires.items():
-                source = None if (i.id, port) in graph.feedback else graph.through(wired)
-                src_id = source[0] if source else None
-                if src_id is None or src_id in seen or src_id not in graph.instances:
-                    continue
-                seen.add(src_id)
-                src = graph.instances[src_id]
-                frame = _full_frame(src)
-                if frame is not None:
-                    return src, frame[0]
-                nxt.append(src)
-        todo = nxt
-    return None
+def _can_be_larger(inst):
+    """Whether inst is of a module that can have a full-size frame (a Mapping, a Combine)."""
+    return any(getattr(type(s), "full_frame", Service.full_frame) is not Service.full_frame for s in inst.services)
+
+
+class LargerFrame:
+    """Why an Output's frame, of the canvas's `size`, isn't a larger one from upstream of it: `note`, or None
+    (nothing upstream has one of another size). It is of the nearest instance with a full-size frame
+    (Service.full_frame), by the wires as they show this frame (graph.through: past bypasses and Routers' cuts;
+    no feedback wire).
+
+    Worked out once, then kept for as long as it holds(): every wire it followed still shows the output it
+    showed, and every Mapping and Combine it came to still has the frame and the name it had. So a switch, a
+    Router's choice, a crossfade that lands or leaves its end, and a Mapping's size each have it worked out
+    again, and a frame on which none of them changed costs a look at what the frame has already worked out."""
+
+    def __init__(self, graph, inst, size):
+        self.graph, self.size = graph, tuple(size)
+        self.followed = []      # (instance, its input, the output wired into it, the output that showed)
+        self.sized = []         # (instance, its name, the size of its full-size frame or None), of those that can have one
+        found = self._look(inst) if any(_can_be_larger(i) for i in graph.instances.values()) else None
+        self.note = None
+        if found is not None and found[2] != self.size:
+            src, name, (w, h) = found
+            self.note = (f"the canvas size, not {name}'s {w} × {h}: wire this Output straight from "
+                         f"{name} to send its full size")
+
+    @staticmethod
+    def _size(inst):
+        frame = _full_frame(inst)
+        return None if frame is None else tuple(frame[0].size)
+
+    def _look(self, inst):
+        graph, seen, todo = self.graph, {inst.id}, [inst]
+        while todo:
+            nxt = []
+            for i in todo:
+                for port, wired in i.wires.items():
+                    if (i.id, port) in graph.feedback:
+                        continue
+                    source = graph.through(wired)
+                    self.followed.append((i, port, wired, source))
+                    src_id = source[0] if source else None
+                    if src_id is None or src_id in seen or src_id not in graph.instances:
+                        continue
+                    seen.add(src_id)
+                    src = graph.instances[src_id]
+                    if _can_be_larger(src):
+                        self.sized.append((src, src.name, self._size(src)))
+                        if self.sized[-1][2] is not None:
+                            return self.sized[-1]
+                    nxt.append(src)
+            todo = nxt
+        return None
+
+    def holds(self, size):
+        """Whether `note` is still right, for a frame of `size`."""
+        through = self.graph.through
+        return (tuple(size) == self.size
+                and all(i.wires.get(port) == wired and through(wired) == source for i, port, wired, source in self.followed)
+                and all(src.name == name and self._size(src) == was for src, name, was in self.sized))
 
 
 class LightService(Service):
@@ -496,6 +543,7 @@ class SendService(Service):
         self.texture = self.fbo = None
         self.frame = None
         self._cleared = None        # what its clear frame went out for (_clear_frame), while nothing comes in
+        self._larger = None         # the LargerFrame its note comes from, once asked for
         self.resize(graph.size)
         # the graph's kept programs' (programs.py): _draw_encoded sets every uniform before each draw
         self.program = graph.program(vertex_shader=VERTEX, fragment_shader=ENCODE)
@@ -542,13 +590,9 @@ class SendService(Service):
 
     def _canvas_note(self, inst, size):
         """Why a canvas-sized frame isn't a larger one upstream's, or None."""
-        upstream = _full_frame_upstream(self.graph, inst)
-        if upstream is None or tuple(upstream[1].size) == tuple(size):
-            return None
-        src, texture = upstream
-        w, h = texture.size
-        return (f"the canvas size, not {src.name}'s {w} × {h}: wire this Output straight from "
-                f"{src.name} to send its full size")
+        if self._larger is None or not self._larger.holds(size):
+            self._larger = LargerFrame(self.graph, inst, size)
+        return self._larger.note
 
     def system_over(self, inst, params):
         """The system it sends over with these values, or None for none."""
@@ -621,12 +665,8 @@ class OmtSendService(SendService):
 
 class FullScreenService(SendService):
     """A Full Screen output (screens.py): encodes its picture as Video Out does, shares it over
-    Spout under a name of its own, with the frame before it (screens.Handover), and asks for its
+    Spout with its window alone, by two senders in turn (screens.Handover), and asks for that
     window on its display while On and on air."""
-
-    def __init__(self, graph):
-        super().__init__(graph)
-        self._number = None         # the number of the frame in self.texture, once it has been shared
 
     def sends(self, params):
         return bool(params["on"])
@@ -638,28 +678,26 @@ class FullScreenService(SendService):
     def after(self, inst, params, on_air):
         sends = self.graph.sends
         handover, name = sends.screens.handover, screens.sender_name(inst.id)
-        before, showing = screens.BEFORE.format(sender=name), params["on"] and on_air
-        if showing and handover.spare and self._number is not None:
-            self._share(inst, before, self._number)     # self.texture is still the last frame
         self._encode(inst, params)
-        self._number = handover.number(inst.id) if showing else None
-        if showing:
-            self._share(inst, name, self._number)
-            sends.screens.show(inst.id, params["display"], params["scaling"], name)
-        elif params["on"]:                      # the warm-up: its senders stay, or open at their first send
-            if handover.spare:
-                sends.open("spout", before, inst.id)
-            sends.open("spout", name, inst.id)
-        else:                                   # a full preview of it draws it still
+        if not params["on"]:                    # a full preview of it draws it still
             sends.status.pop(inst.id, None)
-
-    def _share(self, inst, name, number):
-        """Send self.texture, frame `number`, as `name`, and tell its window so."""
-        sends = self.graph.sends
-        handover = sends.screens.handover
-        handover.writing(inst.id, name)
-        sends.send("spout", name, self.texture, inst.id)
-        handover.wrote(inst.id, name, number if sends.status[inst.id]["sending"] else None)
+            return
+        number = handover.number(inst.id) if on_air else None       # None: the warm-up sends nothing
+        slots = handover.slots(name)
+        to = slots[(number - 1) % len(slots)] if on_air else None
+        for slot in slots:
+            if slot != to:                      # kept open: a sender that no Output used in a frame is closed
+                sends.open("spout", slot, inst.id)
+        if on_air:
+            for slot in sorted(slots, key=lambda s: s != to):       # the other only if its own can't be sent to
+                handover.writing(inst.id, slot)
+                sends.send("spout", slot, self.texture, inst.id)
+                sent = sends.status[inst.id]["sending"]
+                handover.wrote(inst.id, slot, number if sent else None)
+                if sent:
+                    break
+            sends.screens.show(inst.id, params["display"], params["scaling"], name)
+        sends.status[inst.id]["sender"] = name
 
 
 SURFACE_VERTEX = """#version 330 core
@@ -969,9 +1007,6 @@ class MappingService(SendService):
         self.blend = self._blend_key = None     # the blend map's texture, and the field it is of (#365)
         self.card_program = graph.program(vertex_shader=VERTEX, fragment_shader=CARD)
         self.card_vao = ctx.vertex_array(self.card_program, [])
-
-    def _owner(self):
-        return next(i for i in self.graph.instances.values() if self in i.services)
 
     @staticmethod
     def output_size(params):
@@ -1435,9 +1470,6 @@ class CombineService(SendService):
         self._field_error = None                # why its `combine` field can't be read, or None
         self.status = {"tiles": [], "warning": None}
 
-    def _owner(self):
-        return next(i for i in self.graph.instances.values() if self in i.services)
-
     @staticmethod
     def output_size(params):
         """The Combine's output, (width, height) px."""
@@ -1628,7 +1660,7 @@ class RouterService(Service):
         self.graph = graph
 
     def uniforms(self, params, unit):
-        inst = next(i for i in self.graph.instances.values() if self in i.services)
+        inst = self._owner()
         out = {}
         for i, (bus, port) in enumerate(routers.selected(inst, params).items()):
             plug, kind = _bind(self.graph, inst, port, unit + i)
@@ -1649,31 +1681,49 @@ class MatrixService(Service):
         return {"source": unit, "source_plug": plug, "source_kind": kind}
 
 
+LAYER_SAMPLERS = tuple(f"layer_{n + 1}" for n in range(compositor.MOST))
+
+
 class CompositorService(Service):
     """Binds a Compositor's wired layers (compositor.py) in z order for its pass."""
     still = True
 
     def __init__(self, graph):
         self.graph = graph
+        self._from = None           # (manifest, order field) _order and _layers were worked out from
+        self._order = ()            # its layer ports, bottom first
+        self._layers = ()           # the same, each (port, its opacity's id, its mode's id, {blend mode: number})
+
+    def _arranged(self, inst):
+        """Its z order, worked out again only when its layers or the patch's order have changed."""
+        raw = inst.extra.get(compositor.ORDER)
+        now = (inst.manifest, tuple(raw) if isinstance(raw, (list, tuple)) else None)
+        if self._from is None or self._from[0] is not now[0] or self._from[1] != now[1]:
+            layers = []
+            for port in compositor.order(inst):
+                number = port[len(compositor.LAYER):]
+                mode = inst.manifest.parameter(compositor.MODE + number)
+                layers.append((port, compositor.OPACITY + number, mode.id, {c: n for n, c in enumerate(mode.choices)}))
+            self._from, self._order, self._layers = now, tuple(port for port, *_ in layers), layers
+        return self._order
 
     def hold_key(self, inst):
-        return tuple(compositor.order(inst))       # the patch's, not a parameter
+        return self._arranged(inst)                 # the patch's, not a parameter
 
     def uniforms(self, params, unit):
-        inst = next(i for i in self.graph.instances.values() if self in i.services)
+        inst = self._owner()
+        self._arranged(inst)
         kinds, opacities, modes = [0] * compositor.MOST, [0.0] * compositor.MOST, [0] * compositor.MOST
         out, n = {}, 0
-        for port in compositor.order(inst):
+        for port, opacity, mode, numbers in self._layers:
             wire = self.graph.wire_texture(inst, port)
             if wire is None or n == compositor.MOST:        # an unwired layer is passed over
                 continue
             texture, kinds[n] = wire
             texture.use(unit + n)
-            number = port[len(compositor.LAYER):]
-            mode = inst.manifest.parameter(compositor.MODE + number)
-            opacities[n] = float(params[compositor.OPACITY + number])
-            modes[n] = mode.choices.index(params[mode.id])
-            out[f"layer_{n + 1}"] = unit + n
+            opacities[n] = float(params[opacity])
+            modes[n] = numbers[params[mode]]
+            out[LAYER_SAMPLERS[n]] = unit + n
             n += 1
         out.update(layer_count=n, layer_kind=kinds, layer_opacity=opacities, layer_mode=modes)
         return out
@@ -1711,9 +1761,6 @@ class SourceService(Service):
         self._seen = None       # (receiver, its frames count) as last received
         self._pictures = 0      # counts the new pictures received: hold_key's
         self._got = None        # (Graph.frame, texture, uniforms but source_frame) received by hold_key
-
-    def _owner(self):
-        return next(i for i in self.graph.instances.values() if self in i.services)
 
     def _receive(self, params):
         receives = self.graph.receives

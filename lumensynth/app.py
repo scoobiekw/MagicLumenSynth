@@ -1673,7 +1673,7 @@ class App:
                                lambda: host.unsaved(patch if kept.open else None))      # (kept: its values are old)
         outputs = self.outputs(host)
         instances = []
-        shorts = short_labels.labels(short_labels.of_patch(patch), patch.get("groups") or [], patch.get("name"))
+        shorts = kept.slow("short labels", host.short_labels)
         for raw in patch["instances"]:
             background.give_way()                           # to a frame that runs or is about to
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
@@ -1721,8 +1721,10 @@ class App:
                               **({"text_plus": writes.report(), "names_font": "font"} if writes else {}),
                               **({"ptz": ptz.report()} if ptz else {}),
                               "params": self._params(host, inst, m, raw, kept),
-                              "performance": performance_marks.marked(m, raw),     # its Performance marks (#552)
-                              "off_controller": sorted(controller_flag.off(m, raw)),      # (#835)
+                              "performance": kept.slow(("marks", raw["id"]), functools.partial(
+                                  performance_marks.marked, m, raw)),               # its Performance marks (#552)
+                              "off_controller": kept.slow(("off", raw["id"]), functools.partial(
+                                  lambda m, raw: sorted(controller_flag.off(m, raw)), m, raw)),    # (#835)
                               "presets": kept.listed(("presets", m.id), functools.partial(host.presets.names, m.id)),
                               "thumb_frame": self._images[raw["id"]][1] if raw["id"] in self._images else -1,
                               **({"inputs": host.inputs(raw["id"]), "input_labels": host.input_labels(raw["id"])}

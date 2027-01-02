@@ -317,8 +317,7 @@ One **Matrix** feeding two kinds of Output at once: output 1 to **Projector (Ful
 window on a display (`display` none until you choose one, so the patch opens anywhere), and output 2
 to **To other apps (Video Out)**, a Spout sender on Windows or a Syphon server on macOS ("Magic
 LumenSynth"). The two Viewers follow the two Outputs (`follows` output), so each shows what that
-Output sends. The Full Screen shares its own frame too, as "Magic LumenSynth Full Screen
-projector". For NDI, add an **NDI Out** on output 2 beside the Video Out.
+Output sends. For NDI, add an **NDI Out** on output 2 beside the Video Out.
 `/lumensynth/matrix/output1 2` puts the Spiral on the projector on the next beat.
 `tests/test_lumensynth_patch_tours.py` checks the two senders send different pictures, and the
 same one once both crosspoints name input 2.

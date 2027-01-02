@@ -91,9 +91,9 @@ PORT_TRIES = 5          # launches on fresh ports when another process takes one
 
 class App:
     """python -m lumensynth --no-window, and its URL once it serves. Its UDP ports are picked
-    free here but bound only as the app starts, so another process (another test run, a copy
-    of the app) can take one in between: the app then says it can't listen, and this starts it
-    again on other ports, so OSC and rtpMIDI run on the ports the tests know."""
+    free here but bound only as the app starts, and its OSCQuery port too, so another process (another
+    test run, a copy of the app) can take one in between: the app then says it can't listen, and this
+    starts it again on other ports, so OSC, rtpMIDI and OSCQuery run on the ports the tests know."""
 
     def __init__(self, folder, port=None, *extra):
         self.folder = folder
@@ -103,7 +103,7 @@ class App:
                 shutil.copytree(folder, before)     # what the test put there: each launch starts from it
             for _ in range(PORT_TRIES):
                 self._launch(folder, port, extra)
-                clash = [line for line in self.output if re.search(r"can't listen on UDP", line, re.I)]
+                clash = [line for line in self.output if re.search(r"can't (listen on UDP|serve OSCQuery on TCP)", line, re.I)]
                 if not clash:
                     return
                 self.proc.kill()                    # no quit: it would keep the patch it opened
@@ -111,7 +111,7 @@ class App:
                 shutil.rmtree(folder, ignore_errors=True)
                 if before:
                     shutil.copytree(before, folder, dirs_exist_ok=True)
-        raise AssertionError(f"no free UDP ports in {PORT_TRIES} launches: {clash}")
+        raise AssertionError(f"no free ports in {PORT_TRIES} launches: {clash}")
 
     def _launch(self, folder, port, extra):
         self.osc_port, self.feedback_port = free_udp_port(), free_udp_port()
@@ -1201,7 +1201,7 @@ def test_it_runs_beside_magic_moire_studio_even_on_the_same_http_port(tmp_path):
                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     lumen = None
     try:
-        end = time.monotonic() + 15
+        end = time.monotonic() + STARTUP
         while True:
             try:                    # its page: /api/config looks up the computer's own addresses, which
                                     # took 70 s on GitHub's macOS runners

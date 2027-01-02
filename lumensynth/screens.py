@@ -9,8 +9,8 @@ belong to one thread, which GLFW needs: it opens, moves and closes them as the O
 with vsync, so the output never tears. On Windows each window is drawn in a process of its own, where
 the app can't hold it up (full_screen_process.py), and the thread tells it what to show. Where the display refreshes a whole number of times a frame,
 each frame stays up for that many (Hold), then the next is taken. So that a turn of the thread that
-comes late loses no frame, at up to a frame's delay, the frame before the newest is shared as well
-(Handover), and one that hasn't been shown waits its turn (Waiting); File > Settings > Full Screen
+comes late loses no frame, at up to a frame's delay, the frames go to two senders in turn, which hold the
+last two between them (Handover), and one that hasn't been shown waits its turn (Waiting); File > Settings > Full Screen
 switches both off. How many refreshes each frame stays up, and what the late turns waited for, is
 counted as it goes (present_log.py: Screens.shown, logs/present.log).
 
@@ -54,8 +54,8 @@ from . import store
 log = logging.getLogger(__name__)
 
 SCALINGS = ("fit", "fill", "stretch", "one_to_one")
-SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name a Full Screen shares its frame as
-BEFORE = "{sender} (the frame before)"      # ... and the frame before that one (Handover)
+SENDER = "Magic LumenSynth Full Screen {owner}"     # the Spout name of a Full Screen's first slot: for its window
+SECOND = "{sender} (2)"     # ... and of its second (Handover)
 LIST_EVERY = 1.0        # s between looks at the displays (plugged in, unplugged, moved)
 OURS_EVERY = 5.0        # s between looks at which displays the app's own windows are on, while a Full Screen shows
 IDS_FOR = 5.0           # s after the displays changed that which monitor each is, is asked again at every look
@@ -86,6 +86,11 @@ def owner_of(sender):
     return sender.removeprefix(SENDER.format(owner=""))
 
 
+def slots(sender):
+    """The two senders of the Full Screen whose first is `sender`."""
+    return sender, SECOND.format(sender=sender)
+
+
 class Held(dict):
     """{sender: the number of the frame in it, None while it is written}. `tell`, when set, is called with each
     change, so that a window in a process of its own hears of it at once (full_screen_process.Remote)."""
@@ -107,9 +112,9 @@ class Handover:
     """Which frame each Full Screen's senders hold, told by the frame thread to the windows' thread.
 
     A Spout sender holds one frame, and a turn of the windows' thread can come after the next has replaced it
-    (on the show's laptop turns came up to 80 ms late, 2027-01-01). So a Full Screen shares two: under its
-    sender_name every frame, which other apps can take too, and under BEFORE the frame before that one.
-    `spare` off, only the first."""
+    (on the show's laptop turns came up to 80 ms late, 2027-01-01). So a Full Screen has two senders (slots), and
+    its frames go to them in turn: each is sent once, and the last two are there to be had. They are for its
+    window alone: another app that took one would get every second frame. `spare` off, the first has every frame."""
 
     def __init__(self):
         self.spare = True
@@ -121,8 +126,16 @@ class Handover:
         self._numbers[owner] = self._numbers.get(owner, 0) + 1
         return self._numbers[owner]
 
+    def slots(self, sender):
+        """The senders in use of the Full Screen whose first is `sender`."""
+        return slots(sender) if self.spare else (sender,)
+
     def writing(self, owner, sender):
-        self.held.setdefault(owner, Held())[sender] = None
+        held = self.held.setdefault(owner, Held())
+        if not self.spare:
+            for other in [s for s in held if s != sender]:      # a slot that went as `spare` was switched off
+                held.pop(other)
+        held[sender] = None
 
     def wrote(self, owner, sender, number):
         """`sender` holds frame `number` now, or nothing (None: it couldn't be sent)."""
@@ -571,7 +584,7 @@ class _Glfw:
             try:
                 process = self._process()
                 return full_screen_process.Remote(
-                    process, display, sender, BEFORE.format(sender=sender), lambda key, scancode, mods: on_key(None, key, scancode, self.glfw.PRESS, mods),
+                    process, display, sender, slots(sender)[1], lambda key, scancode, mods: on_key(None, key, scancode, self.glfw.PRESS, mods),
                     present_log.log.info, self._waiting.append)
             except full_screen_process.NoProcess as e:
                 log.warning("Full Screen's window is drawn by the app itself, which can hold it up: %s", e)
@@ -725,15 +738,13 @@ class _Window:
     def _receive(self):
         """Put the frames its senders hold that it hasn't had among those waiting to be shown, oldest first."""
         held = self.held
-        if self.sender not in held:                         # nothing is sent: the last picture stays up
+        if not list(held.items()):                          # nothing is sent: the last picture stays up
             self._spend(self.waiting.clear())
             self.frame = None
             return
         for sender in [s for s, n in list(held.items()) if n is not None and n <= self._got and s not in self._sizes]:
             self._spend([self._fetch(sender)])              # connecting takes long: now, not at the first late turn
         for frame, sender in sorted((n, s) for s, n in list(held.items()) if n is not None and n > self._got):
-            if frame <= self._got:                          # both hold it
-                continue
             picture = self._fetch(sender)
             if picture is None:
                 continue

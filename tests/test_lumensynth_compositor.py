@@ -249,6 +249,19 @@ def test_an_order_edit_applies_in_place_and_refuses_what_isnt_one(host):
     assert not host.apply_control_message("/lumensynth/comp/order", ["up"])
 
 
+def test_an_order_edited_while_it_runs_shows_on_the_next_frame(host):
+    """The order is worked out again only when it changes: an edit, a list changed in place, and none."""
+    host.load_patch(patch({1: (0.8, 1.0), 2: (0.4, 1.0)}, order=["layer2", "layer1"]))
+    assert close(composite(host), (0.8, 1.0))
+    extra = host.graph.instances["comp"].extra
+    extra["order"].reverse()
+    assert close(composite(host), (0.4, 1.0))
+    host.apply_edits([{"op": "order", "id": "comp", "order": ["layer2", "layer1"]}])
+    assert close(composite(host), (0.8, 1.0))
+    host.apply_edits([{"op": "order", "id": "comp", "order": []}])
+    assert close(composite(host), (0.4, 1.0))
+
+
 def test_per_layer_parameters_are_ordinary_parameters(host):
     host.load_patch(patch({1: (0.8, 1.0), 2: (0.4, 1.0)}))
     addresses = {address for address, _ in host.controls()}             # feedback sends them

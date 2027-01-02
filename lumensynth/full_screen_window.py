@@ -14,17 +14,17 @@ from . import present_log
 from . import process_end
 from . import screens
 from .full_screen_process import ABSENT
-from .full_screen_process import BEFORE
 from .full_screen_process import COUNTS
 from .full_screen_process import DONE
 from .full_screen_process import HEARD
 from .full_screen_process import IDLE
 from .full_screen_process import KEYS
-from .full_screen_process import NEW
 from .full_screen_process import ORDER
 from .full_screen_process import RING
 from .full_screen_process import RING_KEYS
 from .full_screen_process import SAID
+from .full_screen_process import SLOT_1
+from .full_screen_process import SLOT_2
 from .full_screen_process import SPARE
 from .full_screen_process import STOP
 from .full_screen_process import Block
@@ -35,8 +35,8 @@ COUNTS_EVERY = 1.0      # s between the counts it sends
 class Holding:
     """Which frame each sender holds (screens.Handover.held's, for this window), read as it is now."""
 
-    def __init__(self, block, sender, before):
-        self.block, self.at = block, {sender: NEW, before: BEFORE}
+    def __init__(self, block, sender, second):
+        self.block, self.at = block, {sender: SLOT_1, second: SLOT_2}
 
     def __contains__(self, sender):
         return self.block.get(self.at[sender]) != ABSENT
@@ -110,7 +110,7 @@ class Loop:
         sender, display = order["sender"], here(screens.Display(*order["display"]), self.lib)
         if self.window is None:
             self.window = screens._Window(self.lib.glfw, display, sender, on_key=self.key, show=order["show"])
-            self.window.held = Holding(self.block, sender, screens.BEFORE.format(sender=sender))
+            self.window.held = Holding(self.block, *screens.slots(sender))
             self.shown = present_log.Shown(screens.owner_of(sender), say=lambda line: self.saying.say("present", line))
         self.window.place(display)
         self.window.scaling = order["scaling"]

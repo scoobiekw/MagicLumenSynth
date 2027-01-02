@@ -20,6 +20,7 @@ from gl_context import standalone_context  # noqa: E402
 pytest.importorskip("moderngl")
 from lumensynth import Host  # noqa: E402
 from lumensynth import screens  # noqa: E402
+from lumensynth import services  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 
 PATCH = os.path.join(ROOT, "patches", "mapping_quad_splitter_three_projectors.json")
@@ -166,6 +167,54 @@ def test_an_output_behind_a_mixer_landed_on_the_mappings_side_keeps_the_canvas_s
         assert host.apply_control_message("/lumensynth/mix/bypass", [1])
         host.run_frame()
         assert sent.sizes[-1] == UHD and frame_of(host, "out")["from"] == "splitter"
+
+
+def test_the_note_is_kept_until_the_way_to_the_larger_frame_changes(ctx, monkeypatch):
+    """LargerFrame: looked for once, then only when what it goes by changes; and after every change, whatever it is,
+    the kept note is the one a fresh look gives."""
+    looks = []
+    plain = services.LargerFrame._look
+    monkeypatch.setattr(services.LargerFrame, "_look", lambda self, inst: looks.append(inst.id) or plain(self, inst))
+    extra = [{"id": "grade", "module": "color", "params": {"saturation": 0.5}},
+             {"id": "mix", "module": "mixer", "params": {"crossfade": 0.5}},
+             {"id": "pick", "module": "router", "params": {"program": 1, "quantize": "immediate"}},
+             {"id": "out", "module": "video_out", "params": {"sender": "Wall"}}]
+    host, _ = run(ctx, quad_splitter(*extra, wires=[
+        (("splitter", "picture"), ("grade", "picture")), (("grade", "picture"), ("mix", "a")),
+        (("picture", "picture"), ("mix", "b")), (("mix", "picture"), ("pick", "input1")),
+        (("picture", "picture"), ("pick", "input2")), (("pick", "program"), ("out", "picture"))]))
+
+    def frames(n=1):
+        for _ in range(n):
+            host.set_time(host.time + 1 / 30)
+            host.run_frame()
+        note, before = frame_of(host, "out")["note"], list(looks)
+        out = host.graph.instances["out"]
+        assert note == services.LargerFrame(host.graph, out, host.size).note
+        looks[:] = before
+        return note
+
+    with host:
+        assert "3840 × 2160" in frames(3)
+        del looks[:]
+        assert "3840 × 2160" in frames(20) and looks == []          # nothing changed: never looked for again
+        name = host.graph.instances["splitter"].name
+        for address, value, says in (("mix/crossfade/now", 1.0, None), ("mix/crossfade/now", 0.5, name),
+                                     ("grade/bypass", 1, name), ("grade/bypass", 0, name),
+                                     ("pick/program", 2, None), ("pick/program", 1, name),
+                                     ("splitter/width/now", 1920, "1920 × 2160"),
+                                     ("splitter/width/now", 3840, "3840 × 2160")):
+            assert host.apply_control_message(f"/lumensynth/{address}", [value]), address
+            note = frames(2)
+            assert (note is None) if says is None else (says in note), (address, value, note)
+            assert looks, address
+            del looks[:]
+            frames(5)
+            assert looks == [], address
+        host.graph.instances["splitter"].name = "Wall map"
+        assert "Wall map" in frames()
+        host.rename_instance("splitter", "wall")
+        assert "Wall map" in frames(2)
 
 
 def test_rewiring_an_output_resizes_its_frame(ctx):

@@ -37,8 +37,9 @@ Wedge (Polarizer)      ──► input 3 ┘            output 2 ──► To ot
   opens there.
 - **Viewers that follow Outputs.** A Viewer following an Output shows what is wired into it, so
   if you put an effect before the Full Screen, its Viewer shows that too.
-- **Both share their frames.** The Full Screen also sends its own frame over Spout as "Magic
-  LumenSynth Full Screen projector", so another app can take the projector's picture as well.
+- **Another app takes the Video Out.** On Windows a receiver also lists "Magic LumenSynth Full Screen projector",
+  which carries the picture to the app's own window: another app would get only every second frame of it. To
+  share what the projector shows, wire a second Video Out to Matrix output 1.
 
 ## Try this
 

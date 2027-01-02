@@ -641,9 +641,11 @@ class Running:
         return self.run(WAIT, until=held)
 
     def ready(self):
-        """Run until the camera answers and its pan, tilt and zoom have been read back."""
+        """Run until the camera answers and a frame has taken its pan, tilt and zoom. Read back alone isn't
+        enough: they can come between two frames, and the frame that first takes them sets a held speed to 0."""
         assert self.run(WAIT, until=lambda: self.report().get("answering")
-                        and {"pan", "tilt", "zoom"} <= set(self.report()["readback"]))
+                        and {"pan", "tilt", "zoom"} <= set(self.report()["readback"])
+                        and None not in self.host.service("ptz1", "ptz").drive.cmd.values())
 
     def learn(self):
         """Start Learn's sweep; if it doesn't start, the assertion says why."""
@@ -1814,6 +1816,17 @@ def test_a_patch_carries_its_profile_and_a_differing_copy_asks_which(running, tm
     assert r.value("profile") == "Studio B" and r.report()["profile_state"] == "same"
     assert "Studio B" in r.report()["profiles"]
     assert not r.ptz("edit", "pan", 7, 7)[0]                               # not a range
+
+
+def test_an_edit_of_the_patchs_copy_in_place_is_seen(running):
+    """The copy is compared every frame, without reading it again while it stays as it was."""
+    r = running(extra={"ptz_profile": TONGVEO.to_dict()})
+    r.run(0.2)
+    was = r.report()
+    assert was["profile_state"] == "same"
+    r.host.graph.instances["ptz1"].extra["ptz_profile"]["pan"] = [5, 24000]
+    r.run(0.2)
+    assert r.report()["profile_state"] == "differs" and r.report()["profile"]["pan"] == [5, 24000]
 
 
 def test_a_profile_found_in_settings_becomes_the_patchs_copy(running):

@@ -32,7 +32,7 @@ class FakeProcess:
 
     def __init__(self, block, does=None):
         self.block, self.does, self.orders, self.answered, self.ended, self.code = block, does, [], True, False, None
-        for at in (fsp.NEW, fsp.BEFORE):
+        for at in (fsp.SLOT_1, fsp.SLOT_2):
             block.put(at, fsp.ABSENT)
 
     def check(self):
@@ -52,14 +52,14 @@ class FakeProcess:
 
 def remote(process, **more):
     more = {"on_key": lambda *k: None, "present": lambda line: None, **more}
-    return fsp.Remote(process, DELL, "fs", "fs before", **more)
+    return fsp.Remote(process, DELL, "fs", "fs (2)", **more)
 
 
 def test_the_two_sides_share_numbers_and_texts(block):
     other = fsp.Block(block.name)
-    block.put(fsp.NEW, 2 ** 40)
+    block.put(fsp.SLOT_1, 2 ** 40)
     block.write(fsp.ORDER, {"sender": "fs", "scaling": "fill"})
-    assert other.get(fsp.NEW) == 2 ** 40 and other.get(fsp.ORDER) == 1
+    assert other.get(fsp.SLOT_1) == 2 ** 40 and other.get(fsp.ORDER) == 1
     assert other.read(fsp.ORDER) == {"sender": "fs", "scaling": "fill"}
     with pytest.raises(ValueError):
         block.write(fsp.ORDER, "x" * 5000)
@@ -85,15 +85,15 @@ def test_the_window_hears_of_each_frame_as_it_is_shared(block):
     hand.writing("o", "fs")
     hand.wrote("o", "fs", 6)
     w.held = hand.held["o"]
-    there = fsw.Holding(block, "fs", "fs before")
-    assert there.get("fs") == 6 and "fs before" not in there and there.items() == [("fs", 6)]
-    hand.writing("o", "fs before")
-    assert "fs before" in there and there.get("fs before") is None
-    hand.wrote("o", "fs before", 6)
+    there = fsw.Holding(block, "fs", "fs (2)")
+    assert there.get("fs") == 6 and "fs (2)" not in there and there.items() == [("fs", 6)]
+    hand.writing("o", "fs (2)")
+    assert "fs (2)" in there and there.get("fs (2)") is None
+    hand.wrote("o", "fs (2)", 7)
     hand.writing("o", "fs")
-    assert there.get("fs") is None and there.get("fs before") == 6
-    hand.held["o"].pop("fs before")
-    assert "fs before" not in there
+    assert there.get("fs") is None and there.get("fs (2)") == 7
+    hand.held["o"].pop("fs (2)")
+    assert "fs (2)" not in there
 
 
 def test_keys_pressed_on_the_window_reach_the_app_each_once(block):

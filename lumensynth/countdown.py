@@ -64,6 +64,7 @@ Sets:
                          (farther for a block so tall that the flip would cut it off)
 """
 import datetime
+import functools
 import math
 import time
 
@@ -97,13 +98,11 @@ LABELS = {"pulse_spin": "pulse + spin"}                             # the page's
 MEASURES = (("remaining", SECONDS), ("pulse", UNIPOLAR), ("ended", UNIPOLAR))
 
 
-def parse_target(text, now):
-    """The local datetime `text` names (see the module docstring), given the local datetime `now`.
-    ValueError if it names none."""
-    s = str(text).strip()
-    hold = datetime.timedelta(seconds=HOLD)
+@functools.lru_cache(maxsize=64)
+def _read_target(s):
+    """What the target `s` names, whatever the time is now: NEW_YEAR, a datetime, a time of any day, or None."""
     if s.lower().replace(" ", "_") in (NEW_YEAR, "newyear"):
-        return datetime.datetime((now - hold).year + 1, 1, 1)
+        return NEW_YEAR
     s = s.replace("T", " ")
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d"):
         try:
@@ -112,12 +111,26 @@ def parse_target(text, now):
             pass
     for fmt in ("%H:%M:%S", "%H:%M"):
         try:
-            t = datetime.datetime.strptime(s, fmt).time()
+            return datetime.datetime.strptime(s, fmt).time()
         except ValueError:
-            continue
-        at = datetime.datetime.combine(now.date(), t)
-        return at + datetime.timedelta(days=1) if now - at > hold else at
-    raise ValueError(f"the target {s!r} isn't a time: new_year, 2026-12-31 23:59:30 or 23:59:30")
+            pass
+    return None
+
+
+def parse_target(text, now):
+    """The local datetime `text` names (see the module docstring), given the local datetime `now`.
+    ValueError if it names none."""
+    s = str(text).strip()
+    hold = datetime.timedelta(seconds=HOLD)
+    named = _read_target(s)         # (asked every frame: reading a date takes longer than all the rest)
+    if named is None:
+        raise ValueError(f"the target {s.replace('T', ' ')!r} isn't a time: new_year, 2026-12-31 23:59:30 or 23:59:30")
+    if named == NEW_YEAR:
+        return datetime.datetime((now - hold).year + 1, 1, 1)
+    if isinstance(named, datetime.datetime):
+        return named
+    at = datetime.datetime.combine(now.date(), named)
+    return at + datetime.timedelta(days=1) if now - at > hold else at
 
 
 def shown(remaining):
