@@ -2,9 +2,11 @@
 displays, and the windows' thread opening, moving and closing windows as the Outputs ask, with
 a stand-in for GLFW."""
 import os
+import random
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -360,6 +362,7 @@ def fails(times, then):
 @pytest.mark.parametrize("call", ["displays", "app_display_devices", "poll"])
 def test_the_windows_thread_outlives_a_call_that_fails_and_the_window_stays_open(monkeypatch, call):
     monkeypatch.setattr(screens, "LIST_EVERY", 0.0)
+    monkeypatch.setattr(screens, "OURS_EVERY", 0.0)
     g = FakeGlfw()
     s = Screens(backend=g)
     try:
@@ -564,3 +567,242 @@ def test_a_frame_shows_over_black_so_a_fader_that_lowers_its_opacity_darkens_it(
             assert got[:3] == pytest.approx(want, abs=1) and got[3] == 255
     finally:
         ctx.release()
+
+
+# ---------------------------------------------------------------- how long a frame stays up (Hold)
+def ups(fps, hz, phase, hold=True, spare=False, seconds=60, late=0.0, seed=1):
+    """How many refreshes each frame is up on a display at `hz`, and how many frames are never shown, for frames
+    handed over at `fps` about 7 ms after each is due (the laptop's times) and `phase` ms after a refresh. `late`: the
+    share of the window's turns that come 6 to 22 ms after their refresh. hold=False: the newest at every refresh.
+    spare: the frame before the newest can be had as well, and one waits."""
+    r, now = random.Random(seed), [0.0]
+    ready = [n / fps + (phase + r.uniform(6.5, 9.5)) / 1000 for n in range(int(seconds * fps))]
+    h, waiting, n, got, shown, counted, never, turn = screens.Hold(clock=lambda: now[0]), screens.Waiting(), 0, 0, None, [], 0, 0.0
+    for refresh in range(1, int(seconds * hz)):
+        turn = now[0] = max(turn + 0.0003, refresh / hz + (r.uniform(0.006, 0.022) if r.random() < late else 0.0))
+        while n < len(ready) and ready[n] <= turn:
+            n += 1
+        keep = hold and h.keep()
+        kept = spare and h.fits
+        if kept or not keep:                        # the window's turn, as _Window.draw has it
+            for frame in range(max(got + 1, n - int(spare)), n + 1):
+                waiting.came(frame, None)
+            got = n
+        if not keep:
+            taken, _ = waiting.take(kept)
+            if taken is not None:
+                never += taken[0] - shown - 1 if shown else 0
+                counted.append(0)
+                shown = taken[0]
+            h.took(shown)
+        if counted:
+            counted[-1] += 1
+    return counted[1:-1], never
+
+
+def uneven(counted, each, after=0):
+    return sum(1 for c in counted[after:] if c != each) / len(counted[after:])
+
+
+@pytest.mark.parametrize("fps, hz, each", [(30, 60.0, 2), (30, 59.94, 2), (30, 60.003, 2), (25, 50.0, 2), (30, 119.88, 4), (24, 72.0, 3), (30, 300.0, 10)])
+def test_each_frame_is_up_as_long_as_the_others_wherever_it_falls_between_two_refreshes(fps, hz, each):
+    worst = 0.0
+    for phase in range(0, 42, 2):
+        counted, never = ups(fps, hz, phase)
+        # from its third second on; the two clocks drift apart, so now and then a frame has to slip. (At 300 Hz a
+        # refresh is as long as the frames' own jitter, so a few slip until they settle.)
+        assert uneven(counted, each, after=2 * fps) <= 0.01 and never <= 6, phase
+        worst = max(worst, uneven(ups(fps, hz, phase, hold=False)[0], each, after=2 * fps))
+    assert worst > 0.05                         # what the newest frame at every refresh comes to
+
+
+def test_a_window_whose_thread_is_often_late_still_shows_nearly_every_frame_evenly():
+    for phase in range(0, 34, 3):
+        held, newest = ups(30, 60.0, phase, late=0.07), ups(30, 60.0, phase, hold=False, late=0.07)
+        assert uneven(held[0], 2, after=60) < 0.06 and uneven(held[0], 2, after=60) < uneven(newest[0], 2, after=60), phase
+
+
+@pytest.mark.parametrize("fps, hz", [(60, 60.0), (50, 60.0), (25, 60.0), (60, 30.0), (30, 3000.0)])
+def test_frames_that_dont_fit_the_display_or_have_one_refresh_each_are_taken_as_they_come(fps, hz):
+    for phase in (1, 9, 15):
+        assert ups(fps, hz, phase) == ups(fps, hz, phase, hold=False)
+
+
+def test_a_frame_is_never_held_past_hold_most_and_a_sender_that_begins_again_is_learned_again():
+    now = [0.0]
+    h = screens.Hold(clock=lambda: now[0])
+    for refresh in range(80):                   # 30 fps on 60 Hz: two refreshes each
+        now[0] = refresh / 60
+        if not h.keep():
+            h.took(1 + refresh // 2)
+    assert h.each == 2
+    now[0] += 1 / 60
+    assert not h.keep()
+    h.took(100)
+    now[0] += screens.HOLD_MOST + 0.001         # the display stood still
+    assert not h.keep()
+    h.took(3)                                   # another sender: its numbers begin again
+    assert h.each == 1 and not h.keep()
+    h.took(None)                                # no picture
+    assert h.each == 1 and not h.keep()
+
+
+@pytest.mark.parametrize("fps, hz, each, most", [(30, 60.0, 2, 3), (30, 59.94, 2, 3), (25, 50.0, 2, 3), (30, 300.0, 10, 0)])
+def test_with_a_frame_kept_ready_a_window_often_late_shows_every_frame(fps, hz, each, most):
+    with_it, without = [], []
+    for phase in range(0, 34, 3):
+        counted, never = ups(fps, hz, phase, spare=True, late=0.09)
+        assert never <= most and uneven(counted, each, after=2 * fps) <= 0.02, phase
+        with_it.append(never)
+        without.append(ups(fps, hz, phase, late=0.09)[1])
+    assert sum(with_it) <= sum(without) / 8         # (the few are from before it has learned the display)
+
+
+def test_at_a_frame_a_refresh_the_frame_before_makes_up_for_most_late_turns():
+    with_it, without = (sum(ups(60, 60.0, phase, spare=spare, late=0.09)[1] for phase in range(0, 17, 3)) for spare in (True, False))
+    assert with_it < without / 4
+
+
+def test_the_frames_waiting_are_shown_in_turn_and_a_window_far_behind_lets_one_go():
+    w = screens.Waiting()
+    assert w.take(True) == (None, [])
+    assert w.came(1, "a") == [] and w.came(2, "b") == []
+    assert w.take(True) == ((1, "a"), []) and w.take(True) == ((2, "b"), [])
+    w.came(3, "c"), w.came(4, "d")
+    assert w.came(5, "e") == ["c"]
+    assert w.take(True) == ((4, "d"), []) and w.take(True) == ((5, "e"), [])
+    w.came(6, "f"), w.came(7, "g")
+    assert w.take(False) == ((7, "g"), ["f"])       # without the spare: the newest
+
+
+def test_which_monitor_each_display_is_is_asked_only_around_a_change(monkeypatch):
+    now, asked = [100.0], []
+    monkeypatch.setattr(screens.time, "monotonic", lambda: now[0])
+    rows = {"a": ("Dell", 0), "b": ("Dell", 1920)}
+    mode = types.SimpleNamespace(size=types.SimpleNamespace(width=1920, height=1080), refresh_rate=60)
+    g = screens._Glfw.__new__(screens._Glfw)
+    g.glfw = types.SimpleNamespace(get_monitors=lambda: list(rows), get_monitor_name=lambda m: rows[m][0], get_video_mode=lambda m: mode,
+                                   get_monitor_pos=lambda m: (rows[m][1], 0), get_win32_adapter=lambda m: m, get_win32_monitor=lambda m: m + "0")
+    g.monitor_ids = lambda: asked.append(now[0]) or {m + "0": f"id {m}" for m in rows}
+
+    def look(seconds):
+        now[0] += seconds
+        return [d[7] for d in g.displays()]
+    assert look(0) == ["id a", "id b"]
+    for _ in range(20):
+        assert look(1) == ["id a", "id b"]
+    assert len(asked) == 6                          # as it was first listed, and for IDS_FOR after
+    del rows["a"]
+    assert look(1) == ["id b"] and asked[-1] == now[0]
+
+
+@pytest.fixture
+def sender_and_window(monkeypatch):
+    """A Full Screen's own senders and window on this thread, the window never shown: send(grey, size) as the Full Screen's
+    service does, and turn(keep) -> (the number of the frame up, the grey of its picture's corner)."""
+    if sys.platform != "win32":
+        pytest.skip("Spout is Windows'")
+    glfw, moderngl, SpoutGL = (pytest.importorskip(m) for m in ("glfw", "moderngl", "SpoutGL"))
+    if not glfw.init():
+        pytest.skip("GLFW didn't start")
+    name = f"LumenSynth test {os.getpid()} {time.monotonic_ns()}"
+    before = screens.BEFORE.format(sender=name)
+    for call in ("show_window", "swap_buffers"):
+        monkeypatch.setattr(glfw, call, lambda win: None)
+    glfw.default_window_hints()
+    glfw.window_hint(glfw.VISIBLE, False)
+    home = glfw.create_window(64, 64, name, None, None)
+    if not home:
+        pytest.skip("no GL window here")
+    glfw.make_context_current(home)
+    ctx, handover = moderngl.create_context(), screens.Handover()
+    senders = {n: SpoutGL.SpoutSender() for n in (name, before)}
+    for n, sender in senders.items():
+        sender.setSenderName(n)
+    w = screens._Window(glfw, screens.Display("Test", "Test", "", 0, 0, 64, 32), name)
+    last = []
+
+    def share(n, grey, size, number):
+        handover.writing("fs", n)
+        texture = ctx.texture(size, 4, bytes((grey, grey, grey, 255)) * (size[0] * size[1]))
+        senders[n].sendTexture(texture.glo, screens.GL_TEXTURE_2D, *size, True, 0)
+        ctx.finish()
+        texture.release()
+        handover.wrote("fs", n, number)
+
+    def send(grey, size=(64, 32)):
+        glfw.make_context_current(home)
+        if last and w.spare:
+            share(before, *last[-1])
+        last.append((grey, size, handover.number("fs")))
+        share(name, *last[-1])
+
+    def turn(keep=False):
+        w.hold.keep, w.held = lambda: keep, handover.held.get("fs", {})
+        w.draw(vsync=False)
+        return w.frame, w.texture.read()[0] if w.texture is not None else None
+
+    w.hold.fits, w.hold.took = True, lambda frame: None
+    w.send, w.turn, w.stop = send, turn, lambda: handover.wrote("fs", name, None)
+    yield w
+    w.close()
+    glfw.make_context_current(home)
+    for sender in senders.values():
+        sender.releaseSender()
+    glfw.make_context_current(None)
+    glfw.destroy_window(home)
+
+
+def test_a_window_shows_each_frame_it_is_sent_once_and_in_turn(sender_and_window):
+    w = sender_and_window
+    assert w.turn() == (None, None)                 # nothing sent yet
+    w.send(10)
+    assert w.turn() == (1, 10) and w.turn() == (1, 10)
+    w.send(20)
+    assert w.turn(keep=True) == (1, 10)             # held: the next is fetched and waits
+    w.send(30)
+    assert w.turn() == (2, 20) and w.turn() == (3, 30) and w.turn() == (3, 30)
+    w.send(40), w.send(50)                          # the window's turn came too late for 40
+    assert w.turn() == (4, 40) and w.turn() == (5, 50)
+    w.spare = False
+    w.send(60), w.send(70)
+    assert w.turn() == (7, 70)                      # the newest
+
+
+def test_a_window_connects_to_both_its_senders_before_it_misses_a_frame(sender_and_window):
+    w = sender_and_window
+    for grey in (10, 20):
+        w.send(grey)
+        assert w.turn()[1] == grey
+    assert len(w._receivers) == len(w._sizes) == 2
+    w.send(30), w.send(40)
+    assert w.turn() == (3, 30) and w.turn() == (4, 40)
+
+
+def test_a_window_follows_its_senders_size_and_keeps_the_last_picture_when_it_stops(sender_and_window):
+    w = sender_and_window
+    for grey in range(10, 90, 10):
+        w.send(grey)
+        assert w.turn()[1] == grey
+    assert len(w._free) <= 3                        # the pictures are used again
+    w.send(100, (32, 32)), w.send(110, (32, 32))
+    assert w.turn()[1] == 100 and w.turn()[1] == 110 and w.texture.size == (32, 32)
+    w.send(120, (32, 32))
+    assert w.turn()[1] == 120 and {p.size for p in w._free} == {(32, 32)}
+    w.stop()
+    assert w.turn() == (None, 120)
+
+
+def test_a_frame_written_over_while_it_is_received_is_left_for_later(sender_and_window):
+    w = sender_and_window
+    w.send(10)
+    assert w.turn() == (1, 10)
+    w.send(20)
+    fetch = w._fetch
+
+    def overtaken(sender):
+        picture = fetch(sender)
+        w.held[w.sender] = None                     # the frame thread has begun to write the next
+        return picture
+    w._fetch = overtaken
+    assert w.turn() == (1, 10)

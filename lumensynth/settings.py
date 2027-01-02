@@ -26,7 +26,8 @@ Key bindings and Mouse navigation, only the changes (read_keys, write_keys: File
 migrate_mouse); inputs.json, View >
 MIDI input, OSC input and DMX input, the global switches for mapped input (read_inputs,
 write_inputs: #580, #596); thumbnails.json, File > Settings > Thumbnails: whether instances'
-thumbnails still update while an Output is on air (read_thumbnails, write_thumbnails).
+thumbnails still update while an Output is on air (read_thumbnails, write_thumbnails); full_screen.json,
+File > Settings > Full Screen (read_full_screen, write_full_screen).
 store.py reads and writes what else is kept here.
 """
 import copy
@@ -130,6 +131,10 @@ THUMBNAILS = "thumbnails.json"
 # Output is on air. Off, as the Shader manager's are (shader_thumbs.py): working out which are due
 # and reading them back costs the frame thread milliseconds in a large patch, mid-show.
 DEFAULT_THUMBNAILS = {"on_air": False}
+FULL_SCREEN = "full_screen.json"
+# File > Settings > Full Screen: whether a Full Screen keeps a frame it hasn't shown yet (screens.Waiting).
+# In a file of its own: an older version refuses a frame_rate.json with a key it doesn't know, and runs at 60 fps
+DEFAULT_FULL_SCREEN = {"spare": True}
 OSC_NAMES = "osc_names.json"
 # File > Settings > OSC addresses: whether what goes out over OSC, OSCQuery and to TouchOSC has the
 # names of 0.3 and earlier (old_names.py: colour, centre) in place of 0.4's. What comes in is taken by either.
@@ -503,6 +508,33 @@ def write_thumbnails(folder, doc):
     """Keep the thumbnails setting (check_thumbnails's; raises ValueError for one that won't do)."""
     doc = check_thumbnails(doc)
     write_json(os.path.join(folder, THUMBNAILS), doc)
+    return doc
+
+
+def check_full_screen(doc):
+    """The Full Screens' setting as it will be kept: {"spare": bool}; left out, the default. Raises
+    ValueError saying what's wrong."""
+    if not isinstance(doc, dict) or not set(doc) <= set(DEFAULT_FULL_SCREEN):
+        raise ValueError(f"the Full Screen setting must have {sorted(DEFAULT_FULL_SCREEN)}")
+    spare = {**DEFAULT_FULL_SCREEN, **doc}["spare"]
+    if not isinstance(spare, bool):
+        raise ValueError(f"whether Full Screen keeps a frame ready is true or false, not {spare!r}")
+    return {"spare": spare}
+
+
+def read_full_screen(folder):
+    """The Full Screens' setting kept in the settings folder (full_screen.json), else
+    DEFAULT_FULL_SCREEN (also for a file that is damaged or holds a setting that won't do)."""
+    try:
+        return check_full_screen(read_json(os.path.join(folder, FULL_SCREEN), {}))
+    except (OSError, ValueError):
+        return dict(DEFAULT_FULL_SCREEN)
+
+
+def write_full_screen(folder, doc):
+    """Keep the Full Screens' setting (check_full_screen's; raises ValueError for one that won't do)."""
+    doc = check_full_screen(doc)
+    write_json(os.path.join(folder, FULL_SCREEN), doc)
     return doc
 
 
