@@ -40,9 +40,17 @@ pub struct Row {
     longest_at: f64,
 }
 
+/// What to play; of `fresh`, programs not drawn with here before, one more with every `every`th frame.
+struct Order {
+    fps: f64,
+    frames: usize,
+    fresh: Vec<Pass>,
+    every: usize,
+}
+
 #[derive(Default)]
 struct State {
-    order: Option<(f64, usize)>,
+    order: Option<Order>,
     rows: Vec<Row>,
     done: bool,
     stop: bool,
@@ -181,18 +189,9 @@ impl Drawing {
 
     /// Every pass once: (the longest any one took, which).
     unsafe fn draw(&self, time: f32) -> (f64, usize) {
-        let gl = &self.gl;
         let (mut longest, mut which, mut at) = (0.0, 0, now());
         for (n, (pass, fbo)) in self.passes.iter().zip(&self.framebuffers).enumerate() {
-            (gl.glUseProgram)(pass.program);
-            (gl.glUniform1f)(pass.time_at, time);
-            for (unit, texture) in (0..pass.count).zip(pass.inputs) {
-                (gl.glActiveTexture)(GL_TEXTURE0 + unit);
-                glBindTexture(GL_TEXTURE_2D, texture);
-            }
-            (gl.glBindFramebuffer)(GL_FRAMEBUFFER, *fbo);
-            glClear(GL_COLOR_BUFFER_BIT);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            self.one(pass, *fbo, time);
             let after = now();
             if after - at > longest {
                 (longest, which) = (after - at, n);
@@ -200,6 +199,19 @@ impl Drawing {
             at = after;
         }
         (longest, which)
+    }
+
+    unsafe fn one(&self, pass: &Pass, fbo: u32, time: f32) {
+        let gl = &self.gl;
+        (gl.glUseProgram)(pass.program);
+        (gl.glUniform1f)(pass.time_at, time);
+        for (unit, texture) in (0..pass.count).zip(pass.inputs) {
+            (gl.glActiveTexture)(GL_TEXTURE0 + unit);
+            glBindTexture(GL_TEXTURE_2D, texture);
+        }
+        (gl.glBindFramebuffer)(GL_FRAMEBUFFER, fbo);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
     /// GL's clock against Windows': what to add to the card's seconds, from the quickest of a few looks.
@@ -216,8 +228,15 @@ impl Drawing {
         offset
     }
 
-    unsafe fn play(&self, fps: f64, frames: usize) -> Vec<Row> {
+    unsafe fn play(&self, order: &Order) -> Vec<Row> {
+        let (fps, frames) = (order.fps, order.frames);
         let (gl, period, mut rows, mut read) = (&self.gl, 1.0 / fps, Vec::<Row>::with_capacity(frames), 0);
+        let (mut fresh, mut aside) = (order.fresh.iter(), 0);
+        if let Some(pass) = order.fresh.first() {
+            (gl.glGenFramebuffers)(1, &mut aside);
+            (gl.glBindFramebuffer)(GL_FRAMEBUFFER, aside);
+            (gl.glFramebufferTexture2D)(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pass.target, 0);
+        }
         glFinish();
         let offset = self.clock();
         let mut due = now() + 0.05;
@@ -227,7 +246,13 @@ impl Drawing {
             if began - due > LATE * period {
                 due = began; // keep the pace from here rather than rushing
             }
-            let (mut longest, mut at) = self.draw((n as f64 / fps) as f32);
+            let time = (n as f64 / fps) as f32;
+            if order.every > 0 && n % order.every == 0 {
+                if let Some(pass) = fresh.next() {
+                    self.one(pass, aside, time);
+                }
+            }
+            let (mut longest, mut at) = self.draw(time);
             let flushing = now();
             (gl.glQueryCounter)(self.queries[n % RING], GL_TIMESTAMP);
             glFlush();
@@ -303,7 +328,7 @@ fn work(
         let task = AvSetMmThreadCharacteristicsW(games.as_ptr(), &mut index); // as lumensynth/frame_timing.py
         let _ = ready.send(Ok(()));
         loop {
-            let (fps, frames) = {
+            let order = {
                 let mut state = shared.state.lock().unwrap();
                 loop {
                     if state.stop {
@@ -319,7 +344,7 @@ fn work(
                     state = shared.changed.wait(state).unwrap();
                 }
             };
-            let rows = drawing.play(fps, frames);
+            let rows = drawing.play(&order);
             let mut state = shared.state.lock().unwrap();
             (state.rows, state.done) = (rows, true);
         }
@@ -394,12 +419,17 @@ pub unsafe extern "C" fn lumen_thread_start(
     0
 }
 
-/// Draw `frames` frames at `fps` from now on. Returns at once.
+/// Draw `frames` frames at `fps` from now on, and with every `every`th the next of the `count` passes of `fresh`, which
+/// all have one target. Returns at once.
+///
+/// # Safety
+/// `fresh` points to `count` passes.
 #[no_mangle]
-pub extern "C" fn lumen_thread_play(fps: f64, frames: usize) {
+pub unsafe extern "C" fn lumen_thread_play(fps: f64, frames: usize, fresh: *const Pass, count: usize, every: usize) {
+    let fresh = if count == 0 { Vec::new() } else { std::slice::from_raw_parts(fresh, count).to_vec() };
     if let Some(running) = &*RUNNING.lock().unwrap() {
         let mut state = running.shared.state.lock().unwrap();
-        (state.order, state.done) = (Some((fps, frames)), false);
+        (state.order, state.done) = (Some(Order { fps, frames, fresh, every }), false);
         running.shared.changed.notify_all();
     }
 }

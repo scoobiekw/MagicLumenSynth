@@ -24,6 +24,14 @@ and the ways round what holds the card's driver up, if something does:
   mapped    the upload through buffers that stay mapped: the copy into them is no call to the driver
   binary    the compile, of the worst size, in a context that shares with nobody, and its binary handed to the shared one
   process   the same, compiled by another process
+  helped    another process compiles it first, and then Python's context does, from the same source: the driver finds it in
+            its store on disk
+  behind    the same, compiled on the driver's own threads (GL_KHR_parallel_shader_compile): asked after every frame, drawn
+            with once it is ready
+and what compiling ahead, as a patch loads, leaves: programs of the worst size made before the scene starts, a new one
+drawn with for the first time three times a second, by whichever thread draws the plan:
+  ready     compiled and drawn with once by Python's context, into a pixel, as Host.precompile does
+  undrawn   only compiled
   round     hold, gc, heavy, long, mapped and process together
 With --who python the heavy, long, upload and compile work falls in the frame, before the plan, as it does in the app today.
 
@@ -62,9 +70,11 @@ CRATE = os.path.join(ROOT, "engine", "thread_trial")
 DLL = os.path.join(ROOT, "build", "thread_trial", "lumen_thread.dll")
 SCENES = {"still": (), "hold": ("hold",), "gc": ("gc",), "heavy": ("heavy",), "long": ("long",), "upload": ("upload",),
           "compile": ("compile",), "big": ("big",), "all": ("hold", "gc", "heavy", "long", "upload", "compile"),
-          "mapped": ("mapped",), "binary": ("binary",), "process": ("process",),
+          "mapped": ("mapped",), "binary": ("binary",), "process": ("process",), "helped": ("helped",),
+          "behind": ("behind",), "ready": ("ready",), "undrawn": ("undrawn",),
           "round": ("hold", "gc", "heavy", "long", "mapped", "process")}
-EVERY = {"heavy": 1, "long": 6, "upload": 1, "mapped": 1, "compile": 6, "big": 20, "binary": 20, "process": 20}      # frames from one to the next
+EVERY = {"heavy": 1, "long": 6, "upload": 1, "mapped": 1, "compile": 6, "big": 20, "binary": 20, "process": 20, "helped": 20, "behind": 20}
+AHEAD = 20      # frames from one to the next
 INPUTS = 3
 ROW = ("due", "began", "submitted", "finished", "longest", "longest_at")
 GL_TIMESTAMP, GL_QUERY_RESULT, GL_QUERY_RESULT_AVAILABLE = 0x8E28, 0x8866, 0x8867
@@ -267,12 +277,55 @@ class Elsewhere:
         self.ask(program, self.LINKED, ctypes.byref(linked))
         if not linked.value:
             raise RuntimeError("the driver didn't take its own binary")
+        self.draw_once(program, t)
+
+    def draw_once(self, program, t):
         self.use(program)
         self.float(self.where(program, b"time"), t)
         self.bind(self.vertices)
         self.draw(4, 0, 3)
         self.use(0)
         self.delete(program)
+
+
+class Behind:
+    """Programs the driver compiles on threads of its own, asked about and never waited for."""
+    DONE, LINKED = 0x91B1, 0x8B82
+
+    def __init__(self, ctx):
+        u, i, p, s = ctypes.c_uint, ctypes.c_int, ctypes.c_void_p, ctypes.c_char_p
+        self.there = bool({"GL_KHR_parallel_shader_compile", "GL_ARB_parallel_shader_compile"} & set(ctx.extensions))
+        if not self.there:
+            return
+        kind = "KHR" if "GL_KHR_parallel_shader_compile" in ctx.extensions else "ARB"
+        driver(f"glMaxShaderCompilerThreads{kind}", u)(0xFFFFFFFF)          # (as many as the driver likes)
+        self.shader, self.text = driver("glCreateShader", u, gives=u), driver("glShaderSource", u, i, ctypes.POINTER(s), p)
+        self.compile, self.attach, self.link = driver("glCompileShader", u), driver("glAttachShader", u, u), driver("glLinkProgram", u)
+        self.drop, self.ask, self.waiting = driver("glDeleteShader", u), driver("glGetProgramiv", u, u, p), []
+
+    def begin(self, program, source):
+        at = time.perf_counter()
+        for kind, text in ((0x8B31, VERTEX), (0x8B30, source)):
+            shader = self.shader(kind)
+            self.text(shader, 1, ctypes.byref(ctypes.c_char_p(text.encode())), None)
+            self.compile(shader)
+            self.attach(program, shader)
+            self.drop(shader)                           # (kept until the program goes)
+        self.link(program)
+        self.waiting.append((at, program))
+
+    def ready(self):
+        """Those finished since: [(when begun, program)]."""
+        done, state = [], ctypes.c_int(0)
+        for at, program in list(self.waiting):
+            self.ask(program, self.DONE, ctypes.byref(state))
+            if state.value:
+                self.ask(program, self.LINKED, ctypes.byref(state))
+                if not state.value:
+                    raise RuntimeError("a program compiled behind didn't link")
+                self.waiting.remove((at, program))
+                done.append((at, program))
+        return done
 
 
 class Card:
@@ -319,7 +372,8 @@ class Work:
         self.vao, self.heavy, self.long = ctx.vertex_array(self.generator, []), args.heavy, args.long
         self.pictures = [np.random.default_rng(n).integers(0, 255, (1080, 1920, 4), np.uint8) for n in range(4)]
         self.uploads, self.mapped, self.nonce = [PixelUpload() for _ in range(3)], [Mapped(ctx) for _ in range(3)], time.time_ns() % 1_000_000_007
-        self.elsewhere = Elsewhere(ctx)
+        self.elsewhere, self.behind = Elsewhere(ctx), Behind(ctx)
+        self.pixel, self.fresh = ctx.framebuffer([ctx.texture((1, 1), 4, dtype="f2")]), []
 
     def generate(self, steps, t):
         self.generator["steps"].value, self.generator["time"].value = steps, t
@@ -335,9 +389,9 @@ class Work:
                 + "\nvoid main() { vec3 p = vec3(gl_FragCoord.xy / 1000.0, time); "
                 + "".join(f"p += f{k}(p); " for k in range(parts)) + "color = vec4(fract(p), 1.0); }\n")
 
-    def compile(self, kind, parts, t):
+    def compile(self, kind, parts, t, source=None):
         """Compile one and draw with it, a few pixels: drivers do the last of the work at the first draw."""
-        source = self.source(parts)
+        source = source or self.source(parts)
         with self.timed(kind):
             program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=source)
             program["time"].value = t
@@ -356,6 +410,49 @@ class Work:
         with self.timed(f"{kind}, taken and drawn with"):
             self.elsewhere.first_draw(*made, t)
 
+    def prepare(self, scene, frames):
+        """Before a scene that first uses programs compiled ahead: make them."""
+        for program, vao in self.fresh:
+            vao.release()
+            program.release()
+        self.fresh = []
+        if scene in ("ready", "undrawn"):
+            at = time.perf_counter()
+            for _ in range(-(-frames // AHEAD)):
+                program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=self.source(self.big))
+                self.fresh.append((program, self.ctx.vertex_array(program, [])))
+            if scene == "ready":
+                self.pixel.use()
+                for _, vao in self.fresh:
+                    vao.render(moderngl.TRIANGLES, vertices=3)
+            self.ctx.finish()
+            self.ahead_ms = 1000 * (time.perf_counter() - at)
+
+    def fresh_rows(self):
+        """The programs made ahead, as the Rust thread is told them."""
+        target = self.few.color_attachments[0].glo
+        return (Pass * len(self.fresh))(*(Pass(p.glo, target, (ctypes.c_uint32 * 4)(), 0, p["time"].location) for p, _ in self.fresh))
+
+    def use_fresh(self, n, t):
+        """Python's own first use of them."""
+        if self.fresh and n % AHEAD == 0:
+            program, vao = self.fresh[n // AHEAD]
+            program["time"].value = t
+            self.few.use()
+            self.few.clear()
+            vao.render(moderngl.TRIANGLES, vertices=3)
+
+    def compile_behind(self, n, t):
+        if n % EVERY["behind"] == 0:
+            source = self.source(self.big)
+            with self.timed("behind, begun"):
+                self.behind.begin(self.elsewhere.create(), source)
+        for at, program in self.behind.ready():
+            self.took["behind, ready after"].append((at, time.perf_counter()))
+            self.few.use()
+            with self.timed("behind, drawn with"):
+                self.elsewhere.draw_once(program, t)
+
     @contextlib.contextmanager
     def timed(self, kind):
         at = time.perf_counter()
@@ -373,9 +470,17 @@ class Work:
     def frame(self, scene, n, t):
         """The scene's work of frame `n`, on the thread whose context it is."""
         for kind in SCENES[scene]:
+            if kind == "behind":
+                self.compile_behind(n, t)
+                continue
             if kind not in EVERY or n % EVERY[kind]:
                 continue
-            if kind in ("compile", "big"):
+            if kind == "helped":
+                source = self.source(self.big)
+                with self.timed("helped, compiled elsewhere"):
+                    self.elsewhere.from_process(source)
+                self.compile(kind, self.big, t, source)
+            elif kind in ("compile", "big"):
                 self.compile(kind, self.small if kind == "compile" else self.big, t)
             elif kind in ("binary", "process"):
                 self.binary(kind, t)
@@ -424,6 +529,7 @@ def play_python(plan, card, work, scene, fps, frames):
             due = began
         t = n / fps
         work.frame(scene, n, t)
+        work.use_fresh(n, t)
         longest, at = plan.draw(t)
         card.mark(n)
         card.flush()
@@ -443,7 +549,8 @@ def play_python(plan, card, work, scene, fps, frames):
 
 def play_rust(dll, plan, card, work, scene, fps, frames):
     """The plan drawn by the Rust thread, while this one does the scene's work at its own pace."""
-    dll.lumen_thread_play(fps, frames)
+    fresh = work.fresh_rows()
+    dll.lumen_thread_play(fps, frames, fresh, len(fresh), AHEAD)
     n, due = 0, time.perf_counter() + 0.05
     while not dll.lumen_thread_done():
         wait_until(due)
@@ -460,7 +567,7 @@ def play_rust(dll, plan, card, work, scene, fps, frames):
 def load(path):
     dll = ctypes.CDLL(path)
     dll.lumen_thread_start.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t]
-    dll.lumen_thread_play.argtypes, dll.lumen_thread_play.restype = [ctypes.c_double, ctypes.c_size_t], None
+    dll.lumen_thread_play.argtypes, dll.lumen_thread_play.restype = [ctypes.c_double, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t], None
     dll.lumen_thread_rows.argtypes, dll.lumen_thread_rows.restype = [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t
     dll.lumen_thread_stop.restype = None
     return dll
@@ -525,6 +632,7 @@ def run(args):
             raised.enter_context(frame_timing.frame_thread())
 
         def play(scene, frames):
+            work.prepare(scene, frames)
             holder = Holder(scene, work.took)
             holder.start()
             try:
@@ -537,13 +645,20 @@ def run(args):
             play("all", int(args.fps))                  # (warmed up: the card's clocks, and every path once)
             play("round", int(args.fps) // 2)
             for scene in args.scenes:
+                if scene == "behind" and not work.behind.there:
+                    out["no_behind"] = True
+                    continue
                 work.took.clear()
                 rows = play(scene, int(args.seconds * args.fps))
                 took = {}
+                if work.fresh:          # (those frames, whole: where the first use fell)
+                    work.took["first used"] = [(r[0], r[0] + 1 / args.fps if math.isnan(r[3]) else r[3]) for r in rows[::AHEAD]]
                 for kind, each in work.took.items():
                     ms = [1000 * (b - a) for a, b in each]
                     took[kind] = {"times": len(ms), "median": at(ms, 0.5), "worst": max(ms)}
                 out["scenes"][scene] = {**summary(rows, args.fps), "meanwhile": took, "overdue": overdue(rows, args.fps, work.took)}
+                if work.fresh:
+                    out["scenes"][scene]["ahead"] = [len(work.fresh), work.ahead_ms]
             # the same last frame, drawn again from here with moderngl: the picture has to be the thread's, bit for bit
             last = plan.picture()
             plan.draw((int(args.seconds * args.fps) - 1) / args.fps)
@@ -582,6 +697,8 @@ def show(found, label=""):
               f"{s['handed_median']:5.2f} (p99 {s['handed_p99']:5.2f}, worst {s['handed_worst']:6.2f}; one call {s['call_worst']:6.2f} at {s['call_worst_pass']}); "
               f"finished {s['ready_median']:5.2f} after due (p99 {s['ready_p99']:6.2f}, worst {s['ready_worst']:6.2f}), {s['unready']} past the next"
               f"{', ' + str(s['untimed']) + ' untimed' if s['untimed'] else ''} | {meanwhile or 'nothing else'}")
+        if "ahead" in s:
+            print(f"           {s['ahead'][0]} programs made before it, in {s['ahead'][1]:.0f} ms")
         during = collections.Counter(" + ".join(f[3]) or "nothing" for f in s["overdue"])
         if during:
             print("           overdue frames, by what overlapped them: " + "; ".join(f"{n} {k}" for k, n in during.most_common(6)))

@@ -254,6 +254,45 @@ the driver makes the two contexts wait for each other, it doesn't, and step 2 ne
 of `Graph.run` is calls that Rust doesn't remove, step 1 has given most of what it can, and step 2 is where the next
 gain is.
 
+## Compiling shaders ahead, and storing them
+
+Asked by the maintainer on 2027-01-01, because a compile is what still holds up a Rust thread: the two contexts share a
+driver, and drawing waits for as long as it compiles for either. **Provisional: short tries, all beside a CI job.**
+
+**What the app does already.** A patch load compiles and draws with every program once (`Graph.warm_up`), and at launch
+`Host.precompile` does so for the Group library. Programs that MilkDrop presets, imported shaders, Keys and Mappings
+compile for themselves aren't in the second. A scan or an import compiles nothing: an imported shader is compiled when
+the Shader manager draws its thumbnail (on demand, never on air) or when it is added. A pasted one is compiled at once.
+
+**What is left after a load** (`tools/compile_ahead.py`, the bundled instrument, programs the driver had seen before): in
+200 frames of random play, one program in 1 ms. Adding a module live: the worst compiled for 213 ms (Edges), and 4 of 53
+for longer than a 60 fps frame. With every module compiled ahead (68 more programs, 0.4 s): none for more than 1.4 ms.
+
+**Programs made ahead are ready for a Rust thread too** (`tools/thread_trial.py`, scenes `ready` and `undrawn`): drawn
+with for the first time mid-show in the thread's own context, none of its frames was overdue. The driver's own
+background compiling (`GL_KHR_parallel_shader_compile`) doesn't help: frames still waited, by about 30 ms.
+
+**Storing them** (`tools/store_programs.py`, the 106 programs of the instrument and of every module, each made and drawn
+with once; the range is over the tries):
+
+| made | all 106 | worst one |
+|---|---|---|
+| from source, never seen by the driver | 14.4 to 21.6 s | 5.5 to 8.4 s |
+| from source, after another process compiled them, in an app already running | 14.2 to 14.6 s | 5.7 s |
+| from source, in a process started later (the driver's own store) | 0.3 to 0.4 s twice, **13.7 s once** | 76 to 105 ms, 5.3 s |
+| from a stored binary, in a process started later | 0.25 to 0.4 s | 67 to 105 ms |
+| from a stored binary, in an app already running | 0.3 s | 68 ms |
+
+- The driver's own store can't be relied on: it doesn't reach an app that is running, and once it had nothing for a
+  process started later. Why isn't known.
+- Binaries of the app's own worked each time, 3.7 MB for the 106. Each is good for one card and one driver version, so
+  they have to be made again after a driver update or a change to a shader, and the source stays the fallback.
+- A helper process can make them while the show runs. In the experiment the Rust thread's frames didn't wait for the
+  other process's compiling, only, for up to about 33 ms, for the finished program being taken in.
+- moderngl can't make its `Program` from a binary, so today's engine needs a way round that first. An engine in Rust
+  makes its own OpenGL calls and doesn't have that problem. It doesn't compile any faster: that is the driver's work.
+- Not tried: another make of card, the show laptop, a Mac.
+
 ## The tools
 
 - `tools/walk_compare.py --level 6` plays both walks by hand from one seed and compares every frame: what ran, held, was
@@ -263,4 +302,5 @@ gain is.
   answer that differs.
 - `tools/build_engine.py --faults --into <folder>` builds the engine with faults that `LUMEN_FAULT=<name>` turns on
   (`engine/src/faults.rs`), to see that the checks find them.
+- `tools/thread_trial.py` is the step 2 experiment, `tools/compile_ahead.py` and `tools/store_programs.py` the compiling.
 - `tools/walk_turns.py --kinds old-c,kept-c,rust-c` is where the figures come from, `tools/walk_floor.py` the floor.
