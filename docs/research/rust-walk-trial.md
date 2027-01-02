@@ -2,8 +2,8 @@
 
 2027-01-01. Step 1 of a hybrid engine was built as a trial on the branch `claude/rust-walk-7fa47c`: the parameters moved
 on (glides, rates, modulators) and what to draw decided (rest, cut, hold, routing, on air, order, each pass's wiring and
-uniforms) in Rust, with Python still making every OpenGL call. It is off by default, and nothing in the release build was
-changed. The questions: is it worth keeping, and worth going on to step 2 (drawing on a thread of Rust's own)?
+uniforms) in Rust, with Python still making every OpenGL call. It is off by default, and nothing in the release build
+was changed. The questions: is it worth keeping, and worth going on to step 2 (drawing on a thread of Rust's own)?
 
 **Decided by the maintainer, 2027-01-01: step 1 is kept, as the base for step 2.** It stays on its branch and isn't
 merged by itself. Whether to build step 2 is open.
@@ -18,8 +18,13 @@ ms off a middling frame, 8 to 11% of the 16.7 ms a frame has at 60 fps, and 2.3 
 20%. The kept Python walk has most of that at rest (Rust is 0.3 ms ahead) but loses it when everything moves (0.7 to 1.1
 ms ahead). The frames Rust draws are the same as today's, bit for bit, on every patch compared.
 
-**It removes no late frames on this PC, where there were none to remove.** What can make a frame late is Python being held
-up, which no faster walk changes: that is step 2's.
+**It removes no late frames on this PC, where there were none to remove.** What can make a frame late is Python being
+held up, which no faster walk changes: that is step 2's.
+
+**Step 2 is worth building, and before the rest of step 1.** In an experiment a Rust thread that draws for itself began
+every one of some 19,700 frames on time, whatever held Python up; drawn from Python, about a quarter of the frames came
+late while it was stalled. What can still hold its pictures up is the card and its driver, for which there are three
+rules (see "The experiment"). The show laptop should say the same before it is built.
 
 **All of it was measured on a desktop PC.** What counts for a show is the show laptop, where dropped frames have been
 seen and where the processor and the card are slower. The same measurement is ready to run there and hasn't yet, so read
@@ -75,8 +80,8 @@ to 2.48. So Rust's lead over the kept walk, 0.3 ms at rest, is 0.7 to 1.1 ms her
 ### Late frames
 
 `tools/walk_late.py`: the show patch paced at 60 fps as the app paces it, its crossfader at each end, in the middle and
-swept between them. A frame is late if it starts more than half a period (8.3 ms) after it was due. Two rounds each, 4,802
-frames a version. (A third is left out for all three: another session's test ran during part of it.)
+swept between them. A frame is late if it starts more than half a period (8.3 ms) after it was due. Two rounds each,
+4,802 frames a version. (A third is left out for all three: another session's test ran during part of it.)
 
 | | today's | kept | Rust |
 |---|---|---|---|
@@ -89,8 +94,8 @@ frames a version. (A third is left out for all three: another session's test ran
 (Work here is wall time, with Spout's sends and the uploads.) **Step 1 removes no late frames here, because there are
 none to remove**: on this PC, with no page open, no MIDI and nothing else running, today's walk holds 60 fps too. What
 step 1 adds is room, about 1.8 ms in a middling frame of the sweep, 11% of a frame. Its slowest frame is hardly shorter,
-so what makes that one slow isn't the walk. How evenly a display shows the frames can't come from this, as no Full Screen
-was opened, and the show laptop was not measured.
+so what makes that one slow isn't the walk. How evenly a display shows the frames can't come from this, as no Full
+Screen was opened, and the show laptop was not measured.
 
 ### Every saving, as a share of a 60 fps frame
 
@@ -146,7 +151,8 @@ themselves are a small part, 0.04 to 0.07 ms, so making them from Rust costs nex
 
 The trial was given two figures to check: about 5 ms of bookkeeping in a frame mid-fade, and 0.3 to 0.5 ms for it in
 Rust. Neither held. Today's own work in the show patch's fade is 3.23 ms, not 5 (4.76 at p95). With Rust it is 1.44 ms,
-not 0.3 to 0.5: the parameters and decisions alone come to about 0.1 to 0.15 ms, but what surrounds them is still Python.
+not 0.3 to 0.5: the parameters and decisions alone come to about 0.1 to 0.15 ms, but what surrounds them is still
+Python.
 
 ### Crossing between Python and Rust
 
@@ -296,27 +302,80 @@ way until step 3 moves them.
 2. Running free: pictures can't be compared frame by frame, so late and uneven frames are counted in turns, with the
    page open, a full collection every few seconds and a flood of MIDI.
 
-**Try the risk first, apart from the app:** a Rust thread with a shared context draws a fixed plan
-of the show patch's size at 60 fps while Python is stopped for 100 ms at a time. No late frame, and the idea holds. If
-the driver makes the two contexts wait for each other, it doesn't, and step 2 needs another shape (two processes).
+### The experiment
 
-**Should it come sooner than finishing step 1?** That waits for the floor and the late frames. If most of what is left
-of `Graph.run` is calls that Rust doesn't remove, step 1 has given most of what it can, and step 2 is where the next
-gain is.
+`tools/thread_trial.py`, apart from the app: a fixed plan of 20 passes at 1920x1080, 2.5 ms on the card, drawn at 60 fps
+from a Rust thread whose context shares Python's textures and programs, and the same plan drawn from Python's own
+thread. Meanwhile something holds Python up, or its context gives the driver work. Four rounds, turn about, with the PC
+to themselves: 1,196 frames a scene. A frame is **late** if it began more than 8.3 ms after it was due; a picture is
+**overdue** if the card finished it after the next frame was due.
+
+| meanwhile | Python: late | overdue | Rust: late | overdue | Rust's worst picture, after due |
+|---|---|---|---|---|---|
+| nothing | 0 | 0 | 0 | 0 | 6 ms |
+| Python held for 100 ms at a time | 300 | 300 | 0 | 0 | 16 ms |
+| full garbage collections, 28 to 60 ms | 278 | 212 | 0 | 0 | 11 ms |
+| a heavy pass (1.4 ms) every frame, in Python's context | 0 | 0 | 0 | 0 | 16 ms |
+| a 20 ms pass ten times a second | 0 | 216 | 0 | 209 | 40 ms |
+| three 1080p uploads a frame, as the app does them | 0 | 31 | 0 | **331** | 92 ms |
+| the same through buffers that stay mapped | 0 | 0 | 0 | 0 | 6 ms |
+| compiling a program of the usual size (7 ms) | 0 | 0 | 0 | 0 | 17 ms |
+| compiling a slow one (27 ms) | 60 | 116 | 0 | 52 | 42 ms |
+| the same, compiled before the scene began | 0 | 0 | 0 | 0 | 9 ms |
+| all of it at once, as the app does it | 300 | 586 | 0 | 155 | 180 ms |
+| all of it, mapped, compiled by another process | 349 | 894 | 0 | 141 | 192 ms |
+
+(Left out of the third round: "nothing", as another session's test ran in its first seconds, and the slow compile, whose
+shaders the driver turned out to have stored. Those two rows have 897 frames for Rust.)
+
+**Python can't hold the thread up.** Not one frame began late, and `wglShareLists` works between the two contexts. **The
+card and its driver can**, in three ways, each with a way round:
+
+1. **An upload through the driver** makes the thread's drawing wait, more than it does Python's. Through buffers that
+   stay mapped, it doesn't: step 2 needs those for clips, cameras and NDI from its first day.
+2. **A slow compile** holds the thread's pictures for about as long as it lasts, in whichever context or process (see
+   "Compiling shaders ahead" below). Programs made before they are needed cost nothing.
+3. **A long pass in Python's context**: the card draws one thing at a time, so a 20 ms pass makes any picture wait,
+   whoever asked for it. Played in pairs, every mix with that pass had overdue pictures (15 to 25 of 149), and the mixes
+   of a held Python with a heavy pass, with uploads or with another process's compiling had none, but for 2 in one
+   round. A shader as slow as that is over budget at 60 fps on any engine. Imported shaders, which would stay in
+   Python's context, have to stay short.
+
+In the last two rows some 10 to 18 pictures in a row are overdue as the scene starts, by up to 180 or 192 ms. The long
+pass is in them. Why it lasts so much longer there isn't established: the card's clock, low after a pause, and passes
+that Python had asked for but not sent on before it was held are the likely causes.
+
+What it doesn't show: no display was there, the plan isn't the app, and the plan's size comes from card times taken with
+no window open, which may read too high (that would make the plan heavier than the patch, a harder test). It ran on one
+card and one driver.
+
+### Should it come sooner than finishing step 1?
+
+**Yes.** Step 1's walk still costs 0.8 to 1.0 ms more on the show patch than the floor, 5 to 6% of a frame, and that is
+nearly all Python round the passes and services. Step 2 moves those loops to Rust anyway, so making them faster in
+Python first would be work to throw away. Two things to settle before it is built, in this order:
+
+1. The same figures from the show laptop, where the dropped frames were seen: late frames for the three walks, and this
+   experiment.
+2. Mapped uploads and programs made ahead, which help today's engine too and can land by themselves.
 
 ## Compiling shaders ahead, and storing them
 
 Asked by the maintainer on 2027-01-01, because a compile is what still holds up a Rust thread: the two contexts share a
-driver, and drawing waits for as long as it compiles for either. **Provisional: short tries, all beside a CI job.**
+driver, and drawing waits for as long as it compiles for either. The
+figures are from runs with the PC to themselves, except where a range is given: that includes earlier tries beside a CI
+job.
 
 **What the app does already.** A patch load compiles and draws with every program once (`Graph.warm_up`), and at launch
 `Host.precompile` does so for the Group library. Programs that MilkDrop presets, imported shaders, Keys and Mappings
 compile for themselves aren't in the second. A scan or an import compiles nothing: an imported shader is compiled when
 the Shader manager draws its thumbnail (on demand, never on air) or when it is added. A pasted one is compiled at once.
 
-**What is left after a load** (`tools/compile_ahead.py`, the bundled instrument, programs the driver had seen before): in
-200 frames of random play, one program in 1 ms. Adding a module live: the worst compiled for 213 ms (Edges), and 4 of 53
-for longer than a 60 fps frame. With every module compiled ahead (68 more programs, 0.4 s): none for more than 1.4 ms.
+**What is left after a load** (`tools/compile_ahead.py`, the bundled instrument, programs the driver had seen before):
+in 200 frames of random play, one program in 1 ms. Adding a module live: the worst compiled for 97 ms (Edges; 213 ms
+beside a CI job), and 2 of 53 had a program that took longer than a 60 fps frame. With every module compiled ahead (68
+more programs, 0.2 to 0.4 s, 45 MB of the card's memory): none for more than 1.4 ms. The first load of all, with nothing
+stored, compiled for 13.3 s, 5.5 s of it one program.
 
 **Programs made ahead are ready for a Rust thread too** (`tools/thread_trial.py`, scenes `ready` and `undrawn`): drawn
 with for the first time mid-show in the thread's own context, none of its frames was overdue. The driver's own
@@ -327,11 +386,11 @@ with once; the range is over the tries):
 
 | made | all 106 | worst one |
 |---|---|---|
-| from source, never seen by the driver | 14.4 to 21.6 s | 5.5 to 8.4 s |
-| from source, after another process compiled them, in an app already running | 14.2 to 14.6 s | 5.7 s |
-| from source, in a process started later (the driver's own store) | 0.3 to 0.4 s twice, **13.7 s once** | 76 to 105 ms, 5.3 s |
-| from a stored binary, in a process started later | 0.25 to 0.4 s | 67 to 105 ms |
-| from a stored binary, in an app already running | 0.3 s | 68 ms |
+| from source, never seen by the driver | 14.4 to 21.6 s | 5.4 to 8.4 s |
+| from source, after another process compiled them, in an app already running | 13.9 to 14.6 s | 5.4 to 5.7 s |
+| from source, in a process started later (the driver's own store) | 0.3 to 0.4 s three times, **13.7 s once** | 67 to 105 ms, 5.3 s |
+| from a stored binary, in a process started later | 0.2 to 0.4 s | 67 to 105 ms |
+| from a stored binary, in an app already running | 0.3 to 0.4 s | 68 to 70 ms |
 
 - The driver's own store can't be relied on: it doesn't reach an app that is running, and once it had nothing for a
   process started later. Why isn't known.
@@ -352,5 +411,6 @@ with once; the range is over the tries):
   answer that differs.
 - `tools/build_engine.py --faults --into <folder>` builds the engine with faults that `LUMEN_FAULT=<name>` turns on
   (`engine/src/faults.rs`), to see that the checks find them.
-- `tools/thread_trial.py` is the step 2 experiment, `tools/compile_ahead.py` and `tools/store_programs.py` the compiling.
+- `tools/thread_trial.py` is the step 2 experiment, `tools/compile_ahead.py` and `tools/store_programs.py` the
+  compiling.
 - `tools/walk_turns.py --kinds old-c,kept-c,rust-c` is where the figures come from, `tools/walk_floor.py` the floor.
