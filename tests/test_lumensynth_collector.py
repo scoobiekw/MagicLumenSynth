@@ -193,6 +193,34 @@ def test_with_never_a_gap_to_tidy_in_what_was_set_aside_is_one_replaced_patch_at
     assert tidy.tidied == 2 and alive(graphs) == 1
 
 
+def test_on_air_with_no_gap_what_the_app_made_is_set_aside_after_a_long_collection(host, tidy, monkeypatch):
+    """A show laptop, where a tidy takes longer than a frame: no gap ever is long enough, and Python's own full
+    collections each looked at all that was made since the patch opened."""
+    monkeypatch.setattr(tidy._long, "least", 0.0)               # every collection counts as long
+    graphs = []
+    tidy.tidy()
+    changes(host, graphs, 0)
+    tidy.step(host.graph, 0.0)
+    kept = [[n] for n in range(20000)]
+    gc.collect()
+    tidy.step(host.graph, 0.0)                                  # not settled yet
+    assert len(gc.get_objects()) >= 20000
+    tidy.clock[0] += collector.SETTLE + 1
+    gc.collect()
+    tidy.step(host.graph, 0.0)
+    assert len(gc.get_objects()) < 20000 and len(kept) == 20000
+    for n in range(1, 9):                                       # edits on air: what they replace doesn't pile up
+        changes(host, graphs, n)
+        tidy.step(host.graph, 0.0)
+        tidy.clock[0] += collector.SETTLE + 1
+        gc.collect()
+        tidy.step(host.graph, 0.0)
+        assert alive(graphs) <= 2 + collector.TOPS
+    assert tidy.tidied == 1
+    tidy.step(host.graph, 60.0)
+    assert tidy.tidied == 2 and alive(graphs) == 1
+
+
 def test_a_full_collection_looks_at_what_is_new_only(host, tidy):
     changes(host, [], 0)
     tidy.tidy()

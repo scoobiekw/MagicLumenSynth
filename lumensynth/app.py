@@ -1089,6 +1089,8 @@ class App:
                         self._remember_cost(size, ids)  # the same patch: keep what it cost there
                     elif now_ids != ids:
                         self.cost_at = {}               # another patch: what the last one cost is no guide
+                    if now_ids != ids or tuple(host.size) != size:
+                        self.auto_rate.forget()         # nor is the frame rate it was too much for
                     cost_seen[:] = [host.graph, tuple(host.size), now_ids]
                     self.cost.reset()
 

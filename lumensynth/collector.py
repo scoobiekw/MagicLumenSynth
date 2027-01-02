@@ -12,12 +12,14 @@ moment that doesn't cost a frame (step):
   behind a frame so late that it doesn't show: a patch load's, most often
   in a gap between two frames that is long enough for it, SETTLE after the last change
   or, where no gap is (60 fps, a slower computer), once no Output is on air
-Until then nothing piles up: what was set aside holds one replaced patch at most, and the graphs edits
-build after it aren't set aside, so Python's own collections free them as ever.
+Until then nothing piles up: what was set aside holds one replaced patch at most, or TOPS more (below), and the
+graphs edits build after it aren't set aside, so Python's own collections free them as ever.
 
 The app goes on making things it keeps (the page's and the controllers' readings, caches). Once one of
 Python's own full collections takes LONG, what it left is set aside as well, which costs nothing right
-after it (_top_up): TOPS times at most between two tidies, and never while a change waits for one.
+after it (_top_up): TOPS times at most between two tidies. So too while a change waits for a gap that
+never comes, on a computer where a tidy takes longer than a frame: each of those collections would
+look at all that was made since the patch opened (44 to 74 ms each on a show laptop, one or two a minute).
 
     collector = Collector(on_air)       on_air(): whether an Output shows or sends
     collector.step(graph, left)         after each frame, on the frame thread: run_live
@@ -74,6 +76,11 @@ class Collector:
                 self._top_up()
             return
         now = self.now()
+        if self._long.rows:
+            if not changed and now >= self._at:
+                self._top_up()              # the change has settled, and no gap has been long enough yet
+            else:
+                self._long.rows.clear()
         if changed:
             self._graph, self._at, self._look = graph, now + SETTLE, 0.0
             if -left >= HIDDEN * self.took:
