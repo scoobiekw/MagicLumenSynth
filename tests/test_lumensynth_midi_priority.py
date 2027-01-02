@@ -63,7 +63,7 @@ class RaisingPort:
 
 def usb(priority, before=NORMAL):
     priority.now = before
-    host = SimpleNamespace(midi_map=SimpleNamespace(message=lambda *a: None, connect=lambda *a: None,
+    host = SimpleNamespace(midi_map=SimpleNamespace(arrived=lambda *a: None, connect=lambda *a: None,
                                                     disconnect=lambda *a: None))
     return UsbMidiInput(host, usb_midi_source(), now=lambda: 0.0, priority=priority,
                         midi_in=lambda: RaisingPort(priority, ["Pad 0"]),
@@ -128,7 +128,7 @@ def test_a_real_usb_midi_port_opens_without_raising_the_process():
         pytest.skip("no MIDI input port on this machine")
     p = midi.ProcessPriority()
     before = p.get()
-    host = SimpleNamespace(midi_map=SimpleNamespace(message=lambda *a: None, connect=lambda *a: None,
+    host = SimpleNamespace(midi_map=SimpleNamespace(arrived=lambda *a: None, connect=lambda *a: None,
                                                     disconnect=lambda *a: None))
     port = UsbMidiInput(host, usb_midi_source(), now=lambda: 0.0)
     try:

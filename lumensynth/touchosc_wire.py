@@ -31,6 +31,8 @@ import struct
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import quoteattr
 
+from .background import give_way
+
 VERSION = 5                                         # the document's, after "lx"
 TYPES = {"BOX": 0, "BUTTON": 1, "LABEL": 2, "TEXT": 3, "FADER": 4, "XY": 5, "RADIAL": 6, "ENCODER": 7,
          "RADAR": 8, "RADIO": 9, "GROUP": 100, "PAGER": 101, "GRID": 102}
@@ -359,6 +361,7 @@ def _node(el):
     type_ = el.get("type")
     if type_ not in TYPES:
         raise ValueError(f"a {type_!r} node isn't known here")
+    give_way()
     return [el.get("ID"), TYPES[type_], _properties(el, type_), _values(el), _messages(el),
             [_node(c) for c in el.findall("./children/node")]]
 
@@ -368,6 +371,7 @@ def _parsed(xml):
     lets no other thread run, the frames' included (#894)."""
     parser = ET.XMLParser()
     for at in range(0, len(xml), PIECE):
+        give_way()
         parser.feed(xml[at:at + PIECE])
     return parser.close()
 
@@ -395,6 +399,7 @@ def tree(xml):
 def copied(n):
     """Node `n` (`tree`'s) and its children as nodes of their own, with their own values, for a copy to
     be changed: a property or a message is shared, so it is replaced there, never changed in place."""
+    give_way()
     return [n[0], n[1], n[2][:], [v[:] for v in n[3]], n[4][:], [copied(c) for c in n[5]]]
 
 

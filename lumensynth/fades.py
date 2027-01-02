@@ -51,9 +51,9 @@ class Fades:
 
     def step(self, beat, instances):
         """Move every fade on to `beat`; fades of instances no longer in the patch (a patch
-        loaded since) are dropped. True if a fade ended."""
+        loaded since) are dropped. What ended: {id(instance's Values): [parameter id]}."""
         live = {id(i.values) for i in instances}
-        ended = False
+        ended = {}
         for key, f in list(self._running.items()):
             if key[0] not in live:
                 del self._running[key]
@@ -64,5 +64,5 @@ class Fades:
             f.values.glides[f.pid].set(value, 0.0)
             if t >= 1.0:
                 del self._running[key]
-                ended = True
+                ended.setdefault(key[0], []).append(f.pid)
         return ended

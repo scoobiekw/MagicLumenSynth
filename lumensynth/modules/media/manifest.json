@@ -8,7 +8,7 @@
   ],
   "parameters": [
     {"id": "file", "type": "text", "default": "none", "group": "Media",
-     "tip": "A video, audio or image file, or a folder of numbered images (an image sequence). Motion JPEG, DXV, HAP and ProRes play backwards and scrub instantly; H.264 and H.265 do both slowly"},
+     "tip": "A video, audio or image file, or a folder of numbered images (an image sequence). HAP, or HAP Alpha for transparency, is the lightest to play. HAP, DXV, Motion JPEG and ProRes play backwards and scrub instantly; H.264 and H.265 do both slowly"},
     {"id": "playing", "type": "toggle", "default": true, "group": "Transport"},
     {"id": "play", "type": "trigger", "group": "Transport", "tip": "Play (at its end, with loop once, from the start again)"},
     {"id": "pause", "type": "trigger", "group": "Transport"},
