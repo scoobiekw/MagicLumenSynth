@@ -334,16 +334,18 @@ def settle(page, instances, timeout=120, still=1.0):
 
 def open_output(page, iid="map1", seconds=20):
     """The Outputs window on Viewport Out `iid`'s own view, as a double-click on it in All outputs, which a
-    page opens with (scoobiekw/MagicLumenSynth#974)."""
+    page opens with (scoobiekw/MagicLumenSynth#974). Each half has `seconds`: on a busy computer the window
+    alone can take most of them."""
     end = time.monotonic() + seconds
     while not page.evaluate("typeof mappingReport === 'function' && mappingReport().mapping !== null"):
         if time.monotonic() > end:
             raise ProbeError(f"the Outputs window showed no output in {seconds:g} s")
         time.sleep(0.05)
     page.evaluate(f"mappingPane.open({json.dumps(iid)})")
+    end = time.monotonic() + seconds
     while not page.evaluate(f"(STATE.selection || {{}}).instance === {json.dumps(iid)}"):     # the host has the pick too
         if time.monotonic() > end:
-            raise ProbeError(f"{iid} was never picked")
+            raise ProbeError(f"{iid} wasn't picked in {seconds:g} s (it shows {page.where()})")
         time.sleep(0.05)
 
 
