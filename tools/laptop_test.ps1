@@ -14,6 +14,8 @@
 #    display for about a minute, and uses what step 4 downloaded and the patch it measured.
 # 6  The app itself, run from this branch with your own settings, while you play as at the show: how many
 #    refreshes of its display each frame stayed up (logs\present.log). It needs step 4's Python.
+# 7  The app playing itself (tools/play_itself.py), for about 6 minutes: start it and walk away. It runs a copy
+#    of your settings at 30 fps and then on Automatic, moves the crossfader, and counts the late frames.
 param(
     [string]$Patch = "",
     [int]$Still = 20,        # s held still in step 3
@@ -28,7 +30,7 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"         # Invoke-WebRequest is many times slower with its bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/claude/present-log.zip"
+$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/perf-together.zip"
 if ($Settings) { $env:LUMENSYNTH_CONFIG_DIR = $Settings } else { $Settings = Join-Path $env:APPDATA "MagicLumenSynth" }
 if (-not $Out) { $Out = Join-Path ([Environment]::GetFolderPath("Desktop")) "LumenSynth laptop test" }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -51,7 +53,7 @@ function Invoke-Program($exe, $arguments, $log) {
 function Invoke-Step($number, $name, $body) {
     # A step that fails says why and the next one still runs.
     if ($Only -and $Only -ne $number) { return }
-    $name = "Step $number of 6: $name"
+    $name = "Step $number of 7: $name"
     Write-Step $name
     try { & $body } catch {
         Write-Host "This step stopped: $($_.Exception.Message)" -ForegroundColor Yellow
@@ -307,6 +309,28 @@ Invoke-Step 6 "the app itself, with its display counted" {
     }
 }
 
+Invoke-Step 7 "the app playing itself" {
+    if ($Only -ne 7) { Write-Host "Only when asked for: -Only 7"; return }
+    $run = Join-Path $Work "python\Scripts\python.exe"
+    if (-not (Test-Path $run)) { throw "step 4 has to work first: it installs the Python this uses" }
+    while (Get-AppProcess) {
+        if ($NoAsk) { throw "LumenSynth is open: close it first" }
+        Wait-Enter "LumenSynth is open. Close it"
+    }
+    $root = Update-Code
+    Invoke-Program $run @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r",
+        (Join-Path $root "requirements\app-windows.txt")) (Join-Path $Out "install.txt")
+    if ($Ended) { throw "the packages didn't install (see above)" }
+    $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
+    $env:PYTHONUNBUFFERED = "1"
+    Write-Host "You can walk away now: it takes about 6 minutes, and the picture shows on your displays meanwhile." -ForegroundColor Green
+    $arguments = @((Join-Path $root "tools\play_itself.py"), "--out", (Join-Path $Out "played itself"), "--settings", $Settings)
+    if ($Patch) { $arguments += @("--patch", $Patch) }
+    if ($AppArgs) { $arguments += @("--app") + $AppArgs }
+    Invoke-Program $run $arguments (Join-Path $Out "play itself.txt")
+    if ($Ended) { throw "the app didn't play to the end (see above)" }
+}
+
 Write-Step "Finished"
 if ($Problems) {
     Write-Host "Something didn't work:" -ForegroundColor Yellow
@@ -317,4 +341,11 @@ if ($Problems) {
 Stop-Transcript | Out-Null
 $result = "$Out.zip"
 Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $result -Force
+$dropbox = $null                         # the user's own Dropbox folder, when it syncs on this computer
+$info = Join-Path $env:LOCALAPPDATA "Dropbox\info.json"
+if (Test-Path $info) { $dropbox = (Get-Content $info -Raw | ConvertFrom-Json).personal.path }
+if ($dropbox -and (Test-Path $dropbox)) {
+    Copy-Item $result $dropbox -Force
+    Write-Host "Done. The results are in your Dropbox folder too: $dropbox" -ForegroundColor Green
+}
 Write-Host "Send this file: $result" -ForegroundColor Green

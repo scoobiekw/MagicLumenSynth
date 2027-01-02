@@ -1368,7 +1368,10 @@ class App:
         if rate == AUTO:
             if not self._auto:                  # just switched to Automatic: start from the top
                 self.auto_rate.reset()
-            rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), doc["headroom"])
+            render_ms = self.meter.render_ms()
+            rate = self.auto_rate.rate(self.now(), render_ms, doc["headroom"])
+            if rate != self.fps and render_ms is not None:
+                log.info("Automatic: %s fps, was %s (a frame's work took %.1f ms)", rate, self.fps, render_ms)
         self._auto = self.setting() == AUTO
         if rate != self.fps:
             self.fps = self.viewer_feed.fps = self.controller_feed.fps = rate

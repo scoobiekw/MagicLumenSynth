@@ -19,7 +19,7 @@ Settings, Presets and saved patches are in the settings folder:
 
 ## Frame rate
 
-Choose 60, 50, 30 or 25 fps, or **Automatic**, which picks the fastest this computer can hold. **Headroom** is the share of
+Choose 60, 50, 30 or 25 fps, or **Automatic**, which picks the fastest this computer can hold. When a rate proves too fast, Automatic waits a minute or more before it tries it again. For a show, a fixed rate is the steadiest. **Headroom** is the share of
 each frame that drawing may use before the status line turns amber.
 
 ## Ports
