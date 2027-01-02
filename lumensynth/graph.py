@@ -182,6 +182,7 @@ from . import matrix
 from . import on_air
 from . import routers
 from .clock import ClockReading
+from .frame_log import no_mark
 from .gl_pool import Pool
 from .gl_pool import texture_bytes
 from .manifest import BYPASS
@@ -645,6 +646,7 @@ class Graph:
         self.copies = {}        # (instance id, output port) -> times it was copied for the feedback wires it feeds
         self.watching = set()   # instance ids the window shows: they run with what feeds them (on_air.py)
         self.timer = None       # times each instance's passes (live.FrameCost: the Canvas wizard), or None
+        self.mark = no_mark     # called with what runs next, an instance id or words (the frame log: Host.mark)
         self.readbacks = []     # the services' small readbacks (readback.py), collected before each frame's draws
         self.preview_every = 1  # previews (on_air.py) run every n-th frame (the Host's: its Quality)
         self.ran = set()        # the instance ids not idle on the last frame: on air or previewed
@@ -1051,8 +1053,10 @@ class Graph:
             self._run_these(active, time, read)     # (_fresh: nothing has run this frame yet, _port_draws)
             for inst in self.order:
                 if inst.id not in active:
+                    self.mark(inst.id)
                     for service in inst.services:
                         service.idle(inst)
+        self.mark("ending the frame's sends and receives")
         self.ran, self._fresh, self.lit = kept, set(active), set(lit)
         self.time = time
         if not everything and not KEEP_ALL:
@@ -1080,6 +1084,7 @@ class Graph:
             for inst in self.order:
                 bare = inst.id in self.bare
                 if inst.id in ids and (not bare or self._warming):      # (else there was no room for it)
+                    self.mark(inst.id)
                     self._run(inst, time)
                     if bare:                    # drawn once: what that took goes to the next one's passes, so
                         self._strip(inst)       # the warm-up never holds more than one hidden instance's

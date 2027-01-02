@@ -166,6 +166,26 @@ def test_frames_and_edits_run_while_a_layout_is_made_and_leave_it_as_it_was(app,
     assert make() != before                             # and the next has what was played
 
 
+def test_looking_whether_the_layout_changed_reads_the_patch_only_when_it_may_have(app, monkeypatch):
+    """Each server looks twice a second while a controller is connected, and each look copied the whole patch."""
+    h, read_patch, reads = app.host, app.host.patch, []
+    monkeypatch.setattr(h, "patch", lambda: reads.append(1) or read_patch())
+    was = app.served_touchosc_signature()
+    box, p = next((i, p) for i in h.graph.instances.values() for p in i.manifest.parameters
+                  if p.type == "float" and not p.hidden and not p.quantize)
+    for n in range(4):                                  # a fader moves
+        assert h.apply_control_message(f"/lumensynth/{box.id}/{p.id}/norm", [n / 4])
+        assert app.served_touchosc_signature() == was
+    assert len(reads) == 1
+    h.apply_edits([{"op": "rename", "id": box.id, "name": "Another name"}])
+    reads.clear()
+    now = app.served_touchosc_signature()
+    assert now != was and len(reads) == 1
+    monkeypatch.setattr("lumensynth.app.SIGNATURE_EVERY", 0.0)      # the safety net: looked at all the same
+    reads.clear()
+    assert app.served_touchosc_signature() == now and len(reads) == 1
+
+
 def test_an_edit_that_lands_while_a_layout_is_made_is_served_by_the_next_look(app, monkeypatch):
     h, builder = app.host, Builder(app.host)
     layout = builder.layout = ServedLayout(app.served_touchosc_layout, app.served_touchosc_signature,

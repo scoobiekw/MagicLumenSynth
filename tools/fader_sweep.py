@@ -37,7 +37,6 @@ Time only while nothing else loads the computer, and run it twice: results vary 
 import argparse
 import bisect
 import contextlib
-import gc
 import json
 import math
 import os
@@ -54,6 +53,7 @@ import moderngl  # noqa: E402
 import frame_profile as fp  # noqa: E402
 from lumensynth import on_air  # noqa: E402
 from lumensynth import screens  # noqa: E402
+from lumensynth.collector import Collections  # noqa: E402
 from lumensynth.graph import Graph  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
 from lumensynth.live import FrameCost  # noqa: E402
@@ -75,7 +75,8 @@ PARTS = ("low", "sweep", "middle", "high")
 def faders(patch, spec):
     """[(instance id, parameter id, low, high)] of a move's text: names on the Perform page or
     instance/parameter, joined by +, each with :low:high where its ends aren't 0 and 1."""
-    names = {row["name"].lower(): tuple(row["param"]) for row in patch.get("perform", []) if "param" in row}
+    names = {(row.get("name") or "/".join(row["param"])).lower(): tuple(row["param"])      # no name: its parameter's
+             for row in patch.get("perform", []) if "param" in row}
     found = []
     for part in spec.split("+"):
         name, *ends = part.strip().split(":")
@@ -246,21 +247,6 @@ def wrap_steps(t):
     t.wrap(GpuReadback, "request", "Viewers: request")
 
 
-class Collections:
-    """Every garbage collection: (start, seconds, generation)."""
-
-    def __init__(self):
-        self.rows, self._at = [], {}
-
-    def __call__(self, phase, info):
-        if phase == "start":
-            self._at[threading.get_ident()] = time.perf_counter()
-        else:
-            at = self._at.pop(threading.get_ident(), None)
-            if at is not None:
-                self.rows.append((at, time.perf_counter() - at, info["generation"]))
-
-
 class ReadCost(FrameCost):
     """live.FrameCost, keeping each frame's GPU time, {frame: seconds}, and each instance's passes'
     in it, {frame: {instance id: seconds}} (an instance that held its picture counts as what its
@@ -387,7 +373,7 @@ def measure(args, host, moves):
             cost.end()
 
     meter = Meter(cpu)
-    gc.callbacks.append(collections)
+    collections.start()
     threading.Thread(target=clock_log, args=(stop, clocks), daemon=True).start()
     hand.start()
     if sampler is not None:
@@ -418,7 +404,7 @@ def measure(args, host, moves):
             sampler.join(1.0)
         Host.set_time = inner_plain
         steps.undo()
-        gc.callbacks.remove(collections)
+        collections.stop()
         if viewers is not None:
             viewers.drain()
             viewers.release()
@@ -428,7 +414,10 @@ def measure(args, host, moves):
             if 0 <= n < len(frames):
                 frames[n]["gpu"] = s
                 frames[n]["passes"] = cost.passes.get(n, {})
-    return results(args, host, plan, frames, collections.rows, clocks, hand, t0, sampler.looks if sampler else [])
+    out = results(args, host, plan, frames, collections.rows, clocks, hand, t0, sampler.looks if sampler else [])
+    # how evenly each Full Screen's display showed the frames (lumensynth/present_log.py), warm-up included
+    out["shown"] = {owner: shown.counts() for owner, shown in dict(host.sends.screens.shown).items()}
+    return out
 
 
 # ---------------------------------------------------------------- results
@@ -533,6 +522,10 @@ def show(out):
     for name, g in out["gc"].items():
         if g:
             print(f"  garbage collection, {name}: {g['frames']} times, mean {g['mean']:.2f}, worst {g['max']:.1f} ms")
+    for owner, n in out["shown"].items():
+        up = ", ".join(f"{frames} up {refreshes}" for refreshes, frames in n["up"].items())
+        print(f"  the display showed {owner}'s frames: {n['frames']} frames, {n['uneven']} uneven ({up}); "
+              f"{n['never']} never shown; {n['swaps']} swaps, {n['late']} late")
     for spec, move in out["moves"].items():
         print(f"\n== {spec}\n   {'part':8s}{'median':>8s}{'p95':>8s}{'p99':>8s}{'worst':>8s}{'CPU':>8s}{'GPU':>8s}{'GPU p95':>8s}"
               f"{'late':>6s}{'over':>6s}{'of':>6s}{'drew':>7s}{'ran':>7s}   (ms a frame)")
