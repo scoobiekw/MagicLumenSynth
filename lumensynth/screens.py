@@ -6,7 +6,8 @@ reaches its window over Spout, on the GPU: its service (services.py) sends it un
 own (sender_name), and the window receives it in a GL context of the window's own. All the windows
 belong to one thread, which GLFW needs: it opens, moves and closes them as the Outputs ask
 (Screens.show, once a frame), lists the displays, and draws each window at the display's refresh
-with vsync, so the output never tears. Where the display refreshes a whole number of times a frame,
+with vsync, so the output never tears. On Windows each window is drawn in a process of its own, where
+the app can't hold it up (full_screen_process.py), and the thread tells it what to show. Where the display refreshes a whole number of times a frame,
 each frame stays up for that many (Hold), then the next is taken. So that a turn of the thread that
 comes late loses no frame, at up to a frame's delay, the frame before the newest is shared as well
 (Handover), and one that hasn't been shown waits its turn (Waiting); File > Settings > Full Screen
@@ -45,6 +46,7 @@ import time
 from collections import deque
 from collections import namedtuple
 
+from . import full_screen_process
 from . import keys
 from . import present_log
 from . import store
@@ -71,12 +73,34 @@ Display = namedtuple("Display", "name label device x y width height")
 # GLFW keeps one list of windows and monitors for the process: the Full Screen windows' thread and
 # the projector windows (projectors.py, on the frame thread) take this around every GLFW call but
 # a window's own drawing and swap (which GLFW lets any thread make)
+IN_THE_APP = "LUMENSYNTH_FULL_SCREEN_IN_THE_APP"     # set (to anything): windows are drawn by a thread of the app, as before 2027
 GLFW_LOCK = threading.RLock()
 Want = namedtuple("Want", "display scaling sender")
 
 
 def sender_name(owner):
     return SENDER.format(owner=owner)
+
+
+def owner_of(sender):
+    return sender.removeprefix(SENDER.format(owner=""))
+
+
+class Held(dict):
+    """{sender: the number of the frame in it, None while it is written}. `tell`, when set, is called with each
+    change, so that a window in a process of its own hears of it at once (full_screen_process.Remote)."""
+    tell = None
+
+    def __setitem__(self, sender, number):
+        super().__setitem__(sender, number)
+        if (tell := self.tell) is not None:
+            tell(sender, number)
+
+    def pop(self, sender, *default):
+        number = super().pop(sender, *default)
+        if (tell := self.tell) is not None:
+            tell(sender, full_screen_process.ABSENT)
+        return number
 
 
 class Handover:
@@ -89,7 +113,7 @@ class Handover:
 
     def __init__(self):
         self.spare = True
-        self.held = {}          # owner: {sender: the number of the frame in it, None while it is written}
+        self.held = {}          # owner: its Held
         self._numbers = {}      # owner: its last frame's number, which never starts again: its window may outlive a patch
 
     def number(self, owner):
@@ -98,7 +122,7 @@ class Handover:
         return self._numbers[owner]
 
     def writing(self, owner, sender):
-        self.held.setdefault(owner, {})[sender] = None
+        self.held.setdefault(owner, Held())[sender] = None
 
     def wrote(self, owner, sender, number):
         """`sender` holds frame `number` now, or nothing (None: it couldn't be sent)."""
@@ -321,6 +345,9 @@ class Screens:
         counting ends and the windows go on."""
         if not self._counting:
             return
+        if getattr(w, "shown", None) is not None:       # a window in a process of its own counts there
+            self.shown[owner] = w.shown
+            return
         try:
             if owner not in self.shown:
                 self.shown[owner] = present_log.Shown(owner)
@@ -490,6 +517,8 @@ class _Glfw:
 
     def __init__(self):
         import glfw
+        self.alone = not os.environ.get(IN_THE_APP)     # each window in a process of its own
+        self._waiting = []                              # the processes whose window has closed
         with GLFW_LOCK:
             if not glfw.init():
                 raise RuntimeError("GLFW didn't start")
@@ -533,9 +562,28 @@ class _Glfw:
         return _app_display_devices(set(exclude))
 
     def window(self, display, sender, on_toggle=None, on_blackout=None):
-        return _Window(self.glfw, display, sender, on_toggle, on_blackout)
+        """A window on `display`, in a process of its own; drawn by this thread if that can't be had."""
+        on_key = _toggle_key(self.glfw, on_toggle or (lambda: None), on_blackout)
+        if self.alone:
+            process = None
+            try:
+                process = self._waiting.pop() if self._waiting else full_screen_process.Process()
+                return full_screen_process.Remote(
+                    process, display, sender, BEFORE.format(sender=sender), lambda key, scancode, mods: on_key(None, key, scancode, self.glfw.PRESS, mods),
+                    present_log.log.info, self._waiting.append)
+            except full_screen_process.NoProcess as e:
+                log.warning("Full Screen's window is drawn by the app itself, which can hold it up: %s", e)
+                if process is not None:
+                    process.end()
+            except Exception:                           # the window couldn't open there: the process is well
+                if process is not None:
+                    self._waiting.append(process)
+                raise
+        return _Window(self.glfw, display, sender, on_key)
 
     def terminate(self):
+        while self._waiting:
+            self._waiting.pop().end()
         with GLFW_LOCK:
             self.glfw.terminate()
 
@@ -616,7 +664,9 @@ class Waiting:
 
 
 class _Window:
-    def __init__(self, glfw, display, sender, on_toggle=None, on_blackout=None):
+    """A Full Screen's window, drawn by the thread that makes it: in a process of its own (full_screen_window.Loop), or in the app."""
+
+    def __init__(self, glfw, display, sender, on_key=None, show=True):
         import moderngl
         import SpoutGL
         g = self.glfw = glfw
@@ -633,11 +683,12 @@ class _Window:
         self.handle = g.get_win32_window(self.win)
         _hide_from_taskbar(self.handle)
         g.set_input_mode(self.win, g.CURSOR, g.CURSOR_HIDDEN)
-        self._on_key = _toggle_key(g, on_toggle or (lambda: None), on_blackout)   # kept: GLFW holds no reference
-        g.set_key_callback(self.win, self._on_key)
+        self._on_key = on_key                   # kept: GLFW holds no reference
+        g.set_key_callback(self.win, on_key)
         self.display, self.sender, self.scaling, self._at = display.name, sender, "fit", None
         self.place(display)
-        g.show_window(self.win)
+        if show:
+            g.show_window(self.win)
         g.make_context_current(self.win)
         self.ctx = moderngl.create_context()
         self.program = self.ctx.program(vertex_shader=VERTEX, fragment_shader=FRAGMENT)

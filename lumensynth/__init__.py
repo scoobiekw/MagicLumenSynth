@@ -15,11 +15,14 @@ for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ[_name] = "1"
 del _name
 
-from . import settings
-from .host import PATCH_FORMAT
-from .host import Host
-from .manifest import ManifestError
-from .manifest import Registry
-from .rig import STARTER_PATCH
+# A Full Screen's window runs in a process of its own (full_screen_window.py), which needs screens.py and not the host:
+# with the host it would take 1.5 s to start in place of 0.3.
+if not os.environ.get("LUMENSYNTH_WINDOW_ALONE"):
+    from . import settings
+    from .host import PATCH_FORMAT
+    from .host import Host
+    from .manifest import ManifestError
+    from .manifest import Registry
+    from .rig import STARTER_PATCH
 
 __all__ = ["Host", "ManifestError", "PATCH_FORMAT", "Registry", "STARTER_PATCH", "settings"]

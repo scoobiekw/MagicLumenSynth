@@ -1,9 +1,10 @@
 """Play the app as at a show, with nobody there, and say how many frames were late (tools/laptop_test.ps1, step 7).
 
-    python tools/play_itself.py --out results                       # 30 fps, then Automatic, two minutes each
+    python tools/play_itself.py --out results                       # 30 fps with Full Screen's spare frame, then without
     python tools/play_itself.py --out results --rates 30 --seconds 60 --patch show.json
 
-For each frame rate it starts the app from this checkout on a copy of your settings folder, so your settings,
+A rate is a number of fps, or auto for Automatic; "30-no-spare" is 30 fps with File > Settings > Full Screen's
+spare frame switched off. For each it starts the app from this checkout on a copy of your settings folder, so your settings,
 your patch and your logs stay as they are. Once the app has settled, it holds still for 10 s and moves the
 crossfader from end to end for 20 s, in turn, over OSC as a controller does. Then it quits the app, keeps the
 run's logs in the results folder and adds its figures to `played itself.txt`. The app has to be closed first:
@@ -30,6 +31,7 @@ STILL, FADE, SWEEP = 10.0, 20.0, 4.0    # seconds: held still, crossfading, one 
 HZ = 30                                 # OSC messages a second while fading, about a tablet's
 SETTLE = 25.0                           # seconds after the page answers that aren't counted, and on to a full minute
 CLOSE = 60.0                            # seconds the app gets to close by itself
+NO_SPARE = "-no-spare"                  # at the end of a rate: Full Screen keeps no frame ready
 START = 240.0                           # seconds to wait for a first start, which compiles every shader
 
 LATE = re.compile(r"\S+ \S+\s+frame \d+: ([\d.]+) of ([\d.]+) ms, CPU \S+ \| cause: (.*?)(?: \||$)")
@@ -131,17 +133,25 @@ def frame_now(port, address, value):
     return post(port, "/api/control", {"address": address, "args": [value]})["frame"]
 
 
+def keep(settings, name, **values):
+    """Change `values` in the settings file `name`, and leave the rest of it."""
+    path = os.path.join(settings, name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        kept = {}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({**kept, **values}, f)
+
+
 def play(args, rate, patch, move, work):
     """One run at `rate`: its figures, and the frames drawn while it was counted."""
     settings = os.path.join(work, f"settings {rate}")
     copy_settings(args.settings, settings)
-    try:
-        with open(os.path.join(settings, "frame_rate.json"), encoding="utf-8") as f:
-            kept = json.load(f)
-    except (OSError, ValueError):
-        kept = {}
-    with open(os.path.join(settings, "frame_rate.json"), "w", encoding="utf-8") as f:
-        json.dump({**kept, "rate": rate if rate == "auto" else int(rate)}, f)
+    fps = rate.removesuffix(NO_SPARE)
+    keep(settings, "frame_rate.json", rate=fps if fps == "auto" else int(fps))
+    keep(settings, "full_screen.json", spare=fps == rate)
     command = [sys.executable, "-m", "lumensynth", "--patch", patch, "--port", str(args.port), "--osc-port", str(args.osc_port),
                *args.app]
     print(f"\n{rate}: starting the app. Its window and your picture will show.", flush=True)
@@ -195,7 +205,8 @@ def main(argv=None):
     ap.add_argument("--settings", default=os.path.join(os.environ.get("APPDATA", ""), "MagicLumenSynth"),
                     help="the settings folder to copy (default: yours)")
     ap.add_argument("--patch", help="the patch to play (default: the one last open)")
-    ap.add_argument("--rates", nargs="+", default=["30", "auto"], choices=["25", "30", "50", "60", "auto"])
+    ap.add_argument("--rates", nargs="+", default=["30", "30-no-spare"],
+                    choices=[r + s for r in ("25", "30", "50", "60", "auto") for s in ("", NO_SPARE)])
     ap.add_argument("--seconds", type=float, default=120.0, help="seconds counted at each rate")
     ap.add_argument("--move", help="what to move, as instance/parameter (default: the patch's crossfader)")
     ap.add_argument("--port", type=int, default=8775)
