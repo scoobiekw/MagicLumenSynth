@@ -21,6 +21,7 @@ from lumensynth import Host  # noqa: E402
 from lumensynth import ManifestError  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
 from lumensynth.manifest import load_manifest  # noqa: E402
+from lumensynth.params import Values  # noqa: E402
 
 TEST_MODULES = os.path.join(ROOT, "tests", "lumensynth_modules")
 
@@ -401,3 +402,23 @@ def test_glide_takes_seconds_on_floats_only(host):
     assert not host.apply_control_message("/lumensynth/dial1/mode/glide", [0])
     assert not host.apply_control_message("/lumensynth/dial1/fire/glide", [0])
     assert "glide" not in host.patch()["instances"][0] or host.patch()["instances"][0]["glide"] == {}
+
+
+@pytest.mark.parametrize("folder", sorted(p.parent.name for p in MODULES_DIR.glob("*/manifest.json")))
+def test_every_value_read_at_once_is_the_one_read_by_itself(folder):
+    """Values.now (every running instance's, every frame) against current, parameter by parameter: gliding, at rest,
+    modulated, weighed, a rate's position and a float that bends with it."""
+    m = load_manifest(MODULES_DIR / folder)
+    rng = np.random.default_rng(5)
+    for swung in (0, 3):
+        floats = [p.id for p in m.parameters if p.type == "float"]
+        values = Values(m, mods={pid: {"shape": "sine", "rate": "1", "depth": 0.3} for pid in floats[:swung]})
+        for _ in range(12):
+            for p in m.parameters:
+                if rng.random() < 0.3:
+                    values.set(p.id, [float(rng.uniform(*p.range)) if p.type == "float"
+                                      else str(rng.choice(p.choices)) if p.type == "choice" else 1])
+            values.advance(float(rng.choice([0.0, 1 / 60, 0.2])), beats=0.1)
+            now = values.now()
+            assert list(now) == [p.id for p in m.parameters]
+            assert now == {p.id: values.current(p) for p in m.parameters}

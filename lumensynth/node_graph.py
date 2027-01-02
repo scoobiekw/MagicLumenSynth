@@ -140,8 +140,7 @@ def _describe(host, kept):
         return {"instances": [], "wires": [], "modules": offered, "menu": menu,
                 "kinds": list(KINDS), "categories": dict(CATEGORY_COLOURS), "groups": []}
     boxes, wires = [], []
-    shorts = short_labels.labels(short_labels.of_instances(graph.instances), groups_module.of(host.fields),
-                                 host.fields.get("name"))
+    shorts = host.short_labels()
     for inst in graph.instances.values():
         m = inst.manifest
         position = inst.extra.get("position")

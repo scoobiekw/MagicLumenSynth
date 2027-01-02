@@ -668,7 +668,7 @@ class Values:
                 if rate in self.per_beat or p_of(rate).per_bar:
                     per = beats / dt / (self.clock.beats_per_bar if p_of(rate).per_bar else 1)
                 self.positions[rate] -= abs(speed) * per * behind
-        for weight in self.manifest.parameters:
+        for weight in self.manifest.parameters if self.weighed_by else ():
             if weight.weighs:
                 seconds = max(self.modulated(weight), 0.0)
                 for pid in weight.weighs:
@@ -677,17 +677,15 @@ class Values:
 
     def now(self):
         """Every parameter's current value, by id (see current)."""
-        mods, weighed, glides, targets, positions = self.mods, self.weighed_by, self.glides, self.targets, self.positions
-        out = {}
-        for p in self.manifest.parameters:      # every instance's, every frame: the common cases first
-            pid = p.id
-            if p.rate:
-                out[pid] = positions[pid]
-            elif pid in mods or pid in weighed:
-                out[pid] = self.modulated(p)
-            else:                               # as base() gives it, with no modulator or weight
-                g = glides.get(pid)
-                out[pid] = targets[pid] if g is None else g.value
+        positions = self.positions
+        out = dict(self.targets)                # every instance's, every frame: what most of them are, at once
+        for pid, g in self.glides.items():      # then the floats, as Glide.value has them
+            out[pid] = g.target if g.elapsed >= g.duration else g.value
+        for moved in (self.mods, self.weighed_by):
+            for pid in moved:
+                if pid not in positions:
+                    out[pid] = self.modulated(self.manifest.parameter(pid))
+        out.update(positions)                   # a rate's is its position
         for pid in self.bends:
             bent = self.bent(self.manifest.parameter(pid))
             if bent is not None:

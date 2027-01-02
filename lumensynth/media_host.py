@@ -85,6 +85,8 @@ class MediaService:
         self._time = None           # the frame time last stepped to
         self._held = None           # the off_air choice (HOLDS) holding the play head, or None
         self._ended = False         # `once` played to its end and switched `playing` off, nobody since
+        self._settled = None        # the parameters as of the last frame, once the file is open and as they say
+        self._published = None      # what its Measurements and playing_now were last worked out from
         self.state = "stop"         # what the page's transport bar lights: forwards, backwards, pause or stop
         self.playing_now = None     # now_playing.times' as of the last frame, a new one each: any thread may read it
         self._handed = False        # take_over gave its player to a new service
@@ -98,6 +100,12 @@ class MediaService:
     def _tick(self, inst, params):
         dt = 0.0 if self._time is None else min(max(self.graph.frame_time - self._time, 0.0), MAX_STEP)
         self._time = self.graph.frame_time
+        if params == self._settled and inst.name == self.name:      # nothing was set: the play head only moves
+            if params["sync"]:
+                self.transport.rate = self._rate(params)            # the tempo moves by itself
+            self._play_on(inst, params, dt, bool(params["playing"]))
+            return
+        seen = params
         path = str(params["file"]).strip().strip('"')
         fps = float(params["sequence_fps"])
         if self.opened is None or path != self.opened[0]:
@@ -125,7 +133,7 @@ class MediaService:
         if waiting:
             t.restart()                     # its start has moved (a point, or which way it plays): there
         playing = bool(params["playing"])
-        if playing or pause or stop:
+        if pause or stop:
             self._ended = False
         if play or restart:
             playing = True
@@ -137,6 +145,15 @@ class MediaService:
         if self._scrub is not None and scrub != self._scrub:
             t.seek(scrub)
         self._scrub = scrub
+        self._settled = seen if self.ready else None
+        self._play_on(inst, params, dt, playing)
+
+    def _play_on(self, inst, params, dt, playing):
+        """The rest of a frame, with the play head set up as the parameters say: hold it or move it on,
+        and say where it is. `playing`: whether it is asked to play."""
+        m, t = self.media, self.transport
+        if params["playing"]:
+            self._ended = False
         ok = self.ready and not m.error
         show = self.graph.show
         if params["follow"]:                # the show's Transport says where it is (graph.show)
@@ -245,6 +262,10 @@ class MediaService:
         """Its Measurements, its sound and what Now playing says of it. `outside`: the show it follows
         is outside its span, "waiting" on its way there or "ended" on its way off, else None; `held`:
         the off_air choice holding it; `bypassed`: its picture isn't shown."""
+        now = (self.name, m, t.position, t.rate, t.bounce, t.lo, t.hi, t.loop, playing, show_rate, outside, held, bypassed)
+        if now == self._published and m.kind != "audio":        # it stands where it stood
+            return
+        self._published = now
         measured = t.measures(show_rate)
         values = {f"{self.name}/{k}": v for k, v in measured.items()}
         self.playing_now = now_playing.times(self.name, self.opened[0], m, t, measured, playing, show_rate, outside, held,
@@ -304,7 +325,7 @@ class MediaService:
 
     def reset(self):
         """After the warm-up: play from where a fresh patch would."""
-        self._time = self._held = None
+        self._time = self._held = self._settled = None
         self.transport.restart()
 
     def take_over(self, old):

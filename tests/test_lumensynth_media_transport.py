@@ -236,6 +236,36 @@ def test_continue_is_as_far_along_as_the_time_that_passed(host, clip, loop, spee
     assert value(host, "playing") is (loop != "once")
 
 
+def test_a_held_clip_says_where_it_stands_once_and_again_when_that_changes(host, clip):
+    """Nothing is worked out again for a clip that stands still off air; its name, a point or its Bypass is."""
+    through_a_mixer(host, file=clip, off_air="stop")
+    fade(host, 1.0)
+    play(host, 2 * FRAME)
+    said = service(host).playing_now
+    play(host, 1.0)
+    assert said["held"] and service(host).playing_now is said
+    host.graph.instances["m1"].name = "Intro"
+    play(host, 2 * FRAME)                       # (Measurements are read as the next frame starts)
+    assert service(host).playing_now["name"] == "Intro"
+    assert {m["name"] for m in host.measures()} >= {"Intro/position", "Intro/remaining"}
+    tell(host, "in_point/now", 0.5)
+    play(host, 2 * FRAME)
+    assert service(host).playing_now["remaining"] == at(1.0)
+    tell(host, "bypass", 1)
+    play(host, FRAME)
+    assert service(host).playing_now["bypassed"]
+
+
+def test_a_synced_clip_off_air_follows_the_tempo_though_nothing_of_its_own_is_set(host, clip):
+    through_a_mixer(host, file=clip, sync=True, beats=8)
+    fade(host, 1.0)
+    play(host, 3 * FRAME)
+    rate, bpm = service(host).transport.rate, host.clock.bpm
+    assert host.clock.tap.set_tempo(host.time, bpm / 2)
+    play(host, 2 * FRAME)
+    assert host.clock.bpm == bpm / 2 and service(host).transport.rate == pytest.approx(rate / 2)
+
+
 @pytest.mark.parametrize("choice", ["stop", "pause"])
 def test_a_clip_in_a_fade_is_still_on_air(host, clip, choice):
     through_a_mixer(host, file=clip, off_air=choice)

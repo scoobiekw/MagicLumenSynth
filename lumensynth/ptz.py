@@ -67,8 +67,8 @@ but not in a warm-up (graph.on_air False), so a live edit's off-air copy never o
 the running one is handed over (take_over).
 """
 import collections
+import copy
 import dataclasses
-import json
 import logging
 import math
 import os
@@ -1231,24 +1231,24 @@ class PtzService:
         Sony's, and the module says the name wasn't found."""
         store = self._store()
         raw = inst.extra.get(PROFILE_FIELD)
-        key = (str(name).strip().lower(), json.dumps(raw, sort_keys=True), store.generation)
-        if key == self._resolved:
+        key = (str(name).strip().lower(), raw, store.generation)
+        if key == self._resolved:           # asked every frame
             return self.profile
-        self._resolved = key
-        copy = None
+        self._resolved = copy.deepcopy(key)     # so that an edit of the patch's copy in place shows
+        own = None
         if raw is not None:
             try:
-                copy = profile_from_dict(raw)
+                own = profile_from_dict(raw)
             except ValueError as e:
                 log.warning("%s: the patch's PTZ profile can't be read: %s", inst.id, e)
         kept = store.get(name)
-        if copy is not None and copy.name.lower() == key[0]:
+        if own is not None and own.name.lower() == key[0]:
             self.profile_known = True
-            self.profile_state = ("same" if kept == copy else "patch only" if kept is None else "differs")
-            return copy
+            self.profile_state = ("same" if kept == own else "patch only" if kept is None else "differs")
+            return own
         if kept is not None:
             inst.extra[PROFILE_FIELD] = kept.to_dict()
-            self._resolved = (key[0], json.dumps(inst.extra[PROFILE_FIELD], sort_keys=True), store.generation)
+            self._resolved = (key[0], copy.deepcopy(inst.extra[PROFILE_FIELD]), store.generation)
             self.profile_known, self.profile_state = True, "same"
             return kept
         self.profile_known, self.profile_state = False, "not found"
