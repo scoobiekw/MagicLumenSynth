@@ -15,7 +15,8 @@
 # 6  The app itself, run from this branch with your own settings, while you play as at the show: how many
 #    refreshes of its display each frame stayed up (logs\present.log). It needs step 4's Python.
 # 7  The app playing itself (tools/play_itself.py), for about 7 minutes: start it and walk away. It runs a copy
-#    of your settings at 30 fps and then on Automatic, moves the crossfader, and counts the late frames.
+#    of your settings at 30 fps with Full Screen's spare frame and then without, moves the crossfader, and
+#    counts the late frames.
 param(
     [string]$Patch = "",
     [int]$Still = 20,        # s held still in step 3

@@ -294,3 +294,20 @@ def test_the_counts_can_be_read_while_another_thread_counts():
         stop.set()
         t.join()
     assert errors == []
+
+
+def test_a_late_swap_says_what_took_it():
+    now, said = [0.0], []
+    shown = present_log.Shown("fs", clock=lambda: now[0], say=said.append)
+    usual = {"listing the displays": 0.0, "receiving": 0.001, "drawing": 0.001, "swap": 0.014}
+    for n in range(602):
+        spent, gap = usual, 1 / 60
+        if n in (100, 200):
+            spent, gap = {**usual, "listing the displays": 0.030}, 0.046
+        elif n == 300:
+            spent, gap = {**usual, "swap": 0.040}, 0.042
+        elif n == 400:
+            gap = 0.060                             # nothing of its own took it: the thread didn't get to run
+        now[0] += gap
+        shown.swap(n // 2, spent=spent)
+    assert "4 late (listing the displays 2, swap 1, elsewhere 1), the longest 60.0 ms" in said[0]

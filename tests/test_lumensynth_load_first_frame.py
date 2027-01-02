@@ -99,17 +99,17 @@ def test_spares_are_kept_up_to_a_limit_and_one_that_wont_take_a_name_is_let_go()
     senders = Senders()
     sends = Sends(open_sender=senders, platform="win32")
     frame = types.SimpleNamespace(size=(2, 2))      # a frame's size: what a send looks at (#970)
-    for name in ("a", "b", "c"):
+    for name in "abcde":
         sends.send("spout", name, frame, name)
     sends.end_frame(set())
     sends.end_frame(set())                          # none sent since the last: released
-    assert len(sends.spares["spout"]) == Sends.SPARES < 3
+    assert len(sends.spares["spout"]) == Sends.SPARES < 5
     broken = sends.spares["spout"][-1]
     broken.reuse = lambda name: (_ for _ in ()).throw(RuntimeError("no"))
-    sends.send("spout", "d", frame, "d")
-    renamed = sends.senders[("spout", "d")]
-    assert renamed is not broken and renamed.names[-1] == "d"
-    assert len(senders.opened) == 3                 # the spare behind it, renamed: none opened afresh
+    sends.send("spout", "f", frame, "f")
+    renamed = sends.senders[("spout", "f")]
+    assert renamed is not broken and renamed.names[-1] == "f"
+    assert len(senders.opened) == 5                 # the spare behind it, renamed: none opened afresh
     sends.release()
     assert sends.spares == {}
 

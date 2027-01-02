@@ -5,7 +5,7 @@
 | Tab | Sets |
 |---|---|
 | **Connections** | Ports, the OSC addresses, clock sources, Pulse |
-| **Rendering** | Frame rate, quality, thumbnails |
+| **Rendering** | Frame rate, quality, thumbnails, and how smoothly Full Screen moves |
 | **Performing** | The Blackout's length, keys and mouse |
 | **Files and memory** | The Shaders folder, and the memory for past frames |
 | **TouchOSC** | The layout's colors, and serving it |
@@ -19,8 +19,16 @@ Settings, Presets and saved patches are in the settings folder:
 
 ## Frame rate
 
-Choose 60, 50, 30 or 25 fps, or **Automatic**, which picks the fastest this computer can hold. When a rate proves too fast, Automatic waits a minute or more before it tries it again. For a show, a fixed rate is the steadiest. **Headroom** is the share of
+Choose 60, 50, 30 or 25 fps, or **Automatic**, which picks the fastest this computer can hold. When a rate proves too fast, Automatic waits a minute or more before it tries it again. While a Full Screen or a projector shows the picture, it never goes up, only down. For a show, a fixed rate is the steadiest. **Headroom** is the share of
 each frame that drawing may use before the status line turns amber.
+
+## Smooth movement on Full Screen
+
+**Keep one frame ready, so that none is skipped** is in **File > Settings > Rendering**, and is on unless you turn it off. The picture can
+then reach the display up to one frame later: 33 ms at 30 fps. Turn it off if taps and hard cuts feel late.
+
+For even movement, the display's refresh has to be a multiple of the frame rate. Use 30 or 60 fps on a 60 Hz display, and 25 or 50 fps on a
+50 Hz one.
 
 ## Ports
 

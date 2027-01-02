@@ -1,4 +1,5 @@
 """The laptop test that plays itself (tools/play_itself.py): what it moves, and what it reads from the app's logs."""
+import json
 import os
 import sys
 
@@ -65,3 +66,11 @@ def test_the_copy_of_the_settings_leaves_the_logs_behind(tmp_path):
     play_itself.copy_settings(str(tmp_path / "from"), str(tmp_path / "to"))
     assert (tmp_path / "to/frame_rate.json").is_file() and (tmp_path / "to/patches/logs/kept.json").is_file()
     assert not (tmp_path / "to/logs").exists()
+
+
+def test_a_run_changes_its_own_value_in_a_settings_file_and_leaves_the_rest(tmp_path):
+    (tmp_path / "frame_rate.json").write_text('{"rate": "auto", "headroom": 0.2}', encoding="utf-8")
+    play_itself.keep(str(tmp_path), "frame_rate.json", rate=30)
+    play_itself.keep(str(tmp_path), "full_screen.json", spare=False)
+    assert json.loads((tmp_path / "frame_rate.json").read_text(encoding="utf-8")) == {"rate": 30, "headroom": 0.2}
+    assert json.loads((tmp_path / "full_screen.json").read_text(encoding="utf-8")) == {"spare": False}

@@ -585,7 +585,7 @@ class Sends:
     patch before it sent and the new patch no longer wants (release_unused) before its first
     frame, and its new senders are those, renamed."""
 
-    SPARES = 2
+    SPARES = 4          # two Full Screens' (each has two senders), or one's and two Video Outs'
 
     def __init__(self, open_sender=open_sender, platform=None, screens=None, projectors=None):
         self.open_sender = open_sender

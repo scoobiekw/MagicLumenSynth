@@ -51,6 +51,7 @@ import numpy as np
 
 from . import hap
 from . import pixel_upload
+from . import thread_start
 
 log = logging.getLogger(__name__)
 
@@ -499,7 +500,7 @@ def open_media(path, fps=30.0, wait=False, blocks=False):
     if wait:
         media.open()
     else:
-        threading.Thread(target=media.open, name="media-open", daemon=True).start()
+        thread_start.start_soon(threading.Thread(target=media.open, name="media-open", daemon=True))
     return media
 
 
@@ -520,9 +521,9 @@ class Player:
         self.shown = None           # (index, frame): what latest() last gave
         self.error = None
         self._lock = threading.Condition()
-        self._stop = False
+        self._stop, self.ended = False, threading.Event()    # ended: set as the decode thread ends
         self._thread = threading.Thread(target=self._run, name="media-decode", daemon=True)
-        self._thread.start()
+        thread_start.start_soon(self._thread)
 
     def _capacity(self):
         return max(CACHE_MIN, min(CACHE_MAX, CACHE_BYTES // max(1, self.media.frame_bytes)))
@@ -557,6 +558,12 @@ class Player:
                 del self.cache[max(drop, key=lambda i: abs(i - centre))]
 
     def _run(self):
+        try:
+            self._decode()
+        finally:
+            self.ended.set()
+
+    def _decode(self):
         media = self.media
         while not media.ready.wait(0.05):           # opening: a stop meanwhile ends it
             if self._stop:
@@ -598,7 +605,7 @@ class Player:
             self._stop = True
             self._lock.notify()
         if wait and threading.current_thread() is not self._thread:
-            self._thread.join(timeout=wait)
+            self.ended.wait(wait)
 
 
 # ---------------------------------------------------------------- audio

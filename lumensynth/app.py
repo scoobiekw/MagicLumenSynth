@@ -372,7 +372,8 @@ HTTP API (JSON in and out):
                               the rig's (touchosc_palette.rig); "interface": {"size"}
                               (settings.read_interface), "interface_sizes";
                               "input_switches": {"midi", "osc", "dmx"} (settings.read_inputs);
-                              "thumbnails": {"on_air"} (settings.read_thumbnails), "thumbnails_default";
+                              "thumbnails": {"on_air"} (settings.read_thumbnails), "thumbnails_default",
+                              "full_screen": {"spare"} (settings.read_full_screen), "full_screen_default";
                               "osc_names": {"use_0_3"} (settings.read_osc_names), "osc_names_default";
                               "shaders_folder": {"path", "default", "set"} (Host.shaders_folder),
                               or null without one}
@@ -396,6 +397,7 @@ HTTP API (JSON in and out):
                               "interface": {"size"},
                               "touchosc": {"palette"?, "serve"?},
                               "input_switches": {"midi"?, "osc"?, "dmx"?}, "thumbnails": {"on_air"},
+                              "full_screen": {"spare"},
                               "osc_names": {"use_0_3"},
                               "controller": {"on"?, "editing"?}, "now_playing": {"on"?, "port"?}} (any of them):
                               keep the ports for
@@ -416,7 +418,7 @@ HTTP API (JSON in and out):
                               and serve the web controller or stop, at once (settings.write_controller), and the
                               Now playing page (settings.write_now_playing);
                               {"ok", "ports", "frame_rate", "history", "quality", "blackout", "pulse",
-                              "interface", "touchosc", "input_switches", "thumbnails", "osc_names",
+                              "interface", "touchosc", "input_switches", "thumbnails", "full_screen", "osc_names",
                               "controller", "controller_serving", "now_playing", "now_playing_serving"} or {"ok": false, "error",
                               "field": the one refused, when it is one}, keeping nothing
   GET  /api/keys              File > Settings > Keys (#454): every Action's keys under its Scope
@@ -1018,6 +1020,7 @@ class App:
             self.watchdog.start()               # opening the last patch counts too
             host.sends.projectors.enabled = self.projector_windows
             host.sends.screens.remember(os.path.join(self.folder, screens.NAMES_FILE))
+            host.sends.screens.handover.spare = settings.read_full_screen(self.folder)["spare"]
             if self.window:                     # before the last patch opens: a Full Screen it
                 host.guard_full_screens()       # restores never covers the app's own window
             print(host.renderer, flush=True)
@@ -1358,6 +1361,12 @@ class App:
         or AUTO)."""
         return self.fps_pinned or self.frame_rate["rate"]
 
+    def _showing(self):
+        """Whether the picture is on a display for an audience: a Full Screen's or a projector's window."""
+        sends = self.host.sends if self.host is not None else None
+        return sends is not None and any(
+            s["showing"] for windows in (sends.screens, sends.projectors) for s in windows.statuses().values())
+
     def _rate(self):
         """The frame rate to run the next frame at (run_live asks before each frame, on the
         frame thread): this run's, File > Settings', or Automatic's choice for the render time
@@ -1369,7 +1378,7 @@ class App:
             if not self._auto:                  # just switched to Automatic: start from the top
                 self.auto_rate.reset()
             render_ms = self.meter.render_ms()
-            rate = self.auto_rate.rate(self.now(), render_ms, doc["headroom"])
+            rate = self.auto_rate.rate(self.now(), render_ms, doc["headroom"], self._showing())
             if rate != self.fps and render_ms is not None:
                 log.info("Automatic: %s fps, was %s (a frame's work took %.1f ms)", rate, self.fps, render_ms)
         self._auto = self.setting() == AUTO
@@ -1421,6 +1430,7 @@ class App:
                 "interface": dict(self.interface), "interface_sizes": list(settings.INTERFACE_SIZES),
                 "input_switches": dict(self.input_switches),
                 "thumbnails": dict(self.thumbnails), "thumbnails_default": dict(settings.DEFAULT_THUMBNAILS),
+                "full_screen": settings.read_full_screen(self.folder), "full_screen_default": dict(settings.DEFAULT_FULL_SCREEN),
                 "osc_names": settings.read_osc_names(self.folder), "osc_names_default": dict(settings.DEFAULT_OSC_NAMES),
                 "shaders_folder": self.host.shaders_folder() if self.host is not None else None}
 
@@ -1438,6 +1448,7 @@ class App:
                                  ("touchosc", settings.check_touchosc),
                                  ("input_switches", settings.check_inputs),
                                  ("thumbnails", settings.check_thumbnails),
+                                 ("full_screen", settings.check_full_screen),
                                  ("osc_names", settings.check_osc_names),
                                  ("controller", settings.check_controller),
                                  ("now_playing", settings.check_now_playing)):
@@ -1460,7 +1471,7 @@ class App:
                 if field == "quality" and checked[field] is not None and self.host is not None:
                     self.host.check_quality(checked[field])     # raises while editing is locked
             field = None
-            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, names, controller, playing = checked.values()
+            ports, rate, kept, level, fade, pulse, size, tosc, inputs, thumbnails, whole, names, controller, playing = checked.values()
             out = {"ok": True}
             if ports is not None:
                 out["ports"] = settings.write_ports(self.folder, ports)
@@ -1491,6 +1502,10 @@ class App:
                 self._switch_inputs()           # at once
             if thumbnails is not None:
                 self.thumbnails = out["thumbnails"] = settings.write_thumbnails(self.folder, thumbnails)
+            if whole is not None:
+                out["full_screen"] = settings.write_full_screen(self.folder, whole)
+                if self.host is not None:
+                    self.host.sends.screens.handover.spare = out["full_screen"]["spare"]    # at once
             if names is not None:
                 out["osc_names"] = settings.write_osc_names(self.folder, names)
                 self._use_osc_names()           # at once
