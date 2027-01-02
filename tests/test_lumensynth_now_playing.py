@@ -48,6 +48,7 @@ from lumensynth import now_playing_page  # noqa: E402
 from lumensynth import page_source  # noqa: E402
 from lumensynth import pairing  # noqa: E402
 from lumensynth import settings  # noqa: E402
+from lumensynth import tcp_port  # noqa: E402
 from lumensynth import web_controller  # noqa: E402
 from lumensynth.app import App  # noqa: E402
 from lumensynth.media_host import MediaService  # noqa: E402
@@ -552,8 +553,11 @@ def test_the_pane_and_the_page_agree_with_the_media_and_a_viewer_changes_nothing
         assert app.open_patch_file(str(saved))["ok"]
         state = app.settings_state()
         assert state["now_playing"]["on"] is False and state["now_playing_serving"]["running"] is False        # off as it comes
-        port = free_port()
-        on = app.save_settings({"now_playing": {"on": True, "port": port}})
+        for _ in range(5):                      # a port free when picked can be taken before the app opens it
+            port = free_port()
+            on = app.save_settings({"now_playing": {"on": True, "port": port}})
+            if tcp_port.TAKEN not in str(on["now_playing_serving"]):
+                break
         assert on["ok"] and on["now_playing_serving"]["running"], on
         serving = on["now_playing_serving"]
         code = on["now_playing"]["code"]
