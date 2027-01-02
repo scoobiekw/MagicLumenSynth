@@ -8,7 +8,7 @@
 const cuesPanel = (() => {
   const FOLDED = "lumensynth.cues.folded";      // the ids of the lists folded on this computer
   const NONE = {lists: [], runs: {}, problems: {}, routers: {}};
-  let box = null, place, main, addList, msg, sig = "", sections = [], doc = NONE;
+  let box = null, place, main, addList, msg, sig = "", sections = [], doc = NONE, sending = 0, last = Promise.resolve();
   const folded = new Set(JSON.parse(localStorage.getItem(FOLDED) || "[]"));
   const el = (tag, props) => Object.assign(document.createElement(tag), props || {});
   const fire = (word, ...args) => send(CFG.cues.address + word, ...args);
@@ -23,7 +23,10 @@ const cuesPanel = (() => {
     const lists = doc.lists.map(x => ({...x, cues: x.cues.map(c => ({...c}))}));
     change(lists);
     doc = {...doc, lists};                  // an edit right behind this one starts from it, not the last poll's lists
-    const r = await api("/api/edit", {edits: [op(lists)]});
+    sending++;                              // one after another: a name just typed lands before the button pressed next
+    const sent = last = last.then(() => api("/api/edit", {edits: [op(lists)]})).catch(e => ({ok: false, error: String(e)}));
+    const r = await sent;
+    sending--;
     msg.textContent = r.ok === false ? r.error : "";
   }
   // (By id, not by place: a row may be a moment behind the lists.)
@@ -198,7 +201,8 @@ const cuesPanel = (() => {
   }
   function update(s) {
     if (!box) build();
-    doc = s.cues || NONE;
+    doc = {...(s.cues || NONE), ...(sending ? {lists: doc.lists} : {})};     // (not back to a poll from before an edit)
+    if (sending) return;
     const want = JSON.stringify([doc.lists, media(s).map(i => [i.id, i.name, fileOf(i), reached(i.id).map(id => [id, called(s, id)])])]);
     if (want !== sig && !(place.contains(document.activeElement) && document.activeElement.type === "text")) {
       sig = want;

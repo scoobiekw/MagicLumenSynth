@@ -270,7 +270,7 @@ def test_places_go_with_their_lists_when_another_is_made_master_and_end_with_a_l
     assert runs.step([show], 0.02, deck) is True and runs.step([show], 0.02, deck) is False
     assert places(runs, [show, logo]) == [(2, 3), (0, 1)]           # one that comes back with its id isn't running
     runs.reset()
-    assert places(runs) == [(0, 1), (0, 1)]
+    assert places(runs) == [(0, 1), (0, 1)] and not runs.runs        # looking keeps nothing to step
 
 
 # ---------------------------------------------------------------- the patch's "cue_lists" field
@@ -1116,9 +1116,11 @@ def test_a_second_list_added_in_the_pane_is_launched_and_the_master_lists_place_
         press("↓", 1)
         until(page, "[...document.querySelectorAll('#cues .cue-head input')].map(n => n.value).join()", ",,Logo")
         assert names() == [None, None, "Logo"]
-        press("Make master", 2)
+        page.evaluate("(() => { const n = document.querySelectorAll('#cues .cue-head input')[2]; n.value = 'Sponsor'; n.onchange(); })();"
+                      f" {BUTTON('Make master', 2)}.click()")          # the name, and at once the button
         until(page, MARKS, ",RUNNING|RUNNING,NEXT,|")       # each where it was
-        assert names() == ["Logo", None, None]
+        until(page, "document.querySelector('#cues .cue-head input').value", "Sponsor")
+        assert names() == ["Sponsor", None, None]
         press("×", 2)
         until(page, "document.querySelectorAll('#cues .cue-list').length", 2)
         press("Reset", 1)

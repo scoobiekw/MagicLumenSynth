@@ -353,7 +353,7 @@ class CueLists:
 
     def places(self, listed):
         """(the place of its running cue, that of the cue its Go would start): 1 the first, 0 none."""
-        run, cues = self.run(listed), listed["cues"]
+        run, cues = self.runs.get(listed["id"]) or CueList(), listed["cues"]     # (only read: none is kept for it)
         return tuple(0 if n is None else n + 1 for n in (run.place(cues), run.next(cues)))
 
     def handle(self, word, args, found):
