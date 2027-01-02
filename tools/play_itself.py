@@ -1,11 +1,12 @@
 """Play the app as at a show, with nobody there, and say how many frames were late (tools/laptop_test.ps1, step 7).
 
-    python tools/play_itself.py --out results            # 30 fps, then with the imported generators at half size
+    python tools/play_itself.py --out results            # 30 fps, then with the imported generators at half size, then with empty Viewers
     python tools/play_itself.py --out results --rates 30 --seconds 60 --patch show.json
 
 A rate is a number of fps, or auto for Automatic, and after it what is different in that run: "-no-spare" has File >
 Settings > Full Screen's spare frame switched off, "-half" draws every imported shader with nothing patched into it
-at Half size (in the run's copy of the patch), and "-card", last, reads an NVIDIA card's clocks five times a second
+at Half size and "-no-viewers" has nothing wired into a Viewer, so that the side of the crossfader that is off air
+isn't drawn for one (both in the run's copy of the patch), and "-card", last, reads an NVIDIA card's clocks five times a second
 into `graphics card 30-card.csv`, say, and sums them up. For each it starts the app from this checkout on a copy of your settings folder, so your settings,
 your patch and your logs stay as they are. Once the app has settled, it holds still for 10 s and moves the
 crossfader from end to end for 20 s, in turn, over OSC as a controller does. Then it quits the app, keeps the
@@ -34,8 +35,8 @@ STILL, FADE, SWEEP = 10.0, 20.0, 4.0    # seconds: held still, crossfading, one 
 HZ = 30                                 # OSC messages a second while fading, about a tablet's
 SETTLE = 25.0                           # seconds after the page answers that aren't counted, and on to a full minute
 CLOSE = 60.0                            # seconds the app gets to close by itself
-NO_SPARE, HALF, CARD = "-no-spare", "-half", "-card"    # after a rate: see above
-RATE = re.compile(r"(25|30|50|60|auto)(-no-spare)?(-half)?(-card)?")
+NO_SPARE, HALF, NO_VIEWERS, CARD = "-no-spare", "-half", "-no-viewers", "-card"     # after a rate: see above
+RATE = re.compile(r"(25|30|50|60|auto)(-no-spare)?(-half)?(-no-viewers)?(-card)?")
 CARD_READ = "timestamp,pstate,clocks.gr,clocks.mem,utilization.gpu,power.draw,temperature.gpu,clocks_throttle_reasons.active"
 START = 240.0                           # seconds to wait for a first start, which compiles every shader
 
@@ -101,6 +102,14 @@ def halved(patch):
     for i in found:
         i["params"]["half_size"] = True
     return [i["id"] for i in found]
+
+
+def unwatched(patch):
+    """Take every wire into a Viewer out of the patch: the ids of the Viewers that had one."""
+    viewers = {i["id"] for i in patch.get("instances", []) if i["module"] == "viewer"}
+    wired = [w["to"][0] for w in patch.get("wires", []) if w["to"][0] in viewers]
+    patch["wires"] = [w for w in patch.get("wires", []) if w["to"][0] not in viewers]
+    return wired
 
 
 def card_sentence(path):
@@ -264,7 +273,7 @@ def main(argv=None):
     ap.add_argument("--settings", default=os.path.join(os.environ.get("APPDATA", ""), "MagicLumenSynth"),
                     help="the settings folder to copy (default: yours)")
     ap.add_argument("--patch", help="the patch to play (default: the one last open)")
-    ap.add_argument("--rates", nargs="+", default=["30-card", "30-half-card"], type=rate_of)
+    ap.add_argument("--rates", nargs="+", default=["30-card", "30-half-card", "30-no-viewers-card"], type=rate_of)
     ap.add_argument("--seconds", type=float, default=120.0, help="seconds counted at each rate")
     ap.add_argument("--move", help="what to move, as instance/parameter (default: the patch's crossfader)")
     ap.add_argument("--port", type=int, default=8775)
@@ -287,11 +296,14 @@ def main(argv=None):
         patch = shutil.copy2(source, os.path.join(work, "patch.json"))
         for rate in args.rates:
             card, played = os.path.join(args.out, f"graphics card {rate}.csv"), patch
-            if HALF in rate:
+            if HALF in rate or NO_VIEWERS in rate:
                 with open(patch, encoding="utf-8-sig") as file:
                     doc = json.load(file)
-                print(f"\n{rate}: at half size: {', '.join(halved(doc)) or 'nothing'}", flush=True)
-                played = os.path.join(work, "patch at half size.json")
+                if HALF in rate:
+                    print(f"\n{rate}: at half size: {', '.join(halved(doc)) or 'nothing'}", flush=True)
+                if NO_VIEWERS in rate:
+                    print(f"\n{rate}: Viewers left empty: {', '.join(unwatched(doc)) or 'none'}", flush=True)
+                played = os.path.join(work, f"patch {rate}.json")
                 with open(played, "w", encoding="utf-8") as file:
                     json.dump(doc, file)
             with watching(card) if rate.endswith(CARD) else contextlib.nullcontext():

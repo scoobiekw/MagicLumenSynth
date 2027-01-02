@@ -115,3 +115,11 @@ def test_a_rate_can_say_what_else_differs():
     assert play_itself.rate_of("30-half-card") == "30-half-card"
     with pytest.raises(argparse.ArgumentTypeError):
         play_itself.rate_of("31")
+
+
+def test_no_viewers_takes_out_the_wires_into_viewers_and_no_others():
+    patch = {"instances": [{"id": "view_a", "module": "viewer"}, {"id": "view_p", "module": "viewer"}, {"id": "mix", "module": "mixer"}],
+             "wires": [{"from": ["a", "picture"], "to": ["view_a", "picture"]}, {"from": ["a", "picture"], "to": ["mix", "a"]}]}
+    assert play_itself.unwatched(patch) == ["view_a"]
+    assert patch["wires"] == [{"from": ["a", "picture"], "to": ["mix", "a"]}]
+    assert play_itself.rate_of("30-no-viewers-card") and play_itself.rate_of("30-half-no-viewers-card")

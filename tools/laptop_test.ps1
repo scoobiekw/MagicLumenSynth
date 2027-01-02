@@ -14,7 +14,7 @@
 #    display for about a minute, and uses what step 4 downloaded and the patch it measured.
 # 6  The app itself, run from this branch with your own settings, while you play as at the show: how many
 #    refreshes of its display each frame stayed up (logs\present.log). It needs step 4's Python.
-# 7  The app playing itself (tools/play_itself.py), for about 7 minutes: start it and walk away. It runs a copy
+# 7  The app playing itself (tools/play_itself.py), for about 11 minutes: start it and walk away. It runs a copy
 #    of your settings at 30 fps with Full Screen's spare frame and then without, moves the crossfader, and
 #    counts the late frames.
 param(
@@ -325,7 +325,7 @@ Invoke-Step 7 "the app playing itself" {
     if ($Ended) { throw "the packages didn't install (see above)" }
     $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
     $env:PYTHONUNBUFFERED = "1"
-    Write-Host "You can walk away now: it takes about 7 minutes, and the picture shows on your displays meanwhile." -ForegroundColor Green
+    Write-Host "You can walk away now: it takes about 11 minutes, and the picture shows on your displays meanwhile." -ForegroundColor Green
     $arguments = @((Join-Path $root "tools\play_itself.py"), "--out", (Join-Path $Out "played itself"), "--settings", $Settings)
     if ($Patch) { $arguments += @("--patch", $Patch) }
     if ($AppArgs) { $arguments += @("--app") + $AppArgs }
