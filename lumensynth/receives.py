@@ -63,6 +63,7 @@ import numpy as np
 from . import ndi_receive
 from . import ndi_runtime
 from . import omt_runtime
+from . import thread_start
 from .pixel_upload import PixelUpload
 from .sends import video_system
 from .source_upload import HandOver
@@ -1184,8 +1185,8 @@ class Opening:
         self.done = threading.Event()
         self.since, self.said = time.monotonic(), False     # when it began; the log says once that it hangs
         self._lock, self._abandoned = threading.Lock(), False
-        threading.Thread(target=self._open, args=(open_receiver, system, name, options, receives, after),
-                         name=f"open {system} {name}", daemon=True).start()
+        thread_start.start_soon(threading.Thread(target=self._open, args=(open_receiver, system, name, options, receives, after),
+                                                 name=f"open {system} {name}", daemon=True))
 
     def _open(self, open_receiver, system, name, options, receives, after=()):
         receiver = None
@@ -1228,6 +1229,7 @@ class Receives:
     grace = 0.0
 
     def __init__(self, open_receiver=open_receiver, list_sources=list_sources, platform=None):
+        thread_start.ready()
         self.open_receiver, self.list_sources = open_receiver, list_sources
         self.texture_system = video_system(platform)
         self.receivers = {}         # (system, name, options) -> receiver
@@ -1516,8 +1518,8 @@ class Receives:
         receiver = self.receivers.pop(key)
         self._fail(key, receiver.lost)
         self._let_go(receiver)
-        threading.Thread(target=close_receiver, args=(receiver,), name=f"close {key[0]} {key[1]}",
-                         daemon=True).start()
+        thread_start.start_soon(threading.Thread(target=close_receiver, args=(receiver,), name=f"close {key[0]} {key[1]}",
+                                                 daemon=True))
 
     def _let_go(self, receiver):
         """Release a receiver's textures, here on the frame thread; what a thread of its own still

@@ -19,13 +19,15 @@ shows here too, as the one before it staying up.
 Every EVERY seconds a Full Screen that showed frames writes one line:
 
     projector on Dell (HDMI): 300 frames in 10.0 s, usually up 2 refreshes; 24 uneven (8.0%):
-    12 up 1, 12 up 3; 0 never shown; 600 swaps 16.7 ms apart, 0 late, the longest 17.1 ms
+    12 up 1, 12 up 3; 0 never shown; 600 swaps 16.7 ms apart, 3 late (receiving 2, swap 1), the longest 41.0 ms
 
     uneven        frames up for another number of refreshes than most were
     never shown   frames the sender numbered that no refresh showed (the window's thread missed
                   them, or the frame rate is above the display's)
     late          swaps more than LONG times the usual gap after the one before: the window's own
-                  thread missed a refresh
+                  thread missed a refresh. In brackets, what most of each one's time went on: the
+                  swap itself (the display or the graphics card kept it waiting), or what the thread
+                  did since the last; "elsewhere" is another window, or the thread not getting to run
     stopped       (only when it happened) seconds in gaps over PAUSE: the window was closed, or its
                   thread stood still
 
@@ -83,9 +85,22 @@ def usual(up):
     return min(up, key=lambda n: (-up[n], n)) if up else None
 
 
-def line(what, seconds, up, never, gaps, stopped=0.0, waits=True):
+def reasons(gaps, spent):
+    """{what: how many} of the late ones of `gaps`, by what took them (`spent`: for each gap the seconds
+    by what, "swap" among them, or None where it isn't known)."""
+    middle, out = statistics.median(gaps), Counter()
+    for gap, parts in zip(gaps, spent):
+        if gap <= LONG * middle or not parts:
+            continue
+        own = {k: v for k, v in parts.items() if k != "swap"}
+        own["elsewhere"] = gap - sum(parts.values())
+        out[max(own, key=own.get) if sum(own.values()) > middle / 2 else "swap"] += 1
+    return out
+
+
+def line(what, seconds, up, never, gaps, stopped=0.0, waits=True, spent=()):
     """One line for `seconds` of a Full Screen: `up` {refreshes: frames}, `never` frames no refresh
-    showed, `gaps` the seconds between its swaps, `stopped` the seconds it was away."""
+    showed, `gaps` the seconds between its swaps, `stopped` the seconds it was away, `spent` reasons()'."""
     frames = sum(up.values())
     text = f"{what}: {frames} frames in {seconds:.1f} s"
     if frames:
@@ -98,7 +113,8 @@ def line(what, seconds, up, never, gaps, stopped=0.0, waits=True):
     if gaps:
         middle = statistics.median(gaps)
         late = sum(1 for g in gaps if g > LONG * middle)
-        text += (f"; {len(gaps) + 1} swaps {1000.0 * middle:.1f} ms apart, {late} late, "
+        why = ", ".join(f"{k} {n}" for k, n in reasons(gaps, spent).most_common())
+        text += (f"; {len(gaps) + 1} swaps {1000.0 * middle:.1f} ms apart, {late} late{f' ({why})' if why else ''}, "
                  f"the longest {1000.0 * max(gaps):.1f} ms")
     if stopped:
         text += f"; stopped {stopped:.1f} s"
@@ -117,17 +133,19 @@ class Shown:
         self._frame, self._ups, self._whole = None, 0, False    # the frame up now, its refreshes so far, seen from its first
         self._swapped, self._since = None, None                 # when it last swapped, and when this line's count began
         self._up, self._never, self._gaps, self._stopped = Counter(), 0, [], 0.0    # this line's
+        self._spent = []                                        # what each of the gaps went on (reasons)
         self._spoke = False                                     # the last line had frames
         self._stuck = False                                     # said that the picture's number isn't changing
         self._lock = threading.Lock()                           # counts() is another thread's
         self._total = {"up": Counter(), "never": 0, "swaps": 0, "late": 0, "stopped": 0.0}
 
-    def swap(self, frame, waits=True, on=None):
-        """The window has just swapped, showing the sender's frame number `frame` (None: no picture)."""
+    def swap(self, frame, waits=True, on=None, spent=None):
+        """The window has just swapped, showing the sender's frame number `frame` (None: no picture).
+        `spent`: the seconds its turn took, by what (reasons)."""
         with self._lock:
-            self._swap(self.clock(), frame, waits, on)
+            self._swap(self.clock(), frame, waits, on, spent)
 
-    def _swap(self, now, frame, waits, on):
+    def _swap(self, now, frame, waits, on, spent):
         self._on, self._waits = on, waits
         if self._since is None:
             self._since = now
@@ -138,6 +156,7 @@ class Shown:
             self._frame, self._whole = None, False
         elif gap is not None:
             self._gaps.append(gap)
+            self._spent.append(spent)
         if frame is not None and frame == self._frame:
             self._ups += 1
         else:
@@ -166,7 +185,7 @@ class Shown:
             total["late"] += sum(1 for g in self._gaps if g > LONG * middle)
         what = self.owner if self._on is None else f"{self.owner} on {self._on}"
         if frames or self._spoke:                   # with no picture: said once, then nothing until it is back
-            self.say(line(what, seconds, self._up, self._never, self._gaps, self._stopped, self._waits))
+            self.say(line(what, seconds, self._up, self._never, self._gaps, self._stopped, self._waits, self._spent))
         if not frames and self._frame is not None and self._ups > len(self._gaps) and not self._stuck:
             self._stuck = True                      # the same number at every swap of this line's: said once
             self.say(f"{what}: the picture's frame number ({self._frame}) hasn't changed in {seconds:.1f} s, so "
@@ -174,7 +193,7 @@ class Shown:
         self._spoke = bool(frames)
         self._stuck = self._stuck and not frames
         self._since = now
-        self._up, self._never, self._gaps, self._stopped = Counter(), 0, [], 0.0
+        self._up, self._never, self._gaps, self._stopped, self._spent = Counter(), 0, [], 0.0, []
 
     def counts(self):
         """What it has counted since it began, this line's so far included."""

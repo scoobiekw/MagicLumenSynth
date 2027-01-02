@@ -31,6 +31,7 @@ from lumensynth import live  # noqa: E402
 from lumensynth import ndi_runtime  # noqa: E402
 from lumensynth import sends  # noqa: E402
 from lumensynth.manifest import MODULES_DIR  # noqa: E402
+from lumensynth.screens import Handover  # noqa: E402
 from lumensynth.sends import Sends  # noqa: E402
 from lumensynth.sends import open_sender  # noqa: E402
 
@@ -963,7 +964,7 @@ class FakeScreens:
     """Stands in for the Full Screen windows: records what the Outputs ask to show."""
 
     def __init__(self):
-        self.shown = []
+        self.shown, self.handover = [], Handover()
 
     def show(self, owner, display, scaling, sender):
         self.shown.append((owner, display, scaling, sender))
