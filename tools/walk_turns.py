@@ -9,7 +9,10 @@ A kind: `old`, `kept` (all four steps), `step1` to `step4`, `rustp` (parameters 
 (all its steps: lumensynth/rust_walk.py), with -c for the compiled modules. Each round runs each kind once,
 in another order each round. A round takes the PC's quiet lock and gives it back, and is run again if a CI job started
 on this PC in it; before and after each process it looks at C:'s free space and Explorer's window handles, and stops
-if one is over its limit."""
+if one is over its limit. With --in-turn whoever started it has the lock already (dist/pc_turn.py --alone): it takes
+none, and a CI job ends the run, the round it started in thrown away.
+
+--late runs tools/walk_late.py in place of walk_times.py: late frames and how evenly they come."""
 import argparse
 import collections
 import ctypes
@@ -87,7 +90,8 @@ def give_back():
 def run(args, kind, r, rest):
     name, _, form = kind.partition("-")
     out = os.path.join(args.out, f"{kind}.{r}")
-    cmd = [sys.executable, "-u", os.path.join(HERE, "walk_times.py"), "--levels", str(LEVELS[name]), "--json", out + ".json", *rest]
+    tool = ["walk_late.py", "--level"] if args.late else ["walk_times.py", "--levels"]
+    cmd = [sys.executable, "-u", os.path.join(HERE, tool[0]), tool[1], str(LEVELS[name]), "--json", out + ".json", *rest]
     if form == "c":
         cmd += ["--compiled", args.compiled]
     with open(out + ".txt", "w", encoding="utf-8") as f:
@@ -134,6 +138,22 @@ def report(folder, kinds):
                               if number == "cpu median" else ""))
 
 
+def report_late(folder, kinds):
+    """Each run's late frames and the longest gaps between two frames, part by part."""
+    for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+        kind, r = os.path.basename(path)[:-5].rsplit(".", 1)
+        if kinds and kind not in kinds:
+            continue
+        with open(path, encoding="utf-8") as f:
+            found = json.load(f)
+        for spec, move in found["moves"].items():
+            for part, p in move["parts"].items():
+                gap, work, cpu = p["interval_ms"], p["work_ms"], p["cpu_ms"]
+                print(f"  {spec:12} {part:7} {kind:8} round {r}: {p['late']:3d} late, {p['over']:3d} over, of {work['frames']:4d}; from one frame "
+                      f"to the next p99 {gap['p99']:6.2f} worst {gap['max']:6.2f}; work median {work['median']:5.2f} p95 {work['p95']:5.2f} "
+                      f"p99 {work['p99']:5.2f} worst {work['max']:6.2f}; CPU median {cpu['median']:5.2f}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
@@ -142,6 +162,8 @@ def main():
     ap.add_argument("--first", type=int, default=0, help="the first round's number: later ones add to a folder's results")
     ap.add_argument("--compiled")
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--in-turn", action="store_true")
+    ap.add_argument("--late", action="store_true")
     args, rest = ap.parse_known_args()
     rest = [a for a in rest if a != "--"]
     if not args.report:
@@ -150,7 +172,8 @@ def main():
         while rounds:
             r = rounds.pop(0)
             order = args.kinds[r % len(args.kinds):] + args.kinds[:r % len(args.kinds)]
-            take()
+            if not args.in_turn:
+                take()
             try:
                 for kind in order if r % 2 == 0 else order[::-1]:
                     handles, free = look()
@@ -162,13 +185,19 @@ def main():
                     if code:
                         raise SystemExit(f"{kind} failed: see {args.out}")
                     if processes("Runner.Worker.exe"):
+                        if args.in_turn:
+                            for done in glob.glob(os.path.join(args.out, f"*.{r}.json")):
+                                os.remove(done)
+                            raise SystemExit(f"STOPPED: a CI job started in round {r}, which is thrown away")
                         print(f"a CI job started in round {r}: it is run again", flush=True)
                         rounds.insert(0, r)
                         break
             finally:
-                give_back()
-            time.sleep(6)                   # (another session may be waiting for the lock)
-    report(args.out, args.kinds)
+                if not args.in_turn:
+                    give_back()
+            if not args.in_turn:
+                time.sleep(6)               # (another session may be waiting for the lock)
+    (report_late if args.late else report)(args.out, args.kinds)
 
 
 if __name__ == "__main__":
