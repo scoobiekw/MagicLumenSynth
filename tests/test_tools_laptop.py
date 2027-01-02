@@ -123,3 +123,9 @@ def test_a_branchs_own_script_runs_with_a_folder_and_the_patch(tmp_path, code, e
     assert done.returncode == ended, done.stdout + done.stderr
     assert (out / "script" / "figures.txt").read_text() == "1.5 ms"
     assert "the patch is last_patch.json" in done.stdout
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-8", "utf-8-sig"])
+def test_the_results_are_read_as_either_side_writes_them(tmp_path, encoding):
+    (tmp_path / "script.txt").write_bytes("60 fps: 0 late, 86 °C\r\nmoving\r\n".encode(encoding))
+    assert laptop.text_of(tmp_path / "script.txt") == "60 fps: 0 late, 86 °C\nmoving\n"

@@ -204,6 +204,13 @@ def main(argv=None):
         return send(args, sha)
 
 
+def text_of(path):
+    """What a results file says: PowerShell writes UTF-16, Python UTF-8."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", errors="replace").replace("\r\n", "\n")
+
+
 def send(args, sha):
     """Push `sha`, wait for what it starts, and bring its results back."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -220,10 +227,10 @@ def send(args, sha):
         print(f"results: {folder}")
         for where, _, names in os.walk(folder):
             for name in {"played itself.txt", "script.txt"} & set(names):
-                with open(os.path.join(where, name), encoding="utf-8", errors="replace") as f:
-                    print(re.sub(r"\n{3,}", "\n\n", f.read()).strip())
+                print(re.sub(r"\n{3,}", "\n\n", text_of(os.path.join(where, name))).strip())
     return 0 if how == "success" else 1
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")        # a console that can't show a character still gets the rest
     sys.exit(main())
