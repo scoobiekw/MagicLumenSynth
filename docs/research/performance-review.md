@@ -743,6 +743,12 @@ unproven: it needs counting on the real output.
   with a small window and the show's patch: 550 frames, 3 uneven and 6 never shown, with no
   frame late. That is one display at one phase for 18 seconds; the show's display is the one
   that matters.
+  On the laptop's Dell, at a fixed 30 fps with none of 3,600 frames late, 45 percent were up
+  once or three times (2027-01-01, `tools/laptop_test.ps1 -Only 7`).
+- **First fix:** the window holds each frame for its share of refreshes before it takes the next
+  (`screens.py`, `Hold`), which leaves the frame loop alone. The same model, with the laptop's
+  late turns, gives 1 percent in place of 15. What is left is a slip as the two clocks drift, one
+  in 15 seconds or more at 59.94 Hz, which only step 2 would end.
 - **Step 2:** the display is the clock. The frame loop waits for the window's refresh, every
   second one at 30 fps on 60 Hz, and a finished frame waits for its own refresh. A frame that
   misses is repeated once, on purpose, and logged. The delay to the screen becomes constant.

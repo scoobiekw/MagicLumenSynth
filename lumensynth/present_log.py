@@ -1,11 +1,12 @@
 """The present log: how evenly a Full Screen's display shows the frames, in logs/present.log.
 
-The frame thread starts a frame every 1 / fps seconds, and a Full Screen's window shows the newest
-frame at each refresh of its display (screens.py). Nothing ties the two clocks together. A frame
-that is ready just after a refresh is up for one refresh fewer and the frame before it for one
-more: at 30 fps on a 60 Hz display, once and three times where every frame should be up twice.
-That is a hitch on the display with no frame late, so the frame meter and the count of late frames
-(live.py) can't see it. A frame that really was late shows here too, as the one before it staying up.
+The frame thread starts a frame every 1 / fps seconds, and a Full Screen's window draws at each
+refresh of its display. Nothing ties the two clocks together, so the window holds each frame for its
+share of refreshes (screens.py: Hold). Where it can't, a frame that is ready just after a refresh is
+up for one refresh fewer and the frame before it for one more: at 30 fps on a 60 Hz display, once and
+three times where every frame should be up twice. That is a hitch on the display with no frame late,
+so the frame meter and the count of late frames (live.py) can't see it. A frame that really was late
+shows here too, as the one before it staying up.
 
     Shown(owner)                    one Full Screen's count, kept by Screens while its window comes and goes
     shown.swap(frame, waits, on)    after each swap: the number of the sender's frame it drew (None:

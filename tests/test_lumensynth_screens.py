@@ -2,6 +2,7 @@
 displays, and the windows' thread opening, moving and closing windows as the Outputs ask, with
 a stand-in for GLFW."""
 import os
+import random
 import sys
 import threading
 import time
@@ -564,3 +565,112 @@ def test_a_frame_shows_over_black_so_a_fader_that_lowers_its_opacity_darkens_it(
             assert got[:3] == pytest.approx(want, abs=1) and got[3] == 255
     finally:
         ctx.release()
+
+
+# ---------------------------------------------------------------- how long a frame stays up (Hold)
+def ups(fps, hz, phase, hold=True, seconds=60, late=0.0, seed=1):
+    """How many refreshes each frame is up on a display at `hz`, and how many frames are never shown, for frames
+    handed over at `fps` about 7 ms after each is due (the laptop's times) and `phase` ms after a refresh. `late`: the
+    share of the window's turns that come 6 to 22 ms after their refresh. hold=False: the newest at every refresh."""
+    r, now = random.Random(seed), [0.0]
+    ready = [n / fps + (phase + r.uniform(6.5, 9.5)) / 1000 for n in range(int(seconds * fps))]
+    h, n, shown, counted, never, turn = screens.Hold(clock=lambda: now[0]), 0, None, [], 0, 0.0
+    for refresh in range(1, int(seconds * hz)):
+        turn = now[0] = max(turn + 0.0003, refresh / hz + (r.uniform(0.006, 0.022) if r.random() < late else 0.0))
+        while n < len(ready) and ready[n] <= turn:
+            n += 1
+        if hold and h.keep():
+            counted[-1] += 1
+            continue
+        h.took(n or None)
+        if n and n != shown:
+            never += n - shown - 1 if shown else 0
+            counted.append(0)
+            shown = n
+        if counted:
+            counted[-1] += 1
+    return counted[1:-1], never
+
+
+def uneven(counted, each, after=0):
+    return sum(1 for c in counted[after:] if c != each) / len(counted[after:])
+
+
+@pytest.mark.parametrize("fps, hz, each", [(30, 60.0, 2), (30, 59.94, 2), (30, 60.003, 2), (25, 50.0, 2), (30, 119.88, 4), (24, 72.0, 3)])
+def test_each_frame_is_up_as_long_as_the_others_wherever_it_falls_between_two_refreshes(fps, hz, each):
+    worst = 0.0
+    for phase in range(0, 42, 2):
+        counted, never = ups(fps, hz, phase)
+        # from its third second on; the two clocks drift apart, so now and then a frame has to slip
+        assert uneven(counted, each, after=2 * fps) <= 0.01 and never <= 6, phase
+        worst = max(worst, uneven(ups(fps, hz, phase, hold=False)[0], each, after=2 * fps))
+    assert worst > 0.05                         # what the newest frame at every refresh comes to
+
+
+def test_a_window_whose_thread_is_often_late_still_shows_nearly_every_frame_evenly():
+    for phase in range(0, 34, 3):
+        held, newest = ups(30, 60.0, phase, late=0.07), ups(30, 60.0, phase, hold=False, late=0.07)
+        assert uneven(held[0], 2, after=60) < 0.06 and uneven(held[0], 2, after=60) < uneven(newest[0], 2, after=60), phase
+
+
+@pytest.mark.parametrize("fps, hz", [(60, 60.0), (50, 60.0), (25, 60.0), (60, 30.0)])
+def test_frames_that_dont_fit_the_display_or_have_one_refresh_each_are_taken_as_they_come(fps, hz):
+    for phase in (1, 9, 15):
+        assert ups(fps, hz, phase) == ups(fps, hz, phase, hold=False)
+
+
+def test_a_frame_is_never_held_past_hold_most_and_a_sender_that_begins_again_is_learned_again():
+    now = [0.0]
+    h = screens.Hold(clock=lambda: now[0])
+    for refresh in range(80):                   # 30 fps on 60 Hz: two refreshes each
+        now[0] = refresh / 60
+        if not h.keep():
+            h.took(1 + refresh // 2)
+    assert h.each == 2
+    now[0] += 1 / 60
+    assert not h.keep()
+    h.took(100)
+    now[0] += screens.HOLD_MOST + 0.001         # the display stood still
+    assert not h.keep()
+    h.took(3)                                   # another sender: its numbers begin again
+    assert h.each == 1 and not h.keep()
+    h.took(None)                                # no picture
+    assert h.each == 1 and not h.keep()
+
+
+def test_a_held_frame_is_drawn_again_without_asking_its_sender_for_the_next():
+    class Nothing:                              # the GL, GLFW and context calls a draw makes
+        def __getattr__(self, name):
+            return Nothing()
+
+        def __call__(self, *args, **kwargs):
+            return Nothing()
+
+    class Receiver:
+        asked = 0
+
+        def receiveTexture(self, *args):
+            self.asked += 1
+
+        def isUpdated(self):
+            return False
+
+        def isConnected(self):
+            return True
+
+        def getSenderFrame(self):
+            return self.asked
+
+    w, drawn = object.__new__(screens._Window), []
+    w.glfw, w.ctx, w.win, w._vsync, w.scaling, w.receiver, w.frame = Nothing(), Nothing(), None, True, "fit", Receiver(), None
+    w.glfw.get_framebuffer_size = lambda win: (1920, 1080)
+    w.texture = Nothing()
+    w.texture.size, w.texture.glo = (1920, 1080), 1
+    w.vao = Nothing()
+    w.vao.render = lambda vertices: drawn.append(w.frame)
+    w.hold = Nothing()
+    answers = iter((False, True, False, True, True))
+    w.hold.keep = lambda: next(answers)
+    for _ in range(5):
+        w.draw(vsync=True)
+    assert w.receiver.asked == 2 and drawn == [1, 1, 2, 2, 2]

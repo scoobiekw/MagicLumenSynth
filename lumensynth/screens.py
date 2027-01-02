@@ -6,7 +6,8 @@ reaches its window over Spout, on the GPU: its service (services.py) sends it un
 own (sender_name), and the window receives it in a GL context of the window's own. All the windows
 belong to one thread, which GLFW needs: it opens, moves and closes them as the Outputs ask
 (Screens.show, once a frame), lists the displays, and draws each window at the display's refresh
-with vsync, the newest frame each time, so the output never tears. How many refreshes each
+with vsync, so the output never tears. Where the display refreshes a whole number of times a frame,
+each frame stays up for that many (Hold), then the newest is taken. How many refreshes each
 frame stays up is counted as it goes (present_log.py: Screens.shown, logs/present.log).
 
 A window shows the picture placed by its Output's Scaling (placement): fit (all of it, black
@@ -38,6 +39,7 @@ import os
 import sys
 import threading
 import time
+from collections import deque
 from collections import namedtuple
 
 from . import keys
@@ -53,6 +55,9 @@ AGAIN = 1.0             # s before a window that couldn't open or draw is opened
 SAY_EVERY = 60.0        # s between log lines about the same failure
 NAMES_FILE = "displays.json"    # in the settings folder: the names the displays were given (Screens.remember)
 STARTUP_GUARD = 10.0    # s at most that startup waits to see the app's own window
+HOLD_OVER = 60          # refreshes that Hold works out the refreshes a frame from
+HOLD_NEAR = 0.1         # ... which count as a whole number this near one (30 fps with a frame late here and there)
+HOLD_MOST = 0.05        # s a frame is held at most, whatever the refreshes say (a frame at 24 fps is 0.042)
 
 Display = namedtuple("Display", "name label device x y width height")
 # GLFW keeps one list of windows and monitors for the process: the Full Screen windows' thread and
@@ -481,6 +486,49 @@ class _Glfw:
             self.glfw.terminate()
 
 
+class Hold:
+    """Whether the frame on a window stays for the next refresh, so that each is up as long as the others.
+
+    The frames come on the app's clock and the refreshes on the display's. Taking the newest frame at every
+    refresh shows one that came just after a refresh once, and the one before it three times, at 30 fps on a
+    60 Hz display: on the show's laptop 45% of the frames, with none of them late (2027-01-01). Held for its two
+    refreshes, a frame may come a whole refresh early or late and nothing shows it.
+
+        hold.keep()         once a refresh: True, draw the frame that is up again; False, take the newest
+        hold.took(frame)    after a False: the number of the newest frame (None: no picture)
+
+    Frames that don't fit the display a whole number of times (25 fps on 60 Hz), and a display with one refresh
+    a frame, are taken as they come."""
+
+    def __init__(self, clock=time.perf_counter):
+        self.clock = clock
+        self.each = 1                   # the refreshes a frame is held for
+        self._refresh = 0
+        self._new = deque()             # (refresh, frame) as each new frame was taken, over HOLD_OVER refreshes
+        self._ups, self._since = 1, 0.0     # the frame that is up: its refreshes so far (1: none yet, so none is held), and when it was taken
+
+    def keep(self):
+        self._refresh += 1
+        if self._ups >= self.each or self.clock() - self._since >= HOLD_MOST:
+            return False
+        self._ups += 1
+        return True
+
+    def took(self, frame):
+        if frame is None or (self._new and frame < self._new[-1][1]):      # no picture, or its sender began again
+            self._new.clear()
+            self.each = 1
+        if frame is None or (self._new and frame == self._new[-1][1]):
+            return
+        self._new.append((self._refresh, frame))
+        self._ups, self._since = 1, self.clock()
+        while self._refresh - self._new[0][0] > HOLD_OVER:
+            self._new.popleft()
+        refreshes, frames = self._refresh - self._new[0][0], frame - self._new[0][1]
+        each = refreshes / frames if refreshes >= HOLD_OVER / 2 else 1
+        self.each = max(1, round(each)) if abs(each - round(each)) <= HOLD_NEAR else 1
+
+
 class _Window:
     def __init__(self, glfw, display, sender, on_toggle=None, on_blackout=None):
         import moderngl
@@ -510,6 +558,7 @@ class _Window:
         self.vao = self.ctx.vertex_array(self.program, [])
         self.texture, self._vsync = None, None
         self.frame = None               # the number of the sender's frame the last draw showed (present_log)
+        self.hold = Hold()
         self.receiver = SpoutGL.SpoutReceiver()
         self.receiver.setReceiverName(sender)
 
@@ -524,6 +573,17 @@ class _Window:
     def _receive(self):
         glo = self.texture.glo if self.texture is not None else 0
         return self.receiver.receiveTexture(glo, GL_TEXTURE_2D, True, 0)
+
+    def _take(self):
+        """The sender's newest frame, into self.texture."""
+        self._receive()
+        if self.receiver.isUpdated():                       # connected, or the frame's size changed
+            if self.texture is not None:
+                self.texture.release()
+            self.texture = self.ctx.texture((self.receiver.getSenderWidth(), self.receiver.getSenderHeight()), 4)
+            self.texture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
+            self._receive()
+        self.frame = self._frame_number()
 
     def _frame_number(self):
         """The number the sender gave the frame just received (present_log), None with no picture or
@@ -542,14 +602,9 @@ class _Window:
             g.swap_interval(1 if vsync else 0)
             self._vsync = vsync
         g.set_window_should_close(self.win, False)          # Alt+F4 doesn't take a show down
-        self._receive()
-        if self.receiver.isUpdated():                       # connected, or the frame's size changed
-            if self.texture is not None:
-                self.texture.release()
-            self.texture = self.ctx.texture((self.receiver.getSenderWidth(), self.receiver.getSenderHeight()), 4)
-            self.texture.filter = (self.ctx.LINEAR, self.ctx.LINEAR)
-            self._receive()
-        self.frame = self._frame_number()
+        if not self.hold.keep():
+            self._take()
+            self.hold.took(self.frame)
         w, h = g.get_framebuffer_size(self.win)
         self.ctx.screen.use()
         self.ctx.viewport = (0, 0, w, h)
