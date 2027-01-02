@@ -747,8 +747,10 @@ unproven: it needs counting on the real output.
   once or three times (2027-01-01, `tools/laptop_test.ps1 -Only 7`).
 - **First fix:** the window holds each frame for its share of refreshes before it takes the next
   (`screens.py`, `Hold`), which leaves the frame loop alone. The same model, with the laptop's
-  late turns, gives 1 percent in place of 15. What is left is a slip as the two clocks drift, one
-  in 15 seconds or more at 59.94 Hz, which only step 2 would end.
+  late turns, gives 1 percent in place of 15. On the laptop's Dell, the same test as above gave
+  32 uneven of 3,625 frames (0.9 percent, from 45) and 37 never shown (from 2). What is left is a
+  slip when the window's thread is late, and one as the two clocks drift, every 15 seconds or more
+  at 59.94 Hz. Only step 2 would end those.
 - **Step 2:** the display is the clock. The frame loop waits for the window's refresh, every
   second one at 30 fps on 60 Hz, and a finished frame waits for its own refresh. A frame that
   misses is repeated once, on purpose, and logged. The delay to the screen becomes constant.
