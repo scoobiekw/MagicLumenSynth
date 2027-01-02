@@ -5,7 +5,8 @@ saves beside how far runs of one kind differ (docs/research/performance-review.m
     python tools/walk_turns.py <out folder> --kinds old,kept,old-c,kept-c --compiled build/both -- ...
     python tools/walk_turns.py <out folder> --report            read the results again
 
-A kind: `old`, `kept` (all four steps) or `step1` to `step4`, with -c for the compiled modules. Each round runs each kind once,
+A kind: `old`, `kept` (all four steps), `step1` to `step4`, `rustp` (parameters alone in the Rust engine) or `rust`
+(all its steps: lumensynth/rust_walk.py), with -c for the compiled modules. Each round runs each kind once,
 in another order each round. A round takes the PC's quiet lock and gives it back; before and after each process
 it looks at CI's runner, C:'s free space and Explorer's window handles, and stops if one is over its limit."""
 import argparse
@@ -22,9 +23,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK = r"C:\Software\MagicLumenSynth\dist\pc-quiet.lock"
-NAME = "try-graph-walk"
+NAME = "rust-walk-trial"
 MOST_HANDLES, LEAST_GB = 4000, 10
-LEVELS = {"old": 0, "kept": 4, **{f"step{n}": n for n in (1, 2, 3, 4)}}
+LEVELS = {"old": 0, "kept": 4, "rustp": 5, "rust": 6, **{f"step{n}": n for n in (1, 2, 3, 4)}}
 
 
 def processes(name):

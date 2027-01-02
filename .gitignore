@@ -9,6 +9,9 @@ dist/
 __pycache__/
 *.pyc
 
+# the Rust engine, built by tools/build_engine.py
+/lumensynth/lumen_engine.*
+
 # binaries are published as release assets, not committed
 *.exe
 *.exe.old

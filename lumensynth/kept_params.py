@@ -23,6 +23,14 @@ LEVEL = int(os.environ.get("LUMENSYNTH_WALK") or 0)       # which walk (kept_wal
 EDITIONS = itertools.count(1)
 
 
+def values_class():
+    """The params.Values that LEVEL asks for: 5 and 6 are the Rust engine's (rust_walk.py)."""
+    if LEVEL < 5:
+        return KeptValues
+    from . import rust_walk  # noqa: PLC0415
+    return rust_walk.RustValues if rust_walk.available() else Values
+
+
 class Ticks:
     """A graph's time, for the Values asleep in it: the seconds it has run, its clock and Measurements."""
     __slots__ = ("seconds", "clock", "measures")

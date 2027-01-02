@@ -38,6 +38,7 @@ from lumensynth import countdown  # noqa: E402
 from lumensynth import kept_params  # noqa: E402
 from lumensynth import media  # noqa: E402
 from lumensynth import receives  # noqa: E402
+from lumensynth import rust_walk  # noqa: E402
 from lumensynth import tracking  # noqa: E402
 from lumensynth.host import TEMPO_TRIGGERS  # noqa: E402
 from lumensynth.params import Values  # noqa: E402
@@ -157,9 +158,12 @@ def state(host):
              "bare": set(g.bare), "undrawn": set(g._undrawn), "passed": dict(g._passed), "fresh": set(g._fresh),
              "rested": {i.id for i in g.instances.values() if i.rested}}
     for iid, inst in g.instances.items():
-        found["values", iid] = Values.now(inst.values)      # from its state, whatever is kept
+        mine = inst.values
+        if getattr(mine, "_engine", None) is not None:      # (read past the engine, which would take it for a write)
+            mine = rust_walk._plain(mine)
+        found["values", iid] = Values.now(mine)             # from its state, whatever is kept
         found["asked", iid] = dict(g.values(inst))
-        found["set", iid] = (dict(inst.values.targets), dict(inst.values.depths), dict(inst.values.positions))
+        found["set", iid] = (dict(inst.values.targets), dict(inst.values.depths), dict(mine.positions))
         found["measures", iid] = (inst.values.clock, inst.values.measures is host.measured or host.measured is None)
     return found
 
@@ -431,6 +435,8 @@ def play(ctx, patch, args, log):
                 if len(found) >= args.most:
                     break
         g = both.hosts[1].graph
+        if getattr(g, "level", args.level) != args.level:       # it says "no differences" of graph.py against itself
+            found.append((args.frames, "the Rust engine gave this patch up (see the log): nothing was compared", []))
         for row in getattr(g, "mismatches", ())[:5]:
             found.append((row["frame"], f"check: {row}", []))
         return found, dict(getattr(g, "counted", {}))
@@ -453,6 +459,23 @@ def picture_difference(a, b):
     return f"{sum(x != y for x, y in zip(a, b))} of {len(a)} bytes differ"
 
 
+def small(patch):
+    """`patch` as it is played here: 54 px high, its clips there, nothing opening a window."""
+    clips = sorted(glob.glob(os.path.join(ROOT, "patches", "media", "*.mp4")))
+    if patch.get("canvas"):         # (a patch's own canvas wins over the Host's: at 5184 x 1080 a run takes 8 GB)
+        w, h = patch["canvas"]
+        patch["canvas"] = [max(1, round(w * 54 / h)), 54]
+    for inst in patch["instances"]:
+        if inst["module"] in SIZED:
+            inst.setdefault("params", {}).update({k: max(1, v // 20) for k, v in inst.get("params", {}).items() if k in ("width", "height")})
+        if inst["module"] == "media" and not os.path.isfile(str(inst.get("params", {}).get("file", ""))):
+            inst.setdefault("params", {})["file"] = clips[len(inst["id"]) % len(clips)]
+        if inst["module"] == "fullscreen_out":      # no window: drawn and sent as a Video Out
+            inst["module"] = "video_out"
+            inst.pop("version", None)
+            inst["params"] = {"sender": f"compare {inst['id']}"}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--patch", action="append", default=[], help="a patch file (repeatable); the bundled ones by default")
@@ -467,22 +490,10 @@ def main():
     stand_ins()
     ctx = standalone_context(330)
     wrong, frames = 0, 0
-    clips = sorted(glob.glob(os.path.join(ROOT, "patches", "media", "*.mp4")))
     for path in args.patch or sorted(glob.glob(os.path.join(ROOT, "patches", "*.json"))):
         with open(path, encoding="utf-8") as f:
             patch = json.load(f)
-        if patch.get("canvas"):         # (a patch's own canvas wins over the Host's: at 5184 x 1080 a run takes 8 GB)
-            w, h = patch["canvas"]
-            patch["canvas"] = [max(1, round(w * 54 / h)), 54]
-        for inst in patch["instances"]:
-            if inst["module"] in SIZED:
-                inst.setdefault("params", {}).update({k: max(1, v // 20) for k, v in inst.get("params", {}).items() if k in ("width", "height")})
-            if inst["module"] == "media" and not os.path.isfile(str(inst.get("params", {}).get("file", ""))):
-                inst.setdefault("params", {})["file"] = clips[len(inst["id"]) % len(clips)]
-            if inst["module"] == "fullscreen_out":      # no window: drawn and sent as a Video Out
-                inst["module"] = "video_out"
-                inst.pop("version", None)
-                inst["params"] = {"sender": f"compare {inst['id']}"}
+        small(patch)
         for seed in args.seed or [1]:
             one = argparse.Namespace(**{**vars(args), "seed": seed})
             found, counted = play(ctx, patch, one, print if args.show else lambda text: None)

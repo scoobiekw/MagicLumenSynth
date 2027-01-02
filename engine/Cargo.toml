@@ -1,0 +1,22 @@
+[package]
+name = "lumen_engine"
+version = "0.1.0"
+edition = "2024"
+description = "TRIAL: MagicLumenSynth's frame bookkeeping (parameters, and what draws) in Rust; docs/research/rust-walk-trial.md"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.29", features = ["extension-module"] }
+
+[profile.release]
+debug = false
+lto = true
+codegen-units = 1
+panic = "unwind"        # a panic becomes a Python exception, which the walk falls back from
+
+[features]
+# faults on purpose, for the checks (src/faults.rs): never in the app
+faults = []

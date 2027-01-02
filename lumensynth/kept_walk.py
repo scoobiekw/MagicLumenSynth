@@ -48,6 +48,14 @@ CHECK = os.environ.get("LUMENSYNTH_WALK_CHECK")
 _FRAME = ("time", "beat", "bpm", "beats_per_bar")       # the uniforms every pass is given alike, but resolution
 
 
+def graph_class():
+    """The graph.Graph that kept_params.LEVEL asks for: 5 and 6 are the Rust engine's (rust_walk.py)."""
+    if kept_params.LEVEL < 5:
+        return KeptGraph
+    from . import rust_walk  # noqa: PLC0415
+    return rust_walk.RustGraph if rust_walk.available() else Graph
+
+
 class _Facts:
     """What an instance says of itself that the walk decides by. Two are equal where every decision is."""
     __slots__ = ("bypassed", "still", "neutral", "cut", "halved", "selected", "keeps", "unread", "pairs", "sends",

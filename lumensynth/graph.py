@@ -581,8 +581,8 @@ class Graph:
         # PROTOTYPE: LUMENSYNTH_WALK (kept_walk.py); imported here, since it imports this
         from . import kept_params  # noqa: PLC0415
         if cls is Graph and kept_params.LEVEL:
-            from .kept_walk import KeptGraph  # noqa: PLC0415
-            cls = KeptGraph
+            from .kept_walk import graph_class  # noqa: PLC0415
+            cls = graph_class()
         return object.__new__(cls)
 
     def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None,

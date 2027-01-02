@@ -40,7 +40,7 @@ def use_compiled(folder):
     """Every compiled module in `folder`'s lumensynth from now on (tests/compiled_build.py's finder)."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
     from compiled_build import CompiledFinder  # noqa: PLC0415
-    found = glob.glob(os.path.join(os.path.abspath(folder), "lumensynth", "*.pyd"))
+    found = [f for f in glob.glob(os.path.join(os.path.abspath(folder), "lumensynth", "*.pyd")) if "lumen_engine" not in f]
     if not found:
         raise RuntimeError(f"nothing compiled in {folder}")
     sys.meta_path.insert(0, CompiledFinder({f"lumensynth.{os.path.basename(f).split('.')[0]}": f for f in found}))
@@ -61,7 +61,7 @@ from lumensynth.sends import SpoutSender  # noqa: E402
 
 SCENES = ("rest", "fade", "mods", "flip")
 SAID = {"wall": "wall time", "cpu": "the frame thread's CPU", "walk": "the frame thread's CPU without Spout's sends and the clips' uploads"}
-STEPS = {0: "as it is", 1: "1 parameters", 2: "2 rest, cut, hold", 3: "3 the order", 4: "3b wiring"}
+STEPS = {0: "as it is", 1: "1 parameters", 2: "2 rest, cut, hold", 3: "3 the order", 4: "3b wiring", 5: "Rust parameters", 6: "all in Rust"}
 
 
 class Apart:
@@ -107,6 +107,16 @@ class Apart:
                 finally:
                     setattr(self, into, cpu.now() - at)
             KeptGraph.run = timed_own
+            from lumensynth.rust_walk import RustGraph  # noqa: PLC0415
+            rust = RustGraph.run
+
+            def timed_rust(*args, **kwargs):    # (and so does this, at level 5)
+                at = cpu.now()
+                try:
+                    return rust(*args, **kwargs)
+                finally:
+                    setattr(self, into, cpu.now() - at)
+            RustGraph.run = timed_rust
 
 
 class Hand(threading.Thread):
