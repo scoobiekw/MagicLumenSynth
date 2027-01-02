@@ -9,7 +9,10 @@ Two Hosts in one GL context, one with graph.py's walk, one with the kept one, ar
 faders, modulators, tempo, routers, Takes, presets, live edits (at once and staged), sources that come and
 go, clicks in the page, and steps of time. After every frame: which instances ran, held and are on air, the
 passes drawn, every instance's values, each Output's frame and (every --pictures frames) every picture a
-running instance holds, bit for bit. Exits 1 when anything differs."""
+running instance holds, bit for bit. Exits 1 when anything differs.
+
+Run one at a time: two Hosts of a large patch take gigabytes at its own canvas, so every patch is played
+on one 54 px high, and no Output is given more than 400 px a side."""
 import argparse
 import collections
 import copy
@@ -43,6 +46,7 @@ from lumensynth.sends import Unavailable  # noqa: E402
 
 CLOCK = types.SimpleNamespace(now=1000.0)       # what the receivers and Countdowns take for the time
 SOURCES = {"there": True, "every": 2, "frame": 0}
+SIZED = ("mapping", "combine")      # their width and height size a picture of their own, up to 16384 px a side
 
 
 class Fake(CpuReceiver):
@@ -190,7 +194,8 @@ class Hand:
 
     def some(self, kinds, want=lambda inst, p: True):
         """A parameter of one of `kinds` at random: one that decides something half of the time."""
-        rows = [(i, p) for i in self.g.instances.values() for p in i.manifest.parameters if p.type in kinds and want(i, p)]
+        rows = [(i, p) for i in self.g.instances.values() for p in i.manifest.parameters if p.type in kinds and want(i, p)
+                and not (i.manifest.id in SIZED and p.id in ("width", "height"))]       # (resize: several GB at the top)
         deciding = [(i, p) for i, p in rows if p.id in ("mix", "program", "preview", "bypass", "half_size", "keep_preview", "on")
                     or p.id == i.manifest.rests or any(p.id == n for n, _ in i.manifest.neutral)
                     or p.id.startswith(("opacity", "output")) or i.manifest.cuts is not None]
@@ -223,6 +228,12 @@ class Hand:
         if p is not None:
             n = self.rng.randint(5, 40)
             self.drags.append([f"/lumensynth/{inst.id}/{p.id}/norm", *self.rng.choice(((0.0, 1.0), (1.0, 0.0), (0.3, 0.7))), n, n])
+
+    def resize(self):
+        """An Output with a size of its own, given another: a small one, since both Hosts hold it and it is read back."""
+        rows = [i for i in self.g.instances.values() if i.manifest.id in SIZED]
+        if rows:
+            self.send(f"/lumensynth/{self.rng.choice(rows).id}/{self.rng.choice(('width', 'height'))}", float(self.rng.randint(1, 400)))
 
     def switch(self):
         inst, p = self.some(("toggle", "choice"))
@@ -371,7 +382,7 @@ class Hand:
         finally:
             host._in_jobs = False
 
-    DOES = [fader] * 5 + [neutral] * 4 + [drag] * 4 + [switch] * 4 + [trigger, modulate, modulate, follow, shape, tempo, host_wide,
+    DOES = [fader] * 5 + [neutral] * 4 + [drag] * 4 + [switch] * 4 + [resize, trigger, modulate, modulate, follow, shape, tempo, host_wide,
                                                                      sources, page, page, edit]
 
 
@@ -460,7 +471,12 @@ def main():
     for path in args.patch or sorted(glob.glob(os.path.join(ROOT, "patches", "*.json"))):
         with open(path, encoding="utf-8") as f:
             patch = json.load(f)
+        if patch.get("canvas"):         # (a patch's own canvas wins over the Host's: at 5184 x 1080 a run takes 8 GB)
+            w, h = patch["canvas"]
+            patch["canvas"] = [max(1, round(w * 54 / h)), 54]
         for inst in patch["instances"]:
+            if inst["module"] in SIZED:
+                inst.setdefault("params", {}).update({k: max(1, v // 20) for k, v in inst.get("params", {}).items() if k in ("width", "height")})
             if inst["module"] == "media" and not os.path.isfile(str(inst.get("params", {}).get("file", ""))):
                 inst.setdefault("params", {})["file"] = clips[len(inst["id"]) % len(clips)]
             if inst["module"] == "fullscreen_out":      # no window: drawn and sent as a Video Out
