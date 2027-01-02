@@ -1,23 +1,25 @@
 # A frame's bookkeeping in Rust: the trial
 
-2027-01-01, for the maintainer to decide on. Step 1 of a hybrid engine was built as a trial on the branch
-`claude/rust-walk-7fa47c`: the parameters moved on (glides, rates, modulators) and what to draw decided (rest, cut,
-hold, routing, on air, order, each pass's wiring and uniforms) in Rust, with Python still making every OpenGL call. It
-is off by default, and nothing in the release build was changed. The question: is it worth keeping, and worth going on
-to step 2 (drawing on a thread of Rust's own)?
+2027-01-01. Step 1 of a hybrid engine was built as a trial on the branch `claude/rust-walk-7fa47c`: the parameters moved
+on (glides, rates, modulators) and what to draw decided (rest, cut, hold, routing, on air, order, each pass's wiring and
+uniforms) in Rust, with Python still making every OpenGL call. It is off by default, and nothing in the release build was
+changed. The questions: is it worth keeping, and worth going on to step 2 (drawing on a thread of Rust's own)?
+
+**Decided by the maintainer, 2027-01-01: step 1 is kept, as the base for step 2.** It stays on its branch and isn't
+merged by itself. Whether to build step 2 is open.
 
 It follows [performance-review.md](performance-review.md) and the throwaway Python prototype after it, the "kept walk",
 which keeps its answers until something changes them.
 
 ## The short answer
 
-**Not decided yet: the timing isn't finished.** The task asked for four rounds on two patches. One round was taken, on
-the show patch only, with a slightly older build, before the work stopped at 20:57 on 2027-01-01: Windows Explorer had
-4,630 window handles, over the 4,000 at which testing on this PC is to stop.
+**Step 1 is worth keeping, for the room it makes, and as the base for step 2.** Against today's walk it takes 1.4 to 1.9
+ms off a middling frame, 8 to 11% of the 16.7 ms a frame has at 60 fps, and 2.3 to 3.3 ms off the slow ones (p95), 14 to
+20%. The kept Python walk has most of that at rest (Rust is 0.3 ms ahead) but loses it when everything moves (0.7 to 1.1
+ms ahead). The frames Rust draws are the same as today's, bit for bit, on every patch compared.
 
-What the one round suggests: Rust takes about 1.4 to 1.6 ms off today's walk, 9 to 10% of the 16.7 ms a frame has at 60
-fps, and about 0.3 ms (2%) off the kept Python walk. What it does to late and uneven frames is not measured yet. The
-frames it draws are the same as today's on every bundled patch. The show patch has not been compared.
+**It removes no late frames on this PC, where there were none to remove.** What can make a frame late is Python being held
+up, which no faster walk changes: that is step 2's.
 
 ## The figures
 
