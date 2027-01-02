@@ -25,17 +25,18 @@ held up, which no faster walk changes: that is step 2's.
 **Step 2 is worth building, and before the rest of step 1.** In an experiment a Rust thread that draws for itself began
 every one of some 19,700 frames on time, whatever held Python up; drawn from Python, about a quarter of the frames came
 late while it was stalled. What can still hold its pictures up is the card and its driver, for which there are three
-rules (see "The experiment"). The show laptop should say the same before it is built.
+rules (see "The experiment").
 
-**All of it was measured on a desktop PC.** What counts for a show is the show laptop, where dropped frames have been
-seen and where the processor and the card are slower. The same measurement is ready to run there and hasn't yet, so read
-the savings and the late frames here as a first look, not as what a show gets.
+**The show laptop says nearly the same** (see "On the show laptop"). The Rust thread was on time in all 4,784 frames
+there, and step 1 saves as much at rest as on this PC, 1.5 ms, but less in a crossfade, 1.70 ms against 1.84. Its late
+frames at a show didn't come back in this test, whichever walk drew. Unless it says otherwise, a figure here is a
+desktop PC's.
 
 ## The figures
 
 The show patch: 119 instances, 2,070 parameters, 1920x1080 at 30 fps, its Full Screen as a Video Out over Spout, two
 clips, cameras off. The bundled instrument is `patches/performance_instrument.json`. A Ryzen 7 5800X3D and an RTX 2080
-Ti; the show laptop was not measured. Ms of the frame thread's CPU.
+Ti. Ms of the frame thread's CPU. The show laptop's figures are further down.
 
 Three walks, all with their Python compiled as the exe has it: **today's** (`graph.py`), the **kept** Python walk (the
 prototype, all its steps) and **Rust** (this trial, all its steps). Four rounds each, turn about, with the PC to
@@ -96,7 +97,38 @@ swept between them. A frame is late if it starts more than half a period (8.3 ms
 none to remove**: on this PC, with no page open, no MIDI and nothing else running, today's walk holds 60 fps too. What
 step 1 adds is room, about 1.8 ms in a middling frame of the sweep, 11% of a frame. Its slowest frame is hardly shorter,
 so what makes that one slow isn't the walk. How evenly a display shows the frames can't come from this, as no Full
-Screen was opened, and the show laptop was not measured.
+Screen was opened.
+
+### On the show laptop
+
+An RTX 2070 Super Max-Q, 2027-01-01, through `tools/laptop.py` (run 53268848622): the laptop's own patch, 122 instances
+at 1920x1080, its cameras off, its Full Screens as Video Outs and one FFGL plugin not found. `tools/walk_late.py` again,
+two rounds of each walk, turn about, 2,402 frames a version at 60 fps and 1,202 at 30.
+
+| 60 fps | today's | kept | Rust |
+|---|---|---|---|
+| late frames | 0 | 0 | 0 |
+| longest from one frame's start to the next | 16.87 ms | 16.74 ms | 16.77 ms |
+| a frame's work in the sweep, median | 4.62 to 4.84 ms | 3.35 to 3.53 ms | 3.01 to 3.05 ms |
+| the same, p99 | 5.60 to 6.18 ms | 4.64 to 5.13 ms | 3.60 to 4.17 ms |
+| the longest of any frame | 7.3 ms | 5.5 ms | 4.7 ms |
+
+What Rust saves against today's walk, ms of wall time, the mean of two rounds (and each):
+
+| | laptop, median | this PC, median | laptop, p95 | this PC, p95 |
+|---|---|---|---|---|
+| crossfader at its low end | 1.52 (1.47, 1.58) | 1.53 (1.61, 1.44) | 1.70 | 2.22 |
+| swept | 1.70 (1.61, 1.79) | 1.84 (1.94, 1.73) | 2.00 | 2.31 |
+| in the middle | 1.70 (1.62, 1.78) | 1.85 (2.00, 1.71) | 1.95 | 2.33 |
+| at its high end | 1.57 (1.46, 1.68) | 1.62 (1.62, 1.61) | 1.89 | 2.49 |
+
+So 9 to 10% of a 60 fps frame, and the same at 30 fps (1.50 to 1.74 ms). The maintainer was told that "agree" would mean
+at least this PC's saving: at rest it is, in a crossfade it is 0.14 ms short, less than two rounds differ by. The two
+patches aren't the same, so the comparison is a rough one.
+
+The card went from 59 to 87 C in the 11 minutes, and in the last rounds it slowed itself down for the heat. No frame was
+late then either. So this test doesn't bring back what was seen at the show: no Full Screen window, page or MIDI was
+there.
 
 ### Every saving, as a share of a 60 fps frame
 
@@ -175,8 +207,8 @@ On every frame compared, yes.
 - **The frame comparison** plays today's walk and the trial side by side by hand (faders, modulators, tempo, routers,
   Takes, live edits, undo, renames) and compares every value, uniform sent, hold, order and picture, bit for bit. All 29
   bundled patches at four seeds, 15,930 frames: no differences. That was before the last change to `rust_walk.py`; since
-  then, all 29 at a fifth seed (4,350 frames) and seven with the Python compiled (1,050 frames): no differences. The show
-  patch at two seeds (300 frames), with the check on: no differences. Five of the 29 and the show patch were compared
+  then, all 29 at a fifth seed (4,350 frames) and seven with the Python compiled (1,050 frames): no differences. The
+  show patch at two seeds (300 frames), with the check on: no differences. Five of the 29 and the show patch were compared
   (again) with `main` of 2027-01-01 merged in, and 284 of the app's tests were run on the trial there: all pass.
 - **The parameters alone**: every bundled module's, 300 frames each of random writes, modulators, Ranges, tempos and odd
   time steps, equal to the last bit and of the same type (`tests/test_rust_walk.py`, 65 tests, all
@@ -347,19 +379,34 @@ In the last two rows some 10 to 18 pictures in a row are overdue as the scene st
 pass is in them. Why it lasts so much longer there isn't established: the card's clock, low after a pause, and passes
 that Python had asked for but not sent on before it was held are the likely causes.
 
+**On the show laptop**, eight of the scenes, two rounds, 598 frames a scene. The same plan takes its card 4.4 ms, and
+the long pass 39 ms in place of 20:
+
+| meanwhile | Python: late | overdue | Rust: late | overdue | Rust's worst picture, after due |
+|---|---|---|---|---|---|
+| nothing | 0 | 0 | 0 | 0 | 6 ms |
+| Python held for 100 ms at a time | 150 | 150 | 0 | 0 | 6 ms |
+| full garbage collections | 150 | 150 | 0 | 0 | 6 ms |
+| a 39 ms pass ten times a second | 0 | 208 | 0 | **307** | 67 ms |
+| three 1080p uploads a frame, through mapped buffers | 0 | 0 | 0 | 0 | 6 ms |
+| compiling a slow program | 0 | 18 | 0 | 13 | 29 ms |
+| the same, compiled before the scene began | 0 | 0 | 0 | 0 | 6 ms |
+| all of it at once, as the app does it | 150 | 348 | 0 | **363** | 85 ms |
+
+Nothing that holds Python up reaches the Rust thread there either, and mapped uploads and programs made ahead cost it
+nothing. The long pass is worse than on this PC: with one on air, more of Rust's pictures were overdue than of Python's.
+A shader that slow fills more than two frames by itself, so step 2 doesn't help a patch that has one.
+
 What it doesn't show: no display was there, the plan isn't the app, and the plan's size comes from card times taken with
-no window open, which may read too high (that would make the plan heavier than the patch, a harder test). It ran on one
-card and one driver.
+no window open, which may read too high (that would make the plan heavier than the patch, a harder test). It ran on two
+cards, both NVIDIA's.
 
 ### Should it come sooner than finishing step 1?
 
 **Yes.** Step 1's walk still costs 0.8 to 1.0 ms more on the show patch than the floor, 5 to 6% of a frame, and that is
 nearly all Python round the passes and services. Step 2 moves those loops to Rust anyway, so making them faster in
-Python first would be work to throw away. Two things to settle before it is built, in this order:
-
-1. The same figures from the show laptop, where the dropped frames were seen: late frames for the three walks, and this
-   experiment.
-2. Mapped uploads and programs made ahead, which help today's engine too and can land by themselves.
+Python first would be work to throw away. Mapped uploads and programs made ahead come before the thread: they help
+today's engine too and can land by themselves.
 
 ## Compiling shaders ahead, and storing them
 
@@ -402,7 +449,7 @@ with once; the range is over the tries):
   other process's compiling, only, for up to about 33 ms, for the finished program being taken in.
 - moderngl can't make its `Program` from a binary, so today's engine needs a way round that first. An engine in Rust
   makes its own OpenGL calls and doesn't have that problem. It doesn't compile any faster: that is the driver's work.
-- Not tried: another make of card, the show laptop, a Mac.
+- Not tried: storing them on the show laptop, another make of card, a Mac.
 
 ## The tools
 
