@@ -390,7 +390,7 @@ class Work:
     def source(self, parts):
         """A fragment shader the driver can't have seen (each has other numbers in it), of `parts` functions."""
         self.nonce += 1
-        each = [f"vec3 f{k}(vec3 p) {{ for (int i = 0; i < {3 + k % 5}; i++) p = abs(fract(p * {1 + (self.nonce % 9973) * 1e-4 + k * .01:.6f} "
+        each = [f"vec3 f{k}(vec3 p) {{ for (int i = 0; i < {3 + k % 5}; i++) p = abs(fract(p * {1 + (self.nonce % 99999989) * 1e-8 + k * .01:.8f} "
                 f"+ p.yzx * {.3 + k * .007:.4f}) - 0.5) + sin(p.zxy * {k + 1}.0 + time); return p; }}" for k in range(parts)]
         return ("#version 330 core\nuniform float time;\nout vec4 color;\n" + "\n".join(each)
                 + "\nvoid main() { vec3 p = vec3(gl_FragCoord.xy / 1000.0, time); "
