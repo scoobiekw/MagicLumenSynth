@@ -7,6 +7,7 @@ import re
 import socket
 import statistics
 import sys
+import threading
 import time
 import urllib.request
 
@@ -364,10 +365,10 @@ def test_a_parameter_set_from_the_page_reaches_every_window(app, no_net):
 
 def test_a_box_added_and_selected_as_a_poll_is_read_is_named_only_once_it_is_listed(app, no_net, monkeypatch):
     """The page follows a selection once: named in a state without its box, it was lost (#963)."""
-    was, added = app.outputs, []
+    was, added, polls = app.outputs, [], threading.current_thread()
 
     def outputs(host):                                      # read after the boxes are, before the rest
-        if not added:
+        if not added and threading.current_thread() is polls:       # the frame thread asks too, and would wait for itself
             added.append(app.edit([{"op": "add_instance", "instance": {"module": "pattern", "id": "late1"}}]))
             assert app.select("late1")["ok"]
         return was(host)
