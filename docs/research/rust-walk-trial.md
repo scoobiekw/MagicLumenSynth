@@ -26,34 +26,41 @@ clips, cameras off. The bundled instrument is `patches/performance_instrument.js
 Ti; the show laptop was not measured. Ms of the frame thread's CPU.
 
 Three walks, all with their Python compiled as the exe has it: **today's** (`graph.py`), the **kept** Python walk (the
-prototype, all its steps) and **Rust** (this trial, all its steps).
+prototype, all its steps) and **Rust** (this trial, all its steps). Four rounds each, turn about, with the PC to
+themselves; each figure is the middle of its four rounds, with the spread between them (highest less lowest) in
+brackets. "Own work" leaves out Spout's sends and the uploads.
 
-**Provisional: one round, the show patch only, so there is no spread between rounds.** It was taken before a last change
-that skips services with nothing to do off air, which should make Rust a little quicker. "Own work" leaves out Spout's
-sends and the uploads.
+| ms, own work, the show patch | today's | kept | Rust | Rust saves (least to most) | of 16.7 ms |
+|---|---|---|---|---|---|
+| at rest, median | 2.85 (0.23) | 1.54 (0.05) | 1.22 (0.04) | 1.64 (1.61 to 1.81) | 9.8% |
+| in a fade, median | 3.23 (0.09) | 1.79 (0.03) | 1.44 (0.05) | 1.80 (1.76 to 1.83) | 10.8% |
+| at rest, p95 | 4.20 (0.69) | 2.18 (0.39) | 1.55 (0.20) | 2.65 (2.57 to 3.08) | 15.9% |
+| in a fade, p95 | 4.76 (0.89) | 2.50 (0.46) | 1.94 (0.19) | 2.85 (2.79 to 3.55) | 17.1% |
 
-| ms, the show patch | today's | kept | Rust |
-|---|---|---|---|
-| own work at rest, median (p95) | 2.63 (3.03) | 1.55 (2.25) | 1.20 (1.46) |
-| own work in a fade, median | 3.00 | 1.73 | 1.41 |
-| the whole frame's CPU at rest, median (p95) | 3.35 (3.90) | 2.38 (3.22) | 1.65 (2.21) |
-| of it, moving the parameters on, at rest / in a fade | 0.36 / 0.37 | 0.17 / 0.17 | 0.07 / 0.06 |
-| of it, `Graph.run`, at rest / in a fade | 2.16 / 2.46 | 1.27 / 1.38 | 1.02 / 1.15 |
+| ms, own work, the bundled instrument | today's | kept | Rust | Rust saves (least to most) | of 16.7 ms |
+|---|---|---|---|---|---|
+| at rest, median | 2.24 (0.07) | 1.11 (0.02) | 0.86 (0.08) | 1.36 (1.33 to 1.39) | 8.1% |
+| in a fade, median | 2.74 (0.16) | 1.39 (0.02) | 1.05 (0.02) | 1.68 (1.66 to 1.82) | 10.1% |
+| at rest, p95 | 3.60 (0.36) | 1.62 (0.18) | 1.22 (0.30) | 2.31 (2.22 to 2.48) | 13.8% |
+| in a fade, p95 | 4.30 (0.65) | 2.39 (0.04) | 1.51 (0.16) | 2.82 (2.65 to 3.19) | 16.9% |
 
-Not measured: the other three rounds, the bundled instrument, the scenes in which everything changes at once, and late
-frames at 60 fps (`tools/walk_late.py`). No Full Screen is opened in any of this, so how evenly a display shows the
-frames can't come from it.
+The whole frame's CPU, sends and uploads included, medians, today's / kept / Rust: the show patch 3.77 / 2.45 / 2.14 at
+rest and 4.66 / 3.18 / 2.86 in the fade; the instrument 2.72 / 1.59 / 1.34 and 3.30 / 1.93 / 1.60. (In one round the
+kept walk's was about 0.5 ms lower with its own work unchanged, so that came from Spout's sends or the uploads.)
+
+Of Rust's saving, the kept Python walk has most: Rust takes another 0.25 to 0.35 ms off the median (1.5 to 2.1%) and
+0.4 to 0.9 ms off p95 (2.4 to 5.3%).
 
 ### Every saving, as a share of a 60 fps frame
 
-Small savings are listed because they add up. From the same one round, against today's walk, medians:
+Small savings are listed because they add up. Against today's walk, medians of the four rounds:
 
-| what | ms at rest | ms in a fade | share of 16.7 ms |
+| what | show patch, at rest / in a fade | instrument, at rest / in a fade | share of 16.7 ms |
 |---|---|---|---|
-| moving the parameters on | 0.29 | 0.31 | 1.7 to 1.9% |
-| `Graph.run` | 1.14 | 1.31 | 6.8 to 7.8% |
-| all of the frame's own work | 1.43 | 1.59 | 8.6 to 9.5% |
-| the same, p95 | 1.57 | not noted | 9.4% |
+| moving the parameters on | 0.32 / 0.33 ms | 0.32 / 0.32 ms | 1.9 to 2.0% |
+| `Graph.run` | 1.31 / 1.47 ms | 1.06 / 1.37 ms | 6.3 to 8.8% |
+| all of the frame's own work | 1.64 / 1.80 ms | 1.36 / 1.68 ms | 8.1 to 10.8% |
+| the same, p95 | 2.65 / 2.85 ms | 2.31 / 2.82 ms | 13.8 to 17.1% |
 
 Seen and left alone, timed on the Rust walk at rest. All are Python that runs every frame, and most can be had without
 any more Rust:
@@ -87,8 +94,8 @@ PC with a CI job that started as it did, and so can't be relied on.
 ### The estimate it was given
 
 The trial was given two figures to check: about 5 ms of bookkeeping in a frame mid-fade, and 0.3 to 0.5 ms for it in
-Rust. In the one round neither held. Today's own work in the fade was 3.0 ms, not 5. With Rust it was 1.41 ms, not 0.3
-to 0.5: the parameters and decisions alone come to about 0.1 to 0.15 ms, but what surrounds them is still Python.
+Rust. Neither held. Today's own work in the show patch's fade is 3.23 ms, not 5 (4.76 at p95). With Rust it is 1.44 ms,
+not 0.3 to 0.5: the parameters and decisions alone come to about 0.1 to 0.15 ms, but what surrounds them is still Python.
 
 ### Crossing between Python and Rust
 
