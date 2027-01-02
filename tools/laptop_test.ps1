@@ -14,7 +14,7 @@
 #    display for about a minute, and uses what step 4 downloaded and the patch it measured.
 # 6  The app itself, run from this branch with your own settings, while you play as at the show: how many
 #    refreshes of its display each frame stayed up (logs\present.log). It needs step 4's Python.
-# 7  The app playing itself (tools/play_itself.py), for about 6 minutes: start it and walk away. It runs a copy
+# 7  The app playing itself (tools/play_itself.py), for about 7 minutes: start it and walk away. It runs a copy
 #    of your settings at 30 fps and then on Automatic, moves the crossfader, and counts the late frames.
 param(
     [string]$Patch = "",
@@ -23,6 +23,7 @@ param(
     [string]$Out = "",       # the results folder (default: on the desktop)
     [string]$Work = (Join-Path $env:USERPROFILE "LumenSynth test files"),
     [int]$Only = 0,          # this step only
+    [string]$Branch = "main",    # the branch whose code steps 4 to 7 download
     [string]$Settings = "",  # step 6: another settings folder than your own (a trial that leaves yours alone)
     [string[]]$AppArgs = @(),    # step 6: more arguments for the app
     [switch]$NoAsk           # no questions: every step, with the defaults
@@ -30,7 +31,7 @@ param(
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"         # Invoke-WebRequest is many times slower with its bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/perf-together.zip"
+$Zip = "https://github.com/scoobiekw/MagicLumenSynth/archive/refs/heads/$Branch.zip"
 if ($Settings) { $env:LUMENSYNTH_CONFIG_DIR = $Settings } else { $Settings = Join-Path $env:APPDATA "MagicLumenSynth" }
 if (-not $Out) { $Out = Join-Path ([Environment]::GetFolderPath("Desktop")) "LumenSynth laptop test" }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -41,7 +42,7 @@ $Log = $null                 # what the last program said, if it is the one that
 function Write-Step($text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
 function Wait-Enter($text) { if (-not $NoAsk) { [void](Read-Host "$text, then press Enter") } }
 function Test-Yes($text) { if ($NoAsk) { return $true }; return (Read-Host "$text [Y/n]") -notmatch "^\s*n" }
-function Get-AppProcess { @(Get-Process | Where-Object { $_.ProcessName -match "^(MagicLumenSynth|tonight)" }) }
+function Get-AppProcess { @(Get-Process | Where-Object { $_.ProcessName -match "^(MagicLumenSynth|tonight|laptop test)" }) }
 function Invoke-Program($exe, $arguments, $log) {
     # Runs a program with everything it says on screen and in the transcript, errors too (Windows
     # PowerShell turns a program's error lines into errors of its own unless they are made text).
@@ -323,7 +324,7 @@ Invoke-Step 7 "the app playing itself" {
     if ($Ended) { throw "the packages didn't install (see above)" }
     $env:SHIM_MCCOMPAT = "0x800000001"       # the NVIDIA card, as in step 4
     $env:PYTHONUNBUFFERED = "1"
-    Write-Host "You can walk away now: it takes about 6 minutes, and the picture shows on your displays meanwhile." -ForegroundColor Green
+    Write-Host "You can walk away now: it takes about 7 minutes, and the picture shows on your displays meanwhile." -ForegroundColor Green
     $arguments = @((Join-Path $root "tools\play_itself.py"), "--out", (Join-Path $Out "played itself"), "--settings", $Settings)
     if ($Patch) { $arguments += @("--patch", $Patch) }
     if ($AppArgs) { $arguments += @("--app") + $AppArgs }

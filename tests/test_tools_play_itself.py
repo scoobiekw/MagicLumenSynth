@@ -16,7 +16,7 @@ LATE = [
     "2027-01-01 15:53:59  frame 1: 1090.0 of 16.7 ms, CPU 263.7 | cause: Audio In 1 (audio_in1) 881.3 | slowest: it",
     "2027-01-01 15:55:00  frame 900: 74.1 of 33.3 ms, CPU 70.1 | cause: garbage collection 70.0 (usually 0.1) | slowest: it",
     "2027-01-01 15:55:10  frame 950: 40.2 of 33.3 ms, CPU 9.1 | cause: collecting the Viewers' pictures 28.0 | slowest: it",
-    "2027-01-01 15:55:59  and 7 more late frames this minute: collecting the Viewers' pictures 6, garbage collection 1. "
+    "2027-01-01 15:55  and 7 more late frames this minute: collecting the Viewers' pictures 6, garbage collection 1. "
     "The worst was frame 951",
 ]
 PRESENT = [
@@ -29,14 +29,14 @@ APP = ["2027-01-01 15:55:02,100 1 INFO frames lumensynth.app: Automatic: 30 fps,
 
 
 def test_the_figures_start_once_the_app_has_settled():
-    f = play_itself.figures(LATE, PRESENT, APP, "2027-01-01 15:54:30")
+    f = play_itself.figures(LATE, PRESENT, APP, "2027-01-01 15:55:00")
     assert f["late"] == 9 and f["longest_ms"] == 74.1
     assert f["causes"] == [("collecting the Viewers' pictures", 7), ("garbage collection", 2)]
     assert (f["shown"], f["uneven"], f["never_shown"]) == (300, 3, 1)
     assert f["rate_changes"] == [("15:55:02", 30)]
     said = play_itself.sentence("auto", f, 3600)
     assert "3600 frames, 9 late (0.2%)" in said and "changed 1 times: 15:55:02 30" in said
-    assert "no Full Screen" in play_itself.sentence("30", play_itself.figures(LATE, [], [], "2027-01-01 15:54:30"), 3600)
+    assert "no Full Screen" in play_itself.sentence("30", play_itself.figures(LATE, [], [], "2027-01-01 15:55:00"), 3600)
 
 
 def test_the_crossfader_goes_from_end_to_end_and_holds_still_between():

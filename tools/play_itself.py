@@ -12,6 +12,7 @@ import argparse
 import collections
 import ctypes
 import json
+import math
 import os
 import re
 import shutil
@@ -27,7 +28,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 URL = "http://127.0.0.1:{}"
 STILL, FADE, SWEEP = 10.0, 20.0, 4.0    # seconds: held still, crossfading, one way from end to end
 HZ = 30                                 # OSC messages a second while fading, about a tablet's
-SETTLE = 25.0                           # seconds after the page answers that aren't counted
+SETTLE = 25.0                           # seconds after the page answers that aren't counted, and on to a full minute
+CLOSE = 60.0                            # seconds the app gets to close by itself
 START = 240.0                           # seconds to wait for a first start, which compiles every shader
 
 LATE = re.compile(r"\S+ \S+\s+frame \d+: ([\d.]+) of ([\d.]+) ms, CPU \S+ \| cause: (.*?)(?: \||$)")
@@ -65,11 +67,11 @@ def position(t):
 
 
 def figures(late, present, app, since):
-    """What the logs' lines (lists of text) say from `since` ("YYYY-MM-DD HH:MM:SS") on, as a dict. Late frames the log
-    only counted come a minute at a time, so those of the minute it settled in are counted too."""
+    """What the logs' lines (lists of text) say from `since` ("YYYY-MM-DD HH:MM:SS") on, as a dict. `since` is the start of
+    a minute, as play() has it: late frames the log only counted come a minute at a time, stamped without seconds."""
     causes, longest = collections.Counter(), 0.0
     for line in late:
-        if line[:19] < since or line.startswith("=="):
+        if line.startswith("==") or line[:16] < since[:16]:
             continue
         if m := LATE.match(line):
             causes[re.sub(r" [\d.]+( \(usually.*)?$", "", m[3])] += 1
@@ -158,12 +160,12 @@ def play(args, rate, patch, move, work):
                     if time.monotonic() - began > START:
                         raise SystemExit(f"the app didn't start in {START:.0f} s: see {said.name}") from None
                     time.sleep(1.0)
-            print(f"  ready after {time.monotonic() - began:.0f} s; playing for {args.seconds + SETTLE:.0f} s", flush=True)
+            print(f"  ready after {time.monotonic() - began:.0f} s; playing for {args.seconds + SETTLE:.0f} s or up to a minute more", flush=True)
             out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            t0 = time.monotonic()
-            while (t := time.monotonic() - t0) < SETTLE + args.seconds:
-                if since is None and t >= SETTLE:
-                    first, since = frame_now(args.port, address, at), time.strftime("%Y-%m-%d %H:%M:%S")
+            t0, end = time.monotonic(), math.inf
+            while (t := time.monotonic() - t0) < end:
+                if since is None and t >= SETTLE and time.localtime().tm_sec == 0:
+                    first, since, end = frame_now(args.port, address, at), time.strftime("%Y-%m-%d %H:%M:00"), t + args.seconds
                 if (to := position(t)) is not None:
                     at = to
                     out.sendto(osc(address, at), ("127.0.0.1", args.osc_port))
@@ -172,7 +174,10 @@ def play(args, rate, patch, move, work):
                 time.sleep(1 / HZ)
             frames = frame_now(args.port, address, at) - first
             post(args.port, "/api/quit", {})
-            app.wait(30)                                # it writes the last lines of its logs as it closes
+            try:
+                app.wait(CLOSE)                         # it writes the last lines of its logs as it closes
+            except subprocess.TimeoutExpired:           # what it wrote until now still counts
+                print(f"  the app was still closing after {CLOSE:.0f} s, so it is stopped", flush=True)
         finally:
             if app.poll() is None:                      # this run's own app, and what it started
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(app.pid)] if os.name == "nt" else

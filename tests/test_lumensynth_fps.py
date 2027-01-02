@@ -99,6 +99,16 @@ def test_automatic_does_not_go_back_and_forth_when_the_graphics_card_is_what_is_
     assert moves[4:] == [(126, 50), (128, 30), (368, 50), (370, 30)]    # one short try, each after twice the wait
 
 
+def test_automatic_soon_comes_back_from_one_long_frame():
+    auto = AutoRate()
+    assert auto.rate(0.0, None) == 60 and auto.rate(600.0, 10.0) == 60
+    assert auto.rate(601.0, 45.0) == 25                 # a clip took a second to open, and the mean went up
+    assert auto.rate(603.0, 10.0) == 50
+    assert auto.rate(601.0 + live.AUTO_HITCH, 10.0) == 60
+    assert auto.rate(609.0, 19.0) == 30                 # a heavier look after all: now it waits
+    assert auto.rate(611.0, 10.0) == 50 and auto.rate(660.0, 10.0) == 50
+
+
 def test_automatic_comes_back_to_a_rate_once_it_fits_and_at_once_for_another_patch():
     auto = AutoRate()
     assert automatic(26.0, 30, auto)[-1][1] == 30

@@ -22,6 +22,7 @@ HEADROOM = 0.9              # default share of a frame the work may take before 
 HEADROOMS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)   # the headrooms the Settings menu offers
 AUTO_HOLD = 2.0             # seconds Automatic keeps a rate before it may change it again
 AUTO_RETRY, AUTO_RETRY_MOST = 60.0, 960.0   # seconds before a rate that was too fast is tried again: twice as long each time
+AUTO_HITCH = 5.0            # ... and the first time, when it had held for AUTO_RETRY: it may have been one long frame
 CPU_FRAMES = 120            # frames FrameCost averages over (2 s at 60 fps: thread_time's 15.6 ms steps even out)
 GPU_LAG = 4                 # frames FrameCost waits before it reads a frame's GPU time
 
@@ -92,10 +93,10 @@ class AutoRate:
                 rates = [r for r in rates if r < self._failed or r == self._failed and now >= self._again]
             chosen = auto_rate(render_ms, headroom, rates)
             if chosen < self.current:
-                if now - self._since >= AUTO_RETRY:     # it held until now: the look has changed, not a try that failed
-                    self._wait = AUTO_RETRY
+                if now - self._since >= AUTO_RETRY:     # it held until now: a clip that opened, or a heavier look
+                    self._wait = AUTO_HITCH
                 self._failed, self._again = self.current, now + self._wait
-                self._wait = min(2 * self._wait, AUTO_RETRY_MOST)
+                self._wait = min(max(2 * self._wait, AUTO_RETRY), AUTO_RETRY_MOST)
             elif chosen == self._failed:            # tried again: the next faster one after it, if it holds
                 self._failed, self._again = min((r for r in self.rates if r > chosen), default=None), now + AUTO_RETRY
             if chosen != self.current:
