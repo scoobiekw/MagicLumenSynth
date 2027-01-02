@@ -753,34 +753,37 @@ def test_an_open_that_fails_off_the_frame_thread_is_tried_again_after_a_while(ct
 
 def test_no_frame_waits_for_a_camera_that_isnt_there_however_often_it_is_tried(monkeypatch):
     """A patch that names a camera which isn't connected: listing the cameras took 20 ms, and every
-    RETRY_AFTER one frame waited for it. Each try here takes 30 ms; the frames' waits are added up.
-    The computer is busy: a thread takes a tick of Windows' scheduler to begin, and its start() waits for that."""
-    begin = threading.Thread.start
-    monkeypatch.setattr(threading.Thread, "start", lambda self: (time.sleep(0.0156), begin(self))[1])
+    RETRY_AFTER one frame waited for it. Here a try ends only once its frame has, so a frame that waited for
+    one would show; and no frame starts a thread, which waits until that runs (15.6 ms on a busy computer).
+    No clock: on a busy computer that counts the waits for a turn of its own too."""
+    begin, starters = threading.Thread.start, []
+    monkeypatch.setattr(threading.Thread, "start", lambda self: (starters.append(threading.get_ident()), begin(self))[1])
     monkeypatch.setattr(receives.Receives, "grace", 0.0)        # as in a show
     monkeypatch.setattr(receives, "RETRY_AFTER", 0.0)
-    tried, frame_thread = [], threading.get_ident()
+    tried, waited_for, frame_over, frame_thread = [], [], threading.Event(), threading.get_ident()
 
     def missing(system, name, options, receives_):
         tried.append(threading.get_ident())
-        time.sleep(0.03)
+        if not frame_over.wait(5):
+            waited_for.append(len(tried))
         raise LookupError("no camera called 'Gone'")
 
     r = receives.Receives(open_receiver=missing, list_sources=lambda *a: [])
-    waited, said = 0.0, []
+    starters.clear()                    # the one that starts the others (thread_start) may begin here, before any frame
+    said = []
     try:
         deadline = time.monotonic() + 20
         while len(tried) < 12 and time.monotonic() < deadline:
-            start = time.perf_counter()
+            frame_over.clear()
             r.keep("camera", "Gone", "cam")
             r.end_frame({"cam"})
-            waited += time.perf_counter() - start
             said.append(r.status["cam"]["error"])
+            frame_over.set()
             time.sleep(0.002)
     finally:
         r.release()
     assert len(tried) >= 12 and frame_thread not in tried
-    assert waited < 12 * 0.03 / 3, f"the frames waited {1000 * waited:.0f} ms for {len(tried)} tries"
+    assert waited_for == [] and frame_thread not in starters
     first = said.index("no camera called 'Gone'")
     assert set(said[:first]) == {"opening Camera 'Gone'…"}              # the first try says so,
     assert set(said[first:]) == {"no camera called 'Gone'"}             # and the others don't flicker
