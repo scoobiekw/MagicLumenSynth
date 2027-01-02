@@ -87,9 +87,19 @@ With a timer on each part (a small canvas, at rest), `Graph.run` on the Rust wal
 the modules' services, which are Python (18 clips that aren't showing, 0.22; the three Compositors' uniforms, 0.09), and
 about 0.43 ms the walk's own, of which the engine's questions are 0.08 and replaying the plan as OpenGL calls 0.12.
 
-The floor, the least any walk could cost while Python makes the OpenGL calls and the services are Python, has no figure
-yet. The first measurement (0.41 ms at rest) missed the clips' services, and so is too low; the second (0.52) shared the
-PC with a CI job that started as it did, and so can't be relied on.
+**The floor**, the least any walk could cost while Python makes the OpenGL calls and the services are Python
+(`tools/walk_floor.py`, 312 frames each, the PC to itself, the Python not compiled):
+
+| ms, median (p95) | OpenGL calls | services | readbacks, loop copies, end of frame | all | of 16.7 ms |
+|---|---|---|---|---|---|
+| show patch at rest | 0.06 (0.06) | 0.17 (0.21) | 0.19 (0.28) | 0.40 (0.52) | 2.4% |
+| show patch in a fade | 0.07 (0.09) | 0.20 (0.24) | 0.19 (0.25) | 0.46 (0.55) | 2.8% |
+| instrument at rest | 0.04 (0.05) | 0.16 (0.21) | 0.18 (0.27) | 0.39 (0.50) | 2.3% |
+| instrument in a fade | 0.06 (0.07) | 0.19 (0.28) | 0.18 (0.28) | 0.44 (0.55) | 2.6% |
+
+So the Rust walk still costs 0.8 to 1.0 ms more than it has to on the show patch (4.9 to 5.9% of a frame) and 0.5 to 0.6
+ms on the instrument (2.8 to 3.7%): the Python that goes round the passes and asks the services. The OpenGL calls
+themselves are a small part, 0.04 to 0.07 ms, so making them from Rust costs next to nothing.
 
 ### The estimate it was given
 
@@ -101,25 +111,24 @@ not 0.3 to 0.5: the parameters and decisions alone come to about 0.1 to 0.15 ms,
 
 On the show patch's own instances, at a small canvas:
 
-| µs, median, plain Python (not compiled) | today's | kept | Rust |
+| µs, median, compiled (plain Python) | today's | kept | Rust |
 |---|---|---|---|
-| move the parameters on, at rest | 424 | 95 | 14 |
-| the same with 8 faders moving | 459 | 236 | 75 |
+| move the parameters on, at rest | 308 (424) | 75 (95) | 14 (14) |
+| the same with 8 faders moving | 328 (459) | 169 (236) | 68 (75) |
 
-An empty call into the engine and back is 0.06 µs. Inside the engine: moving on, 12; reading every value back, 22; every
-question about what to draw, 47. Reading all the parameters from Python again is 309, which is why it only happens for
-an instance that was written to. The compiled run of this shared the PC with a CI job, so its figures are left out.
+An empty call into the engine and back is 0.05 µs. Inside the engine: moving on, 12; reading every value back, 21; every
+question about what to draw, 47. Reading all the parameters from Python again is 308, which is why it only happens for
+an instance that was written to.
 
 ## Is it right?
 
-On every frame compared, yes; but the show patch has not been compared, and some of this was run before the last
-changes.
+On every frame compared, yes; some of this was run before the last changes.
 
 - **The frame comparison** plays today's walk and the trial side by side by hand (faders, modulators, tempo, routers,
   Takes, live edits, undo, renames) and compares every value, uniform sent, hold, order and picture, bit for bit. All 29
   bundled patches at four seeds, 15,930 frames: no differences. That was before the last change to `rust_walk.py`; since
   then, 24 of them at a fifth seed (3,600 frames; the other five were ended by a memory guard) and seven with the Python
-  compiled (1,050 frames): no differences. **The show patch: not compared yet.**
+  compiled (1,050 frames): no differences. The show patch at two seeds (300 frames), with the check on: no differences.
 - **The parameters alone**: every bundled module's, 300 frames each of random writes, modulators, Ranges, tempos and odd
   time steps, equal to the last bit and of the same type (`tests/test_rust_walk.py`, 65 tests, all passing when last
   run, which was before the last change to `rust_walk.py`).
