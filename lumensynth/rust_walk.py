@@ -605,7 +605,8 @@ class RustGraph(Graph):
             found.ids = {iid for iid, _ in found.read}
             steps = [self._step(inst) for inst in self.order if inst.id in found.ids]
             found.steps = [(s, plan.no_pass[s.slot]) for s in steps]
-            found.idles = [(inst, _overriding(inst.services, "idle")) for inst in self.order if inst.id not in found.ids]
+            idles = [(inst, _overriding(inst.services, "idle")) for inst in self.order if inst.id not in found.ids]
+            found.idles = [row for row in idles if row[1]]
         return found
 
     def _step(self, inst):
@@ -796,7 +797,7 @@ class RustGraph(Graph):
         what it should have noticed by itself."""
         plan, mine = self._plan, self._answers()
         mine.update(sent=plan.sent, live=plan.live, shown=plan.shown,
-                    no_pass={i.id: plan.no_pass[self._slots[i.id]] for i in self.order if i.id in plan.kept and not i.port_fbos})
+                    no_pass={i.id: plan.no_pass[self._slots[i.id]] for i in self.order if i.id in plan.kept and not i.manifest.per_port_pass})
         was = self._frame_values, self.frame_reads, self._resting, self._memo
         own = {inst.id: inst.values for inst in self._insts}
         self.live = self._filled = False
@@ -808,7 +809,7 @@ class RustGraph(Graph):
             theirs["sent"], theirs["live"] = on_air.sent(self), on_air.live_outputs(self)
             theirs["shown"] = theirs["live"] | on_air.previewed_outputs(self, self.watching)
             theirs["no_pass"] = {i.id: not i.manifest.outputs or self.bypassed(i) or self.resting(i) or self._cuts(i)
-                                 or self.cuts_to(i) is not None for i in self.order if i.id in plan.kept and not i.port_fbos}
+                                 or self.cuts_to(i) is not None for i in self.order if i.id in plan.kept and not i.manifest.per_port_pass}
         finally:
             for inst in self._insts:
                 inst.values = own[inst.id]

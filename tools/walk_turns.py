@@ -7,8 +7,9 @@ saves beside how far runs of one kind differ (docs/research/performance-review.m
 
 A kind: `old`, `kept` (all four steps), `step1` to `step4`, `rustp` (parameters alone in the Rust engine) or `rust`
 (all its steps: lumensynth/rust_walk.py), with -c for the compiled modules. Each round runs each kind once,
-in another order each round. A round takes the PC's quiet lock and gives it back; before and after each process
-it looks at CI's runner, C:'s free space and Explorer's window handles, and stops if one is over its limit."""
+in another order each round. A round takes the PC's quiet lock and gives it back, and is run again if a CI job started
+on this PC in it; before and after each process it looks at C:'s free space and Explorer's window handles, and stops
+if one is over its limit."""
 import argparse
 import collections
 import ctypes
@@ -64,7 +65,13 @@ def take():
             continue
         with open(os.path.join(LOCK, "owner.txt"), "w", encoding="utf-8") as f:
             f.write(f"{NAME} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-        return
+        for _ in range(10):             # (CI's next job in the queue starts seconds after the last one ended)
+            time.sleep(1)
+            if processes("Runner.Worker.exe"):
+                break
+        else:
+            return
+        give_back()
 
 
 def give_back():
@@ -139,7 +146,9 @@ def main():
     rest = [a for a in rest if a != "--"]
     if not args.report:
         os.makedirs(args.out, exist_ok=True)
-        for r in range(args.first, args.first + args.rounds):
+        rounds = list(range(args.first, args.first + args.rounds))
+        while rounds:
+            r = rounds.pop(0)
             order = args.kinds[r % len(args.kinds):] + args.kinds[:r % len(args.kinds)]
             take()
             try:
@@ -152,6 +161,10 @@ def main():
                           f"handles {handles} -> {after[0]}, C: {free:.1f} -> {after[1]:.1f} GB", flush=True)
                     if code:
                         raise SystemExit(f"{kind} failed: see {args.out}")
+                    if processes("Runner.Worker.exe"):
+                        print(f"a CI job started in round {r}: it is run again", flush=True)
+                        rounds.insert(0, r)
+                        break
             finally:
                 give_back()
             time.sleep(6)                   # (another session may be waiting for the lock)

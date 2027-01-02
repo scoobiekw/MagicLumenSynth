@@ -100,14 +100,14 @@ def main():
     floor.note(moderngl.Framebuffer, "clear")
     floor.note(moderngl.VertexArray, "render")
     floor.note_uniforms()
-    kinds = [services.Service]
-    for kind in kinds:
-        kinds.extend(kind.__subclasses__())
     plain_play = wt.play
 
     def play(host, cpu, apart, scene, *rest):
         if floor.cpu is None:                   # (by now every service's class is there, and Apart has wrapped its own)
             floor.cpu, floor.apart = cpu, apart
+            kinds = [services.Service]          # (media_host's and the like are imported with the patch that has them)
+            for kind in kinds:
+                kinds.extend(kind.__subclasses__())
             for kind in dict.fromkeys(kinds):
                 for name in ASKED:
                     if name in vars(kind):
