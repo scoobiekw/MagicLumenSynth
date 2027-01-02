@@ -577,6 +577,14 @@ class Graph:
     them again), or from its own; its wires' and pass targets' textures and framebuffers from
     `pool` (the host's gl_pool.Pool: the graph an edit replaced gave them back), or its own."""
 
+    def __new__(cls, *args, **kwargs):
+        # PROTOTYPE: LUMENSYNTH_WALK (kept_walk.py); imported here, since it imports this
+        from . import kept_params  # noqa: PLC0415
+        if cls is Graph and kept_params.LEVEL:
+            from .kept_walk import graph_class  # noqa: PLC0415
+            cls = graph_class()
+        return object.__new__(cls)
+
     def __init__(self, ctx, size, instances, sends=None, receives=None, measurements=None, dmx=None,
                  picture_wires="f4", programs=None, pool=None):
         self.ctx, self.size = ctx, tuple(size)

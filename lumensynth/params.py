@@ -246,6 +246,11 @@ class Values:
     `overrides` are the parameters the patch or a control message has set: one that follows a
     host-wide value (manifest "follows") takes the host's until it is set."""
 
+    def __new__(cls, *args, **kwargs):
+        # PROTOTYPE: LUMENSYNTH_WALK (kept_walk.py); imported here, since it imports this
+        from . import kept_params  # noqa: PLC0415
+        return object.__new__(kept_params.values_class() if cls is Values and kept_params.LEVEL else cls)
+
     def __init__(self, manifest, params=None, glide=None, depth=None, per_beat=None, mods=None, seed=0,
                  ranges=None):
         """per_beat: the rate parameters that are a speed per beat (others are ignored).

@@ -1,0 +1,16 @@
+[package]
+name = "lumen_thread"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "TRIAL, never merged: does a Rust thread with a GL context of its own keep time while Python can't? (tools/thread_trial.py)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# apart from engine/, on purpose: no crates, a C interface, and so a DLL that any 64-bit Windows and any Python can load
+[workspace]
