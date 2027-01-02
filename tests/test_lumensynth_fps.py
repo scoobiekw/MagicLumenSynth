@@ -69,9 +69,53 @@ def test_automatic_holds_a_rate_before_it_changes_it():
     assert auto.rate(1.0, 19.0) == 60                   # too soon to change
     assert auto.rate(2.0, 19.0) == 30
     assert auto.rate(3.0, 5.0) == 30                    # held
-    assert auto.rate(4.0, 5.0) == 60
+    assert auto.rate(4.0, 5.0) == 50                    # 60 was too fast just now
+    assert auto.rate(61.0, 5.0) == 50
+    assert auto.rate(2.0 + live.AUTO_RETRY, 5.0) == 60
     auto.reset()
     assert auto.current == 60
+
+
+def automatic(card_ms, seconds, auto=None, start=0.0):
+    """[(second, rate)] as Automatic moves with a card that needs `card_ms` a frame: the frame thread's own work is
+    10 ms, and it waits for the card only while the card is behind, as the app's does."""
+    auto, now, moves, measured = auto or AutoRate(), start, [], 0
+    while now < start + seconds:
+        rate = auto.rate(now, max(10.0, card_ms if card_ms > 1000 / auto.current else 0.0)
+                         if measured >= live.METER_FRAMES else None)
+        measured += 1
+        if not moves or rate != moves[-1][1]:
+            moves, measured = [*moves, (round(now), rate)], 0
+        now += max(1 / rate, card_ms / 1000)
+    return moves
+
+
+def test_automatic_does_not_go_back_and_forth_when_the_graphics_card_is_what_is_slow():
+    """A rate the card can't hold looks as if it fits as soon as the app has left it (#1002: every 2 seconds)."""
+    assert automatic(12.0, 600) == [(0, 60)]
+    assert automatic(19.0, 60) == [(0, 60), (2, 30), (4, 50)]           # 50 is the fastest this card holds
+    moves = automatic(26.0, 600)
+    assert moves[:4] == [(0, 60), (2, 30), (4, 50), (6, 30)]
+    assert moves[4:] == [(126, 50), (128, 30), (368, 50), (370, 30)]    # one short try, each after twice the wait
+
+
+def test_automatic_soon_comes_back_from_one_long_frame():
+    auto = AutoRate()
+    assert auto.rate(0.0, None) == 60 and auto.rate(600.0, 10.0) == 60
+    assert auto.rate(601.0, 45.0) == 25                 # a clip took a second to open, and the mean went up
+    assert auto.rate(603.0, 10.0) == 50
+    assert auto.rate(601.0 + live.AUTO_HITCH, 10.0) == 60
+    assert auto.rate(609.0, 19.0) == 30                 # a heavier look after all: now it waits
+    assert auto.rate(611.0, 10.0) == 50 and auto.rate(660.0, 10.0) == 50
+
+
+def test_automatic_comes_back_to_a_rate_once_it_fits_and_at_once_for_another_patch():
+    auto = AutoRate()
+    assert automatic(26.0, 30, auto)[-1][1] == 30
+    assert automatic(12.0, 300, auto, start=30.0) == [(30, 30), (126, 50), (186, 60)]       # a lighter look: a step at a time
+    assert automatic(26.0, 30, auto, start=330.0)[-1][1] == 30
+    auto.forget()
+    assert automatic(12.0, 10, auto, start=360.0)[-1][1] == 60
 
 
 def test_frame_meter_starts_again_at_a_new_target():

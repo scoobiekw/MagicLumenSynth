@@ -59,6 +59,7 @@ from . import performance_marks
 from . import routers
 from . import saved_colours
 from . import short_labels
+from .background import give_way
 from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .controller_layout import TOUCH
@@ -1511,6 +1512,7 @@ def ident(name):
 
 
 def node(type_, name, frame, props=(), values="", messages="", children=()):
+    give_way()                          # to a frame, as a layout is made beside them (background.py)
     body = prop("name", "s", name) + prop("frame", "r", frame) + "".join(props)
     kids = f"<children>{''.join(children)}</children>" if children else ""
     return (f"<node ID='{ident(name)}' type='{type_}'><properties>{body}</properties><values>{values}</values>"

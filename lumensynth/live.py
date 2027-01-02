@@ -10,6 +10,8 @@ import time
 import numpy as np
 
 from . import frame_timing
+from .frame_log import SHOWING
+from .frame_log import VALUES
 
 FPS = 60
 YIELD = 0.001           # seconds a late frame waits for control messages before it takes Host.lock
@@ -19,6 +21,8 @@ AUTO = "auto"               # the frame rate setting that picks one of RATES (au
 HEADROOM = 0.9              # default share of a frame the work may take before it counts as tight
 HEADROOMS = (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)   # the headrooms the Settings menu offers
 AUTO_HOLD = 2.0             # seconds Automatic keeps a rate before it may change it again
+AUTO_RETRY, AUTO_RETRY_MOST = 60.0, 960.0   # seconds before a rate that was too fast is tried again: twice as long each time
+AUTO_HITCH = 5.0            # ... and the first time, when it had held for AUTO_RETRY: it may have been one long frame
 CPU_FRAMES = 120            # frames FrameCost averages over (2 s at 60 fps: thread_time's 15.6 ms steps even out)
 GPU_LAG = 4                 # frames FrameCost waits before it reads a frame's GPU time
 
@@ -55,20 +59,46 @@ def fps_readout(status, auto=False):
 class AutoRate:
     """Automatic, over time: starts at the fastest rate and moves to auto_rate's choice for the
     measured render time, keeping each rate at least `hold` seconds (and until a full meter
-    window was measured at it) so it doesn't flap. rate(now, render_ms) -> the rate to run at."""
+    window was measured at it). rate(now, render_ms) -> the rate to run at.
+
+    The render time is the frame thread's, and a busy graphics card shows in it only while the card
+    is behind: at 60 fps the thread waits for it, at 30 fps it doesn't, and 60 looks as if it fits
+    again. So a rate that was too fast isn't tried again for AUTO_RETRY seconds, twice as long each
+    time one fails at once, and the next faster one only when it has held for AUTO_RETRY; until forget():
+    another patch or canvas. (On a laptop whose card needed about
+    20 ms a frame, Automatic went up to 60 and back down every 2 seconds, and a third of the frames
+    were late.) The card's own time (FrameCost) doesn't decide it: a card with little to do slows
+    its clock down, so at 30 fps the same passes can read three times as long."""
 
     def __init__(self, rates=RATES, hold=AUTO_HOLD):
         self.rates, self.hold = rates, hold
-        self.current, self._since = max(rates), None
+        self.reset()
 
     def reset(self):
+        """Start again from the fastest rate."""
         self.current, self._since = max(self.rates), None
+        self.forget()
+
+    def forget(self):
+        """What was too fast no longer counts: the patch or the canvas is another."""
+        self._failed, self._again = None, 0.0       # the slowest rate that was too fast, and when to try it again
+        self._wait = AUTO_RETRY                     # seconds to wait after the next that is
 
     def rate(self, now, render_ms, headroom=HEADROOM):
         if self._since is None:
             self._since = now
         if render_ms is not None and now - self._since >= self.hold:
-            chosen = auto_rate(render_ms, headroom, self.rates)
+            rates = self.rates
+            if self._failed is not None:
+                rates = [r for r in rates if r < self._failed or r == self._failed and now >= self._again]
+            chosen = auto_rate(render_ms, headroom, rates)
+            if chosen < self.current:
+                if now - self._since >= AUTO_RETRY:     # it held until now: a clip that opened, or a heavier look
+                    self._wait = AUTO_HITCH
+                self._failed, self._again = self.current, now + self._wait
+                self._wait = min(max(2 * self._wait, AUTO_RETRY), AUTO_RETRY_MOST)
+            elif chosen == self._failed:            # tried again: the next faster one after it, if it holds
+                self._failed, self._again = min((r for r in self.rates if r > chosen), default=None), now + AUTO_RETRY
             if chosen != self.current:
                 self.current, self._since = chosen, now
         return self.current
@@ -272,7 +302,7 @@ def report(host):
 
 
 def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None, meter=None,
-             before_frame=None):
+             before_frame=None, frame_log=None, collector=None):
     """Run frames paced at `fps` (a number, or a function asked for it before each frame), the clock following the wall clock, for `seconds` (None:
     until Ctrl+C or `stop`, a threading.Event, is set). A frame that starts more than half a
     frame late counts as late, and the frames after it keep their pace from there rather than
@@ -284,6 +314,12 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     took (before_frame, the frame and each_frame). After that, with the lock free, the frame
     is presented (Host.present: the projector windows' swaps, which wait for a screen's refresh),
     so that wait is neither in the meter's time nor in anyone's wait for the lock (#506).
+    frame_log: a started frame_log.FrameLog, told where each frame's time goes. collector: a
+    collector.Collector, which may use the time left before the next frame.
+    Long work on other threads gives way to each frame (host.background, told when the next one
+    starts). Python's switch interval stays as it is: at 0.5 ms, all the time or only while this
+    thread waited for its frame, more frames started late with the page and a controller open
+    (measured 2027-01-01), and the page's own work took three times as long.
     On Windows the calling thread runs the frames as an MMCSS task (frame_timing, #703).
     Returns (frames run, frames late)."""
     rate = fps if callable(fps) else (lambda: fps)
@@ -292,9 +328,10 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
     if fine_timer:
         ctypes.windll.winmm.timeBeginPeriod(1)          # 1 ms sleeps, not 15.6 ms
     raised = contextlib.ExitStack()
+    background = getattr(host, "background", None)      # (a test's host has none)
     try:
         raised.enter_context(frame_timing.frame_thread())   # an MMCSS task: starts on time under load (#703)
-        start = due = time.perf_counter()
+        start = due = ended = time.perf_counter()
         period = 1.0 / rate()
         if clock is None:
             start_clock = host.time
@@ -307,6 +344,7 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                 # first. The lock isn't fair, and without a pause this thread takes it straight
                 # back: on a slow renderer the page and OSC waited many frames (macOS's software GL).
                 time.sleep(YIELD)
+            ready = max(due, ended)         # when this frame could have started
             while (now := time.perf_counter()) < due:
                 if due - now > 0.002:
                     time.sleep(due - now - 0.0015)
@@ -314,11 +352,17 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                 late += 1
                 due = now                   # keep the pace from here rather than rushing
             host.frame_due = True           # a long listing on another thread lets go of the lock (Host.breathe)
+            if frame_log is not None:
+                frame_log.ask(ready, host.lock)
             with host.lock:
                 host.frame_due = False
+                if frame_log is not None:
+                    frame_log.begin()
                 began = time.perf_counter()
                 if before_frame is not None:
                     before_frame(frames + 1)
+                if frame_log is not None:
+                    frame_log.mark(VALUES)
                 host.set_time(clock())
                 host.run_frame()
                 frames += 1
@@ -326,14 +370,25 @@ def run_live(host, seconds=None, fps=FPS, stop=None, clock=None, each_frame=None
                     each_frame(frames)
                 if meter is not None:
                     meter.add(began, time.perf_counter())
+            if frame_log is not None:
+                frame_log.mark(SHOWING)
             host.present()
             period = 1.0 / rate()
             due += period
+            if frame_log is not None:
+                frame_log.end(period)
+                ended = time.perf_counter()
+            if background is not None:
+                background.frame_over(due)
             if frames == 1:
                 report(host)
+            if collector is not None:
+                collector.step(host.graph, due - time.perf_counter())
     except KeyboardInterrupt:
         pass
     finally:
+        if background is not None:
+            background.frame_over()
         raised.close()
         if fine_timer:
             ctypes.windll.winmm.timeEndPeriod(1)

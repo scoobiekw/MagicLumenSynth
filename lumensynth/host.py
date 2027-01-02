@@ -330,6 +330,7 @@ from typing import NamedTuple
 import moderngl
 import numpy as np
 
+from . import background as background_module
 from . import blackout as blackout_module
 from . import bus_router
 from . import canvas_wizard as canvas_wizard_module
@@ -385,6 +386,10 @@ from .clock import QUANTIZE
 from .clock import SOURCE_NAMES as CLOCK_NAMES
 from .clock import MasterClock
 from .fades import Fades
+from .frame_log import NO_FRAME
+from .frame_log import VALUES
+from .frame_log import FrameState
+from .frame_log import no_mark
 from .gl_pool import Pool
 from .gl_pool import texture_bytes
 from .graph import STAGE_WHITE
@@ -504,11 +509,19 @@ def _routes(inst, p):
     return _crosspoint(inst, p) or (p.id == matrix_module.USE_TAKE and matrix_module.is_matrix(inst))
 
 
+def _shapes(inst, p):
+    """Whether setting p changes more than values: a Matrix's use_take (its Take is on a layout only
+    while it is on), or a choice of when Triggers land (the list of them says when)."""
+    return ((p.id == matrix_module.USE_TAKE and matrix_module.is_matrix(inst))
+            or p.type == "choice" and any(q.quantize == p.id for q in inst.manifest.parameters))
+
+
 def _confirm(arg):
     """Whether a control message's argument is a crosspoint set's "confirm" (any case)."""
     return isinstance(arg, str) and arg.lower() == matrix_module.CONFIRM
 
 NOT_A_VALUE = "not a value it takes"
+MOVES = "a clock's"         # a beat or a tempo a clock source took: what each frame reads, and no patch keeps
 LEFT_OUT = "the Matrix's Filter leaves it out of that output"
 UNCONFIRMED = ("it feeds back into itself (one frame behind): confirm it, "
                "\"" + matrix_module.CONFIRM + "\" after the value")
@@ -851,6 +864,7 @@ class Host:
         self.measure_triggers = []          # [(mapping dict, its Crossing)] (measure_triggers.py)
         self._retaken = set()               # the Bus routers whose Take landed since the last frame on the input they were on
         self.lock = threading.RLock()       # control messages arrive on the OSC thread
+        self.background = background_module.Background(self.lock)   # long work on other threads, off the frames' way
         self.patches_opened = 0             # how many, ever: who keeps the running one's name sees another opened
         self._saved = None                  # the patch (patch()) as last opened or saved: unsaved() compares
         self._gl_thread = threading.get_ident()     # the thread that owns the GL context
@@ -868,19 +882,24 @@ class Host:
         self._staged = None                 # (edits, the graph then, its Graph or None) for the first of them that
                                             # compiles: built and warmed up as a frame ended (_stage_pending)
         self._ready = None                  # that Graph while its edits apply (_swap_in takes it)
-        self._in_jobs = False               # run_frame is running at_next_frame's jobs
+        self._in_jobs = False               # set_time is applying MIDI's messages, or run_frame at_next_frame's jobs
+        self._arrived = None                # when the message being applied came (apply_control_messages)
         self.fades = Fades()                # Autos running (fading Triggers: fades.py)
         self.listeners = []                 # called with no arguments after a control change
         self._feedback_kept = {}            # (instance id, parameter id) -> (p, what it shows, its controls() entries)
         self.control_listeners = []         # called after a control change with the {(instance id, parameter id)}
-                                            # a batch of plain value messages set, or None: anything may have
+                                            # a batch of messages to parameters changed, or None: anything may have
                                             # changed (feedback: a fader's stream lists its own values, #669)
         self.revision = 0                   # counts the changes the listeners were told of, and saves (page_state.py)
+        self.structure = 0                  # those of them that may be more than parameters' values (None, above):
+                                            # a fader's stream doesn't have the page's graph and menus built again
+        self.saves = 0                      # the times what unsaved() compares with was another
         self._ignored = IgnoredLog(log)     # "ignored control message", a stream's summarised
         self.monitor = ControlMonitor()     # the OSC monitor pane's latest messages from outside (#145)
         self._jobs = []                     # [_Job] for the next frame to run first (at_next_frame)
         self._jobs_lock = threading.Lock()
         self._frame_at = None               # (time.monotonic(), thread id) of the last frame's start
+        self.mark = no_mark                 # called with each step of a frame as it begins (frame_log.FrameLog)
         self.frame_due = False              # run_live waits for the lock to run a frame (breathe)
         self.trigger_listeners = []         # called with (instance id, trigger id) as a Trigger lands,
                                             # on the frame thread before the frame runs
@@ -1686,6 +1705,7 @@ class Host:
             patch_file.write(path, patch)
             self._saved = patch
             self.revision += 1              # unsaved() changed, with nothing for the listeners
+            self.saves += 1
 
     def saved(self, patch):
         """The running patch was kept as `patch` (a patch() taken under the lock, as written to the
@@ -1693,6 +1713,7 @@ class Host:
         with self.lock:
             self._saved = patch
             self.revision += 1              # unsaved() changed, with nothing for the listeners
+            self.saves += 1
 
     def unsaved(self, patch=None):
         """True while the running patch differs from what was last opened or saved: any edit (a
@@ -1705,9 +1726,14 @@ class Host:
             return _compared(patch if patch is not None else self.patch()) != _compared(self._saved)
 
     def set_time(self, seconds):
-        """Move the clock to `seconds`; the master clock and rate parameters advance with it."""
+        """Move the clock to `seconds`; the master clock and rate parameters advance with it. The
+        MIDI messages that came since the last frame are applied first (MidiMap.arrived)."""
         seconds = float(seconds)
         with self.lock:
+            if self.midi_map.waiting:
+                self.mark("applying MIDI messages")
+                self._apply_midi()
+                self.mark(VALUES)
             beat = self.clock.beat
             self.clock.update(seconds)
             self.measured = self.measurements.take()
@@ -1722,6 +1748,21 @@ class Host:
             self.time = seconds
         for target, args in crossed:                        # a Measurement crossing its level fires
             self.apply_control_message(target, args)        # its Trigger (measure_triggers.py)
+
+    def _apply_midi(self):
+        """The MIDI messages waiting for this frame (locked). A live edit one sends is staged, as one
+        from another thread is (#735)."""
+        self._in_jobs = True
+        try:
+            self.midi_map.apply_waiting()
+        finally:
+            self._in_jobs = False
+
+    def frame_state(self):
+        """What the frame log compares from one frame to the next (frame_log.FrameState). Frame thread."""
+        g, r = self.graph, self.receives
+        return FrameState(g.ran, self.pool.made, self.programs.compiled, tuple(r.opening), tuple(r.receivers),
+                          g.instances) if g is not None else NO_FRAME
 
     def present(self):
         """Show the frame run_frame just drew in the projector windows (their swaps, one of which
@@ -1738,6 +1779,7 @@ class Host:
                 jobs, self._jobs = self._jobs, []
                 for job in jobs:
                     job.taken = True
+            self.mark("applying OSC messages")
             self._in_jobs = True          # a live edit they send is staged, as one from another thread's (#735)
             try:
                 for job in jobs:          # OSC's batches (at_next_frame): before a patch they load
@@ -1746,6 +1788,7 @@ class Host:
                 self._in_jobs = False
             pending, self._pending_patch = self._pending_patch, None
             if pending is not None:
+                self.mark("loading a patch")
                 try:
                     self.load_patch(pending[1])
                 except (ValueError, moderngl.Error) as e:   # ManifestError is a ValueError; moderngl: no room
@@ -1753,11 +1796,13 @@ class Host:
                                 PATCH_LOAD, pending[0], e)
             size, self._pending_canvas = self._pending_canvas, None
             if size is not None:
+                self.mark("resizing the canvas")
                 ok, why = self._resize(size)
                 if not ok:
                     log.warning("ignored control message %s %r: %s", CANVAS_ADDRESS, list(size), why)
             if self.graph is None:
                 raise RuntimeError("no patch loaded")
+            self.mark("looking at the graphics card's memory")
             if self._staged is None:                    # (an edit half built holds memory it gives back)
                 if self.memory.look():
                     shapes = self.graph.shapes()
@@ -1765,10 +1810,14 @@ class Host:
                     self.pool.keep(edit_room.spares(self._pictures, self.pool.spare_bytes, self.memory.free), shapes)
                     self._trimming = True
                 self._trimming = self._trimming and self.pool.trim()    # one a frame, until none is over
+            self.mark("stepping the cues")
             self._edit_lock.step(self.shown_outputs, time.monotonic())
             self._step_cues(self._land_triggers())
+            self.mark("landing live edits")
             self._apply_pending_edits()
+            self.mark("choosing what to draw")
             faded = self.fades.step(self.clock.beat, self.graph.instances.values())
+            faded = {(i.id, pid) for i in self.graph.instances.values() for pid in faded.get(id(i.values), ())} if faded else None
             self.graph.blackout = self.blackout.step(self.clock.beat)     # the Outputs' level
             self.graph.watching = self.watching
             self.graph.preview_every = quality_module.LEVELS[self.quality].preview_every
@@ -1777,15 +1826,24 @@ class Host:
             self.graph.show = self.transport.reading()
             self._place_viewports()
             self.graph.retaken, self._retaken = self._retaken, set()
+            self.graph.mark = self.mark
             self.graph.run(self.time, self.clock.reading())
+            self.mark("building a live edit")
             self._stage_pending()
             if self._precompile_due and self._staged is None:
+                self.mark("compiling the Group library")
                 try:
                     self.precompile()
                 except Exception:           # (a driver's error drawing them): the frames go on
                     log.exception("couldn't precompile the Group library")
         if faded:
-            self._changed()                 # where an Auto ended is kept
+            self._changed(faded)            # where an Auto ended is kept
+
+    def frames_elsewhere(self):
+        """Whether frames are running on another thread than this one: one started in the last
+        FRAMES_STALE s, so what is handed to the next is soon run."""
+        at = self._frame_at
+        return at is not None and at[1] != threading.get_ident() and time.monotonic() - at[0] <= FRAMES_STALE
 
     def at_next_frame(self, fn, wait=FRAMES_STALE):
         """fn()'s result, run on the frame thread at the start of the next frame (under the lock,
@@ -1794,8 +1852,7 @@ class Host:
         server's batches come this way (#329): applied between frames from another thread, a
         stream of 500 messages a second fought the frame for the lock and made frames late.
         Raises what fn raises."""
-        at = self._frame_at
-        if at is None or at[1] == threading.get_ident() or time.monotonic() - at[0] > FRAMES_STALE:
+        if not self.frames_elsewhere():
             return fn()
         job = _Job(fn)
         with self._jobs_lock:
@@ -1820,7 +1877,9 @@ class Host:
         if self.graph is None:
             return None
         name = name.lower()
-        found = next((i for i in self.graph.instances.values() if i.id.lower() == name), None)
+        found = self.graph.instances.get(name)          # (most ids are in lower case: no look through them all)
+        if found is None:
+            found = next((i for i in self.graph.instances.values() if i.id.lower() == name), None)
         if found is None and old_names.american(name) != name:
             now = old_names.american(name)
             found = next((i for i in self.graph.instances.values() if i.id == now and i.extra.get(old_names.WAS) == name), None)
@@ -1888,14 +1947,18 @@ class Host:
             self.apply_edits(edits, label=label, before=patch, outputs=outputs)
             return edits
 
-    def control_readings(self, addresses):
+    def control_readings(self, addresses, params=None):
         """{address: ControlReading, or None for one the host has no Trigger or parameter at}, for
-        each of `addresses` (address_key's form), all read in one hold of the lock."""
+        each of `addresses` (address_key's form), all read in one hold of the lock. `params`
+        (control_listeners'): of those of these parameters only."""
         with self.lock:
-            takes = {address_key(t["address"]): t.get("args", []) for t in self.triggers()}
+            resolved = {a: self.resolve(a) for a in addresses}
+            if params is not None:
+                resolved = {a: r for a, r in resolved.items() if r is not None and (r[0].id, r[1].id) in params}
+            takes = self._trigger_args([a for a, r in resolved.items()
+                                        if r is None or r[1].type == "trigger" or r[2] in SCALES])
             out = {}
-            for a in addresses:
-                found = self.resolve(a)
+            for a, found in resolved.items():
                 if found is None:
                     out[a] = None if a not in takes else ControlReading(takes[a], None, "", None, None)
                     continue
@@ -1970,13 +2033,12 @@ class Host:
         source: where it came from from outside the page ("OSC", "MIDI", "Controller"), and sender
         who sent it, for the OSC monitor (self.monitor); None (the page's own, the host's) leaves
         it out of the monitor."""
-        touched = []
+        changes = []
         with self.lock:
             if hand and self._eye_refused(address):
                 return False
-            ok = self._control_message(address, args, source, sender, touched)
-        if ok:
-            self._changed(set(touched) or None)
+            ok = self._control_message(address, args, source, sender, changes)
+        self._tell(changes)
         return ok
 
     def _eye_refused(self, address):
@@ -1989,30 +2051,49 @@ class Host:
         return (kind == "visible" and mapping_module.is_mapping(inst)
                 and bool(mapping_module.eye_refusal(inst.extra, sid)))
 
-    def apply_control_messages(self, messages, source=None, sender=None):
+    def apply_control_messages(self, messages, source=None, sender=None, arrived=None):
         """Apply [(address, args)] in order, under one hold of the lock, and tell the listeners
         (feedback, OSCQuery, MIDI feedback, the session) once at the end: the OSC server's path,
         so a timeline's stream of hundreds a second costs one diff per batch, not one per
         message (#329). A list of whether each changed something. source, sender: as
-        apply_control_message's."""
-        touched = []
+        apply_control_message's. arrived: when each came, in the host's seconds, for messages kept
+        for the frame (MIDI's): a tap counts from then, not from when it is applied."""
+        changes, oks = [], []
         with self.lock:
-            oks = [self._control_message(address, args, source, sender, touched) for address, args in messages]
-        if any(oks):
-            self._changed(set(touched) if len(touched) == sum(oks) else None)
+            try:
+                for n, (address, args) in enumerate(messages):
+                    self._arrived = None if arrived is None else arrived[n]
+                    oks.append(self._control_message(address, args, source, sender, changes))
+            finally:
+                self._arrived = None
+        self._tell(changes)
         return oks
 
-    def _control_message(self, address, args, source=None, sender=None, touched=None):
-        """apply_control_message's work, under the lock, without telling the listeners. A message
-        that set a parameter's value or depth and nothing else (not a Trigger, not held for a Take
-        or queued for its point, not a Matrix's routing) adds (instance id, parameter id) to `touched`: the
-        listeners hear of those alone (control_listeners), where listing every value of a big
-        patch for each message of a fader's stream cost the frames several ms each (#669)."""
+    def _tell(self, changes):
+        """Tell the listeners once of a batch's `changes` (_control_message's): of the parameters they
+        name, or that anything may have changed when one of them may have. Nothing to tell (only a
+        clock's beats, which each frame reads): the patch isn't kept again for those."""
+        if None in changes:
+            self._changed()
+        elif params := set().union(*changes):
+            self._changed(params)
+
+    def _control_message(self, address, args, source=None, sender=None, changes=None):
+        """apply_control_message's work, under the lock, without telling the listeners. What a message
+        that applied changed is added to `changes`: {(instance id, parameter id)} for one to a
+        parameter (its value, Range, glide or depth; a Trigger it fired; a change that waits for its
+        point, whose landing tells again: _land_triggers), none for a clock's beat, or None, anything.
+        The listeners hear of those alone (control_listeners), where listing every value of a big
+        patch for each message of a fader's stream cost the frames several ms each (#669), and for
+        each Take and each pick of a source as much again."""
         given = args
+        changed = None
         done = self._host_message(address, args)
         found = self.resolve(address) if done is None else None
         if done is not None:
             ok, why = done
+            if why is MOVES:
+                changed, why = set(), ""
         elif found is None:
             ok, why = False, "unknown address"
         elif self._left_out(*found, args):
@@ -2023,9 +2104,11 @@ class Host:
             inst, p, suffix = found
             if _crosspoint(inst, p):
                 args = [a for a in args if not _confirm(a)]
+            changed = None if _shapes(inst, p) else {(inst.id, p.id)}
             if p.type == "trigger":
                 if suffix == "" and p.takes and args:       # its argument sets that float first
                     inst.values.set(p.takes, args[:1])
+                    changed = changed and changed | {(inst.id, p.takes)}
                 ok = suffix == "" and self._fire(inst, p)
             elif suffix == "glide":
                 ok = inst.values.set_glide(p.id, args)
@@ -2039,19 +2122,20 @@ class Host:
                     self._stop_fade(inst, p.id)
             elif suffix.startswith("mod/"):
                 setting = suffix.split("/")[1]
+                if setting not in NORM_SETTINGS or p.id not in inst.values.mods:    # a modulator of another kind:
+                    changed = None                                                  # a once has a Trigger of its own
                 ok = inst.values.set_mod(p.id, setting, args, norm=suffix.endswith("/norm"))
             elif suffix == "depth":
                 ok = inst.values.set_depth(p.id, args)
             else:
                 ok = self._hand_value(inst, p, args, norm=suffix in NORM_SUFFIXES, now=suffix in NOW_SUFFIXES)
-            if ok and touched is not None and (suffix == "depth" or suffix in VALUE_SUFFIXES) \
-                    and not (p.type == "trigger" or p.quantize or _routes(inst, p)):
-                touched.append((inst.id, p.id))
             why = NOT_A_VALUE
         if not ok:
             self._ignored.warn(address, given, why)
         if source is not None:
             self.monitor.record(source, address, given, ok, why, sender)
+        if ok and changes is not None:
+            changes.append(changed)
         return bool(ok)
 
     def _hand_value(self, inst, p, args, norm=False, now=False):
@@ -2612,7 +2696,8 @@ class Host:
             # itself: given to Link's peers too, Pulse's ÷2 and Link's would halve it twice
             share = not self.pulse_out.press(TEMPO_TRIGGERS[name])
             if name == TAP:
-                self.clock.tap_tempo(self.time, share)      # Link, leading, takes the tempo to its peers
+                at = self.time if self._arrived is None else self._arrived
+                self.clock.tap_tempo(at, share)     # Link, leading, takes the tempo to its peers
             elif name == RESYNC:
                 self.clock.resync()
             else:
@@ -2659,8 +2744,8 @@ class Host:
                    RESOLUME_LISTEN_PORT: self.resolume.set_listen_port}
         if name in setters:
             return len(args) == 1 and setters[name](args[0]), NOT_A_VALUE
-        if self.clock.handle(address, args, self.time):
-            return True, ""
+        if source := self.clock.handle(address, args, self.time):
+            return True, "" if source is self.clock.tap else MOVES      # (a tap is a person's: shown at once)
         return None
 
     def _blackout_message(self, args):
@@ -2804,34 +2889,59 @@ class Host:
         "<rate>/halve" and "<rate>/double", and a once modulator's start as "<param>/mod/start". A Trigger fired with arguments lists them as "args"
         (a Router's look: its input and the library Group's name; a Group's swap: the name)."""
         with self.lock:
-            out = [*({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
-                     for a, t in TEMPO_NAMES.items()),
-                   *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
-                     for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO))),
-                   *({"address": cues_module.ADDRESS + t, "instance": None, "trigger": f"cue_{t}", "quantize": "immediate"}
-                     for t in (cues_module.TRIGGERS if cues_module.of(self.fields) else ())),
-                   *({"address": cues_module.ADDRESS + cues_module.START, "instance": None, "trigger": "cue_start",
-                      "quantize": "immediate", "args": ["cue"]} for _ in cues_module.of(self.fields)[:1])]
+            out = self._host_triggers()
             for inst in (self.graph.instances.values() if self.graph else ()):
-                for p in inst.manifest.triggers:
-                    out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
-                                "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)})
-                for p in inst.manifest.parameters:      # a rate's ÷2 and ×2 buttons
-                    if p.rate:
-                        out += [{"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id) + "/" + s,
-                                 "instance": inst.id, "trigger": f"{p.id}/{s}", "quantize": "immediate"}
-                                for s in SCALES]
-                for pid, mod in inst.values.mods.items():   # a once's start
-                    if getattr(mod, "shape", None) == ONCE:
-                        out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=pid) + "/mod/" + MOD_START,
-                                    "instance": inst.id, "trigger": f"{pid}/mod/{MOD_START}", "quantize": "immediate"})
-                if is_bus_router(inst):                 # the Look alias: fired with its input and name
-                    out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
-                                "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
-            for gid in groups_module.ids(self.fields):  # Swap: fired with the library Group's name
-                out.append({"address": SWAP_ADDRESS.format(instance=gid), "instance": gid,
-                            "trigger": swap_module.SWAP, "quantize": "immediate", "args": ["name"]})
-            return out
+                out += self._instance_triggers(inst)
+            return out + self._group_triggers()
+
+    def _host_triggers(self):
+        """triggers()' own: the host's (locked)."""
+        return [*({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
+                  for a, t in TEMPO_NAMES.items()),
+                *({"address": a, "instance": None, "trigger": t, "quantize": "immediate"}
+                  for a, t in ((UNDO_ADDRESS, graph_history.UNDO), (REDO_ADDRESS, graph_history.REDO))),
+                *({"address": cues_module.ADDRESS + t, "instance": None, "trigger": f"cue_{t}", "quantize": "immediate"}
+                  for t in (cues_module.TRIGGERS if cues_module.of(self.fields) else ())),
+                *({"address": cues_module.ADDRESS + cues_module.START, "instance": None, "trigger": "cue_start",
+                   "quantize": "immediate", "args": ["cue"]} for _ in cues_module.of(self.fields)[:1])]
+
+    def _instance_triggers(self, inst):
+        """triggers()' of one instance (locked)."""
+        out = [{"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id),
+                "instance": inst.id, "trigger": p.id, "quantize": self._quantize(inst, p)}
+               for p in inst.manifest.triggers]
+        for p in inst.manifest.parameters:      # a rate's ÷2 and ×2 buttons
+            if p.rate:
+                out += [{"address": PARAM_ADDRESS.format(instance=inst.id, param=p.id) + "/" + s,
+                         "instance": inst.id, "trigger": f"{p.id}/{s}", "quantize": "immediate"}
+                        for s in SCALES]
+        for pid, mod in inst.values.mods.items():   # a once's start
+            if getattr(mod, "shape", None) == ONCE:
+                out.append({"address": PARAM_ADDRESS.format(instance=inst.id, param=pid) + "/mod/" + MOD_START,
+                            "instance": inst.id, "trigger": f"{pid}/mod/{MOD_START}", "quantize": "immediate"})
+        if is_bus_router(inst):                 # the Look alias: fired with its input and name
+            out.append({"address": LOOK_ADDRESS.format(instance=inst.id), "instance": inst.id,
+                        "trigger": LOOK, "quantize": "immediate", "args": ["input", "name"]})
+        return out
+
+    def _group_triggers(self):
+        """triggers()' of the Groups: Swap, fired with the library Group's name (locked)."""
+        return [{"address": SWAP_ADDRESS.format(instance=gid), "instance": gid,
+                 "trigger": swap_module.SWAP, "quantize": "immediate", "args": ["name"]}
+                for gid in groups_module.ids(self.fields)]
+
+    def _trigger_args(self, addresses):
+        """{address: the arguments its Trigger is fired with} for those of `addresses` (address_key's
+        form) that are Triggers (locked): triggers() asked only of the instances they name. Listing
+        all 119 instances' of the show patch took most of a MIDI message's 0.67 ms."""
+        if not addresses:
+            return {}
+        listed = self._host_triggers() + self._group_triggers()
+        for name in {a.split("/")[2] for a in addresses if a.count("/") > 2}:
+            inst = self._instance(name)
+            if inst is not None:
+                listed += self._instance_triggers(inst)
+        return {address_key(t["address"]): t.get("args", []) for t in listed}
 
     def fire(self, instance_id, trigger_id, quantize=None):
         """Fire an instance's Trigger, as /lumensynth/<instance>/<trigger> does: it lands on the
@@ -2964,7 +3074,8 @@ class Host:
         self._release_held(live)
         due = [q for q in self._queued if q[0] <= beat + BEAT_EPSILON]
         self._queued = [q for q in self._queued if q[0] > beat + BEAT_EPSILON and id(q[1]) in live]
-        changed, program, cuts = False, bus_router.BUSES[0], []
+        changed, anything = set(), False    # what the listeners hear of (_control_message)
+        program, cuts = bus_router.BUSES[0], []
         for _, inst, tid, value in due:
             if id(inst) not in live:        # gone with a patch that loaded since: dropped
                 continue
@@ -2973,7 +3084,9 @@ class Host:
                 continue
             was = inst.values.targets[program] if is_bus_router(inst) else None
             if p.type != "trigger":
-                changed = self._land_value(inst, tid, value) or changed
+                if self._land_value(inst, tid, value):
+                    changed.add((inst.id, tid))
+                    anything = anything or _shapes(inst, p)
                 if was is not None and tid == program:
                     cuts.append((inst.id, was, inst.values.targets[program]))
                 continue
@@ -2984,7 +3097,7 @@ class Host:
                 a, b = (inst.values.targets[s] for s in p.swaps)
                 inst.values.set(p.swaps[0], [b])
                 inst.values.set(p.swaps[1], [a])
-                changed = True
+                changed |= {(inst.id, tid), (inst.id, p.swaps[0]), (inst.id, p.swaps[1])}
                 if a == b and inst.values.targets.get(bus_router.RESTART):     # the same input: cut to it again
                     self._retaken.add(inst.id)
                     was = None if was is None else CUT_AGAIN
@@ -2992,12 +3105,12 @@ class Host:
                     cuts.append((inst.id, was, inst.values.targets[program]))
             if tid == matrix_module.TAKE and matrix_module.is_matrix(inst):    # a Matrix's Take
                 for pid, value in self._held.pop(id(inst), (inst, {}))[1].items():
-                    if inst.manifest.parameter(pid) is not None:
-                        changed = self._land_value(inst, pid, value) or changed
+                    if inst.manifest.parameter(pid) is not None and self._land_value(inst, pid, value):
+                        changed |= {(inst.id, tid), (inst.id, pid)}
             for fn in list(self.trigger_listeners):
                 fn(inst.id, tid)
         if changed:
-            self._changed()
+            self._changed(None if anything else changed)
         return cuts
 
     def _preset_message(self, name, args):
@@ -5426,12 +5539,15 @@ class Host:
         """Between the steps of a long job that holds the lock once, on a thread other than the
         frame thread (a full listing for feedback or OSCQuery, 8-20 ms on a big patch): when a frame
         waits for the lock (run_live), let it go until the frame has it, then wait for it back. What
-        the job reads after may be a frame newer than what it read before (#683)."""
-        if not self.frame_due or self.lock._recursion_count() != 1:    # held again: letting go
-            time.sleep(0)                   # once frees nothing; the GIL, to a frame thread waking up
+        the job reads after may be a frame newer than what it read before (#683). In a job
+        (background.py) it lets go before the frame asks: as it is about to start, until it is over."""
+        job = background_module.current()
+        if not (self.frame_due or job is not None and job.due()) or self.lock._recursion_count() != 1:    # held
+            time.sleep(0)                   # again: letting go once frees nothing; the GIL, to a frame thread waking up
             return
         self.lock.release()
         try:
+            background_module.give_way()
             until = time.monotonic() + BREATHE_MOST
             while self.frame_due and time.monotonic() < until:
                 time.sleep(0)               # the frame thread takes the lock
@@ -5484,15 +5600,7 @@ class Host:
                                 routers.shown_input_labels(inst, self.graph.instances, groups_module.of(self.fields),
                                                           self.fields.get("name"))))
                 if matrix_module.is_matrix(inst):   # the Salvo it loaded last, for a controller's light
-                    out.append((SALVO_LOADED.format(instance=inst.id), [self.salvo_loaded(inst)]))
-                    loops = matrix_module.feedback(inst, self.graph.instances, every_route=True)
-                    out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + LOOPS, loops.get(p.id, []))
-                            for p in inst.manifest.outputs]     # where a layout's button takes a hold (#660)
-                    off = matrix_module.filtered(inst)          # what each output offers, for its panel (#941),
-                    for p in inst.manifest.outputs:             # and leaves out, for a layout made before that
-                        address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
-                        out += [(address + OFFERED, matrix_module.offered(inst, p.id)), (address + FILTERED, off.get(p.id, []))]
-                    out.append((FILTER_SET_LOADED.format(instance=inst.id), [self.filter_set_loaded(inst)]))
+                    self._matrix_feedback(inst, out)
                 if mapping_module.is_mapping(inst):     # its surfaces' corners and mesh points
                     for surface in mapping_module.normalize(inst.extra.get(mapping_module.FIELD))["surfaces"]:
                         for word, which in WHICH_ADDRESS.items():
@@ -5528,6 +5636,18 @@ class Host:
             out += self._control_feedback(out)
             again = self.graph is not graph
         return self.controls(breathe) if again else out
+
+    def _matrix_feedback(self, inst, out):
+        """What controls() says of a Matrix beside its parameters (host locked), added to `out`."""
+        out.append((SALVO_LOADED.format(instance=inst.id), [self.salvo_loaded(inst)]))
+        loops = matrix_module.feedback(inst, self.graph.instances, every_route=True)
+        out += [(PARAM_ADDRESS.format(instance=inst.id, param=p.id) + LOOPS, loops.get(p.id, []))
+                for p in inst.manifest.outputs]     # where a layout's button takes a hold (#660)
+        off = matrix_module.filtered(inst)          # what each output offers, for its panel (#941),
+        for p in inst.manifest.outputs:             # and leaves out, for a layout made before that
+            address = PARAM_ADDRESS.format(instance=inst.id, param=p.id)
+            out += [(address + OFFERED, matrix_module.offered(inst, p.id)), (address + FILTERED, off.get(p.id, []))]
+        out.append((FILTER_SET_LOADED.format(instance=inst.id), [self.filter_set_loaded(inst)]))
 
     def _param_feedback(self, inst, p, waiting, out):
         """A parameter's entries in controls() (host locked), added to `out`: a Take's /pending,
@@ -5571,10 +5691,12 @@ class Host:
     def controls_of(self, params):
         """controls()' entries for the parameters `params` ({(instance id, parameter id)}), and the
         Group Controls that show them: what a batch of value messages changed (control_listeners),
-        so a fader's stream doesn't list every value of the patch for each message (#669). Their
+        so a fader's stream doesn't list every value of the patch for each message (#669). With a
+        route (a Matrix's crosspoint, a Router's output) among them, every Matrix's own entries too:
+        which inputs feed back there, and what an output offers, follow the routes. Their
         instances' tallies, which a value can change (a Mixer at an end stops reading a side), go
         with moving_controls."""
-        out = []
+        out, routed = [], False
         with self.lock:
             waiting = self._waiting()
             instances = self.graph.instances if self.graph else {}
@@ -5583,6 +5705,12 @@ class Host:
                 p = inst.manifest.parameter(pid) if inst is not None else None
                 if p is not None:
                     self._param_feedback(inst, p, waiting, out)
+                    routed = routed or _crosspoint(inst, p) or (
+                        routers.of(inst) is not None and any(q.id == pid for q in inst.manifest.outputs))
+            if routed:
+                for inst in instances.values():
+                    if matrix_module.is_matrix(inst):
+                        self._matrix_feedback(inst, out)
             out += self._control_feedback(out)
         return out
 
@@ -5742,6 +5870,8 @@ class Host:
     def _changed(self, params=None):
         """Tell the listeners of a control change; `params`: control_listeners'."""
         self.revision += 1
+        if params is None:
+            self.structure += 1
         for fn in list(self.listeners):
             fn()
         for fn in list(self.control_listeners):

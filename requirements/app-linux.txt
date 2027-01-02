@@ -6,6 +6,7 @@ glcontext
 cyndilib==0.1.4             # NDI In and NDI Out (with NDI's Linux library in it; it finds sources through Avahi)
 opencv-python-headless      # Camera In
 av                          # Media's video and audio (PyAV, with FFmpeg)
+cramjam                     # Media's HAP clips: Snappy, which their frames are packed with
 cv2-enumerate-cameras
 python-rtmidi
 sounddevice                 # audio in (Linux wheels leave PortAudio out: libportaudio2)

@@ -208,3 +208,5 @@ A box's outline shows its state: red is **on air**, green is previewed.
    ([how](settings.md#a-laptop-with-two-graphics-chips)).
 4. Turn off **View > MIDI input**, **OSC input** or **DMX input** for anything you aren't using.
 5. Save the patch, and save a copy as a file on a USB stick.
+
+After a show or a rehearsal, `late-frames.log` says [which frames were late, and why](settings.md#which-frames-were-late-and-why).

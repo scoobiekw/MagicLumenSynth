@@ -95,9 +95,10 @@ def test_a_group_controls_message_also_sends_at_the_controls_own_address(host, f
     assert got["/lumensynth/side_a/s1_zoom"] == [pytest.approx(1.5)]       # TouchOSC's side page plays this
 
 
-def test_routing_a_trigger_or_a_message_that_waits_still_lists_every_value(host, feedback, monkeypatch):
-    """A Matrix crosspoint changes labels and loops, a quantized value lands later, a Trigger
-    starts something (a Take's cut, an Auto): every value."""
+def test_routing_a_trigger_and_a_message_that_waits_list_their_own_values_too(host, feedback, monkeypatch):
+    """A Matrix crosspoint (with every Matrix's loops and offers), a quantized value that lands later, a
+    Trigger that starts something (a Take's cut, an Auto): none lists every value, and a Salvo, which may
+    change anything, does. What their lists must hold: test_lumensynth_named_changes.py."""
     fb, sent = feedback
     calls = counting(host, monkeypatch)
     assert host.apply_control_message("/lumensynth/sources/output1", [2])
@@ -108,7 +109,15 @@ def test_routing_a_trigger_or_a_message_that_waits_still_lists_every_value(host,
     assert fb.wait_sent()
     assert host.apply_control_message("/lumensynth/crossfader/auto", [1])       # a Trigger: an Auto, a Take
     assert fb.wait_sent()
-    assert len(calls) == 4
+    host.run_frame()                                                            # the routes land
+    assert fb.wait_sent()
+    assert calls == []
+    got = dict(sent)
+    assert got["/lumensynth/sources/output1"] == [2] and got["/lumensynth/sources/output2"] == [3]
+    assert "/lumensynth/sources/output1/offered" in got and "/lumensynth/sources/output1/loops" in got
+    assert host.apply_control_message("/lumensynth/sources/salvo/save", ["Newest"])
+    assert fb.wait_sent()
+    assert len(calls) == 1
 
 
 def test_with_no_controller_nothing_is_listed(host, monkeypatch):

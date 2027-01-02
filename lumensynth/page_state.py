@@ -6,12 +6,15 @@ builds it: every millisecond of Python there can hold a frame up. So:
 
     Kept    what App.state keeps from one poll to the next. Its slow parts (the patch, the node
             graph, the menus, the lists of files) are built again only when something says they
-            may have changed: the host told its listeners (Host.revision), the patch runs in a
+            may have changed: the host told its listeners of more than parameters' values
+            (Host.structure), the patch runs in a
             new graph, a page posted something other than a control message, a document was
             written (store.writes), or RECHECK seconds have passed. The last is the safety net:
             whatever changed without any of the others telling shows a second late, never not at
             all. What moves by itself (the clock, the meters, every parameter's value) is read
-            at every poll, and a part that is costly to build from them (a module's parameter
+            at every poll, so a fader's stream builds none of the slow parts again (it built all
+            of them, at every poll: the poll took two and a half times as long while one moved),
+            and a part that is costly to build from them (a module's parameter
             rows, the graph's layout) is kept under the values it was built from (memo).
     Fresh   the same calls with nothing kept: App.state() as GET /api/state without `since`
             gives it, and what the tests compare a page's merged state with.
@@ -35,6 +38,7 @@ THUMB = "thumb_frame"
 class Fresh:
     """Nothing kept: every part is built when asked for."""
     tick = None
+    open = True
 
     def begin(self, changes, lists):
         pass
@@ -49,6 +53,9 @@ class Fresh:
         return build()
 
     def listed(self, name, build, key=None):
+        return build()
+
+    def latched(self, name, key, changes, build):
         return build()
 
 
@@ -108,6 +115,20 @@ class Kept:
         host's own changes: a fader being moved doesn't list the Presets folders ten times a
         second."""
         return self.memo(name, (key, self._gate[1], self.tick), build)
+
+    def latched(self, name, key, changes, build):
+        """build()'s yes or no, where a change of `changes` hardly ever turns a yes back to no: a yes
+        is kept until `key` differs or the gate opens, a no only while `changes` stays too. For
+        "unsaved": comparing the whole patch again at each poll, as a fader moves, to hear that it
+        is unsaved still took longer than the rest of the poll. (A fader put back exactly where
+        it was saved shows as saved up to RECHECK seconds late.)"""
+        self._used.add(name)
+        at, found = (self._gate, key), self._memo.get(name)
+        if found is not None and found[0][0] == at and (found[1] or found[0][1] == changes):
+            return found[1]
+        value = build()
+        self._memo[name] = ((at, changes), value)
+        return value
 
 
 class Deltas:

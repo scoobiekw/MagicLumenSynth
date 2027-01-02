@@ -33,6 +33,15 @@ running patch lacks is kept and does nothing.
                          "port": "usb_midi", "message": "cc", "channel": 1, "number": 7}, ...]}
                         a value's mapping has its "value" too (a number, or a choice's name)
 
+A MIDI input's messages are applied once a frame, as OSC's are (#329): arrived(), on the input's
+thread, keeps each with the time it came, and the next frame applies them all before it does
+anything else (Host.set_time), in order. So a message acts on the frame after it came, never
+later, and a fader's hundreds a second cost a frame one round of feedback, not a hold of the
+Host's lock each. A run of CCs moving parameters goes as one batch; a press (a note, a button, a
+toggle) goes by itself, since what it changes may move a fader's target, whose control is then
+sent where it went. With no frames running they are applied as they come, and LATE seconds after
+the frames stopped, those still waiting are too.
+
 Game controllers (#275, gamepad.py) learn and map here too, so one learn takes whichever is
 touched first, a MIDI control or a pad's: an axis moved past gamepad.LEARN_TILT binds what a CC
 binds, a button pressed what a note binds. Their mappings sit in the same file, by XInput slot:
@@ -69,8 +78,10 @@ and DMX In boxes read DMX as ever: they are the patch's own wiring).
 Feedback (#73): the host sends MIDI back to the mapped controls over the port they came from
 (the MIDI inputs connect() their port's way back), so LEDs and rings follow the host whoever
 changed it (OSC, the page, a Preset, a Take landing). After every control change
-(Host.listeners) each mapped control's state is compared with what it was last sent, and only
-what changed goes out:
+(Host.control_listeners) the state of each mapped control, or of those whose parameters the change
+named, is compared with what it was last sent, and only what changed goes out. AGAIN seconds after
+a change that named its parameters every control is looked at once more, in the frames' spare time,
+so a light that follows something else the change moved isn't left behind:
   a CC mapped to a parameter: its value, 0-127 along the parameter's curve (its /norm), as set
       (where a glide goes, without a Modulator's swing); to a modulator's setting: that, 0-127
       along its /norm (nothing while the parameter has no modulator with that setting)
@@ -79,7 +90,8 @@ what changed goes out:
       else 0; a note as a note on with that velocity
   a Trigger's control: nothing
 A CC isn't sent back the value it just sent (as with OSC feedback: motorised faders would
-fight the hand), and a port that connects is sent every one of its controls' state.
+fight the hand), unless the host refused the last of it (a source a Matrix's Filter leaves out): then
+it is sent where the host is. A port that connects is sent every one of its controls' state.
 Feedback is decided under the map's own lock from a reading of the Host (Host.control_readings:
 the Host's lock stays in the Host, #724), on whichever thread changed something, often the frame
 thread: the messages queue, and a thread of their own sends them, so a slow or stuck
@@ -89,10 +101,12 @@ import logging
 import os
 import threading
 import time
+from collections import deque
 from typing import NamedTuple
 
 import numpy as np
 
+from . import background
 from . import dmx as dmx_in
 from . import gamepad
 from .messages import address_key
@@ -106,6 +120,8 @@ log = logging.getLogger("lumensynth.midi")
 MAPPINGS_FILE = "midi_mappings.json"
 MAPPINGS_FORMAT = 1
 LEARN_TIMEOUT = 10.0                  # seconds learn() waits for a control before it gives up
+LATE = 0.5                            # seconds a message waits for a frame before it is applied without one
+AGAIN = 1.0                           # seconds after a change that named its parameters that every light is looked at
 CC, NOTE_ON, NOTE_OFF = 0xB0, 0x90, 0x80
 OFF = "MIDI input is off"            # the OSC monitor's why, while the switch is off (#580)
 DMX = "dmx"                           # a DMX mapping's message (#596)
@@ -133,6 +149,24 @@ class Learning(NamedTuple):
     alike: frozenset = frozenset()      # the targets kept that are this one (MidiMap._alike)
 
 
+class _Move(NamedTuple):
+    """A MIDI control moved or pressed: its control's key (MidiMap._control), whether it is a press
+    (a note on, a CC above 0), the value it sent (0-127) and when it came (the host's seconds, or None)."""
+    key: tuple
+    pressed: bool
+    value: int
+    at: float | None
+
+
+def _pressed(status, d1, d2):
+    """A channel message's (control (message, channel, number), whether it is pressed), or None for
+    one that drives nothing: a note off (or a note on at 0), and everything but notes and CCs."""
+    kind, channel = status & 0xF0, (status & 0x0F) + 1
+    if kind == NOTE_ON and d2 > 0:
+        return ("note", channel, d1), True
+    return (("cc", channel, d1), d2 > 0) if kind == CC else None
+
+
 def _american(value):
     return american(value) if isinstance(value, str) else value
 
@@ -151,8 +185,15 @@ class MidiMap:
         self._outputs = {}              # port -> send(status, d1, d2): feedback's way back
         self._sender = FeedbackSender()
         self._shown = {}                # control -> the state it was last sent
-        self._shown_at = -1             # the host's revision show() last read the state at
-        self._moving = {}               # thread id -> the control whose message it is handling
+        self._shown_at = {}             # control -> the host's revision show() last read its state at
+        self._moving = {}               # thread id -> the controls whose messages it is handling
+        self.waiting = deque()          # (port, status, d1, d2, when it came): MIDI kept for the next frame
+        self._came = threading.Event()  # something was kept: _apply_late looks that a frame took it
+        self._late = None               # its thread, from the first message kept
+        self._named = threading.Event()     # a change named its parameters: _show_all looks at every light
+        self._all = None                # its thread, from the first such change
+        self._closed = False            # the host is closing
+        self._stop = threading.Event()  # set then
         self._pad_at = {}               # a pad axis's control -> the /norm it last put its target at (position mode)
         self._pad_speed = {}            # a pad axis's control -> (where speed mode has moved its target to,
                                         #   where the target landed: a choice's step)
@@ -162,13 +203,14 @@ class MidiMap:
         self._dmx_at = {}               # a DMX mapping's control -> its channel's value last heard (0..255, 0..65535 fine)
         self._dmx_base = {}             # (protocol, universe) -> its channels at the first packet since learn() armed
         self.on_dmx_universes = None    # f(dmx_universes): told when DMX mappings change (DmxIn.watch_also)
-        host.listeners.append(self.show)
+        host.control_listeners.append(self.show)
 
-    def _readings(self, targets):
-        """{target: Host ControlReading or None} for `targets`, read in one go. Never called with
+    def _readings(self, targets, params=None):
+        """{target: Host ControlReading or None} for `targets` (with `params`, those of these
+        parameters only), read in one go. Never called with
         self._lock held: whoever holds the host's lock may call in here (show, as a listener), so
         the host's lock always comes first."""
-        return self.host.control_readings(set(targets))
+        return self.host.control_readings(set(targets), params)
 
     # ------------------------------------------------------------ learning
     @property
@@ -315,57 +357,132 @@ class MidiMap:
         return found
 
     # ------------------------------------------------------------ messages
-    def message(self, port, status, d1, d2):
-        """A channel message from a MIDI source (midi.MidiClockSource's listeners): learned, or
-        applied to its mapping's target."""
-        kind, channel = status & 0xF0, (status & 0x0F) + 1
-        if kind == NOTE_ON and d2 > 0:
-            control, pressed = ("note", channel, d1), True
-        elif kind == CC:
-            control, pressed = ("cc", channel, d1), d2 > 0
-        else:
-            return                      # note offs (and note on at 0), and everything else
-        key = (port, *control)
-        with self._lock:                # what to read of the host: the learn's target, the mapping's
+    def arrived(self, port, status, d1, d2, at=None):
+        """A channel message from a MIDI source, on its reader's thread (midi.MidiClockSource's
+        listeners), `at` the host's seconds as it came: kept for the next frame (apply_waiting), or
+        applied now while none run."""
+        if _pressed(status, d1, d2) is None:
+            return
+        self.waiting.append((port, status, d1, d2, at))
+        if not self.host.frames_elsewhere():
+            self.apply_waiting()
+            return
+        if self._late is None:
+            with self._lock:
+                if self._late is None and not self._closed:
+                    self._late = threading.Thread(target=self._apply_late, name="midi-late", daemon=True)
+                    self._late.start()
+        if not self._came.is_set():
+            self._came.set()
+
+    def apply_waiting(self):
+        """Apply the messages kept so far, in the order they came: at a frame's start
+        (Host.set_time), or from arrived and _apply_late with no frames running. Taken and applied
+        in one hold of the Host's lock, so two threads never apply them out of order."""
+        self.host.read(lambda: self.messages([self.waiting.popleft() for _ in range(len(self.waiting))]))
+
+    def _apply_late(self):
+        """On a thread of its own: LATE after a message was kept, apply what no frame has taken (the
+        frames stopped as it came)."""
+        while not self._closed:
+            self._came.wait()
+            self._came.clear()
+            while (oldest := self._oldest()) is not None and not self._stop.wait(LATE):
+                if self._oldest() is oldest:
+                    self.apply_waiting()
+
+    def _oldest(self):
+        try:
+            return self.waiting[0]
+        except IndexError:                  # none (or a frame has just taken it)
+            return None
+
+    def message(self, port, status, d1, d2, at=None):
+        """One channel message, applied now (messages)."""
+        self.messages([(port, status, d1, d2, at)])
+
+    def messages(self, batch):
+        """Channel messages [(port, status, d1, d2, when it came or None)], in order: each learned, or
+        applied to its mapping's target (see the module docstring on what goes together). One that
+        fails is logged, and those after it are still applied."""
+        found = [_Move((port, *press[0]), press[1], d2, at) for port, status, d1, d2, at in batch
+                 if (press := _pressed(status, d1, d2)) is not None]
+        while found:
+            try:
+                found = found[self._apply_first(found):]
+            except Exception:
+                log.exception("a MIDI message")
+                found = found[1:]           # (a run of faders' others are set again: to where they are)
+
+    def _apply_first(self, moves):
+        """Apply the first of `moves` ([_Move]) that does something, with those after it that go
+        together with it; how many it dealt with."""
+        keys = {move.key for move in moves}
+        with self._lock:                # what to read of the host: the learn's target, the mappings'
             learning = self.learning
-            targets = [m["target"] for m in self._mappings if self._control(m) == key]
-        readings = self._readings(targets + ([learning.target] if learning is not None else []))
-        send = target = None
+            mapped = {c: m for m in reversed(self._mappings) if (c := self._control(m)) in keys}
+        if learning is None and not mapped:
+            return len(moves)
+        readings = self._readings([m["target"] for m in mapped.values()]
+                                  + ([learning.target] if learning is not None else []))
+        sends, going, refused, used = [], [], [], 0     # going: the moves that sent `sends`
         with self._lock:
             learning = self.learning    # read once: it may time out while this runs
-            if learning is not None and learning.target in readings and self._learn(
-                    learning, readings[learning.target], port, control, pressed):
-                bound = True
-            else:
-                bound = False
-                m = next((m for m in self._mappings if self._control(m) == key), None)
-                if m is None or m["target"] not in readings:
-                    return
-                target, kind = m["target"], _kind(readings[m["target"]])
-                if not self.enabled:
-                    self._shown.pop(key, None)
-                elif "value" not in m and kind == "toggle" and control[0] == "cc":
-                    send = target, [1 if pressed else 0]
-                elif "value" not in m and kind == "norm":
-                    if control[0] == "cc":
-                        send = target + "/norm", [d2 / 127]
-                elif pressed:
-                    send = self._press(m, kind)
-        if not bound and not self.enabled:
-            self.host.monitor.record("MIDI", target, [d2], False, OFF, port)
-            self.show()                 # its LED or motorised fader back where the host is
-        elif bound or send is not None:
-            me = threading.get_ident()  # its control isn't sent back what it just sent (show)
+            first = moves[0]
+            bound = (learning is not None and learning.target in readings
+                     and self._learn(learning, readings[learning.target], first.key[0], first.key[1:], first.pressed))
+            if bound:
+                going, used, moves = [first], 1, []
+            for move in moves:
+                m, send = mapped.get(move.key), None
+                if m is not None and m["target"] in readings and self.enabled:
+                    kind = _kind(readings[m["target"]])
+                    send, fader = self._send(m, kind, move), kind == "norm" and "value" not in m
+                elif m is not None and m["target"] in readings:
+                    self._shown.pop(move.key, None)
+                    refused.append((m["target"], move))
+                if send is not None and sends and not (fader and move.key[0] == going[0].key[0]):
+                    break                   # next time round (another port's too: the OSC monitor names one)
+                used += 1
+                if send is not None:
+                    sends.append(send)
+                    going.append(move)
+                if learning is not None or send is not None and not fader:
+                    break                   # a learn takes one at a time, and a press goes by itself
+        for target, move in refused:
+            self.host.monitor.record("MIDI", target, [move.value], False, OFF, move.key[0])
+        if refused:
+            self.show()                 # their LEDs or motorised faders back where the host is
+        if going:
+            me = threading.get_ident()  # a control isn't sent back what it just sent (show)
             with self._lock:
-                self._moving[me] = key
+                self._moving[me] = {move.key for move in going}
+            oks = []
             try:
                 if bound:
                     self.show()         # the new mapping's state
-                else:
-                    self.host.apply_control_message(*send, "MIDI", port)    # via, for the OSC monitor (#145)
+                else:                   # the port: via, for the OSC monitor (#145)
+                    oks = self.host.apply_control_messages(sends, "MIDI", going[0].key[0], arrived=[m.at for m in going])
             finally:
                 with self._lock:
                     self._moving.pop(me, None)
+            last = {move.key: ok for move, ok in zip(going, oks)}       # whether the host took each one's last
+            if not all(last.values()):
+                with self._lock:
+                    for key in (k for k, ok in last.items() if not ok):
+                        self._shown.pop(key, None)
+                self.show()             # not where it was put: back where the host is
+        return used
+
+    def _send(self, m, kind, move):
+        """What `move`, of the control mapped by `m`, sends its target (`kind`: _kind's): (address,
+        args), or None."""
+        cc = move.key[1] == "cc"
+        if "value" not in m and kind == "norm":
+            return (m["target"] + "/norm", [move.value / 127]) if cc else None
+        if "value" not in m and kind == "toggle" and cc:
+            return m["target"], [1 if move.pressed else 0]
+        return self._press(m, kind) if move.pressed else None
 
     def _press(self, m, kind):
         """What a note or a button pressed, mapped by `m`, sends (address, args): fire its
@@ -642,35 +759,65 @@ class MidiMap:
         return self._sender.flush(timeout)
 
     def close(self):
-        """Stop the feedback thread (the host is closing)."""
+        """Stop the map's threads (the host is closing)."""
+        with self._lock:
+            self._closed = True
+        self._stop.set()
+        self._came.set()
+        self._named.set()
         self._sender.close()
 
-    def show(self):
-        """Send each mapped control on a connected port its state where it changed (a Host
-        listener: see the module docstring)."""
+    def show(self, params=None):
+        """Send each mapped control on a connected port its state where it changed: see the module
+        docstring (one of Host.control_listeners: `params` are those a batch of values set, and only
+        their controls are looked at, so a fader's stream doesn't read every mapping's state)."""
         with self._lock:
             targets = [m["target"] for m in self._mappings if m["port"] in self._outputs]
         if not targets:
             return
+        if params is not None and not self._named.is_set():
+            self._look_again()
         revision = self.host.revision   # before the read: a later show reads at least as new a state
-        readings = self._readings(targets)
+        readings = self._readings(targets, params)
         with self._lock:
-            if revision < self._shown_at:
-                return                  # a show that read a newer state ran first: this one's is stale
-            self._shown_at = revision
-            moving = self._moving.get(threading.get_ident())
+            moving = self._moving.get(threading.get_ident(), ())
             for m in self._mappings:
                 send = self._outputs.get(m["port"])
                 state = None if send is None or m["target"] not in readings else _state(m, readings[m["target"]])
                 if state is None:
                     continue
                 control = self._control(m)
-                if control == moving and m["message"] == "cc" and "value" not in m:
+                if revision < self._shown_at.get(control, -1):
+                    continue            # a show that read a newer state ran first: this one's is stale
+                self._shown_at[control] = revision
+                if control in moving and m["message"] == "cc" and "value" not in m:
                     self._shown[control] = state        # it shows what it just sent
                 elif self._shown.get(control) != state:
                     self._shown[control] = state
                     status = (CC if m["message"] == "cc" else NOTE_ON) | (m["channel"] - 1)
                     self._sender.put(m["port"], send, status, m["number"], state)
+
+    def _look_again(self):
+        """Have every mapped control looked at AGAIN seconds from now (_show_all)."""
+        if self._all is None:
+            with self._lock:
+                if self._all is None and not self._closed:
+                    self._all = threading.Thread(target=self._show_all, name="midi-lights", daemon=True)
+                    self._all.start()
+        self._named.set()
+
+    def _show_all(self):
+        """On a thread of its own, while changes name their parameters: every control's state, AGAIN after one."""
+        while True:
+            self._named.wait()
+            if self._stop.wait(AGAIN):
+                return
+            self._named.clear()             # first: a change while this looks has another look after it
+            try:
+                with background.job(self.host, "looking at every MIDI light"):
+                    self.show()
+            except Exception:
+                log.exception("MIDI lights")
 
     def _alike(self, target):
         """The targets kept that are the parameter at `target`: itself, and in the running patch the

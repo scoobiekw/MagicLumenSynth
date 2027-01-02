@@ -303,6 +303,21 @@ def test_the_signature_leaves_out_what_playing_changes():
     assert serve.patch_signature(patch) != serve.patch_signature(taking)   # a Matrix's Take comes or goes
 
 
+def test_the_signature_leaves_out_what_no_layout_shows():
+    """A tab picked in the app's own window had every controller's layout made again."""
+    corners = lambda x, name="Left": {"surfaces": [{"id": "s1", "name": name, "to": [[x, 0], [1, 0], [1, 1], [0, 1]]}]}   # noqa: E731
+    patch = {"format": 1, "instances": [{"id": "map", "module": "mapping", "name": "Map", "seed": 1, "mapping": corners(0)}]}
+    changed = {**patch, "layout": {"root": {"tab": 2}}, "canvas": [1280, 720], "cue_lists": [{"id": "a"}],
+               "measures_out": ["fps"], "shaders": {"x": {}},
+               "instances": [{**patch["instances"][0], "seed": 2, "mapping": corners(0.2), "ptz_profile": {"name": "Sony"}}]}
+    assert serve.patch_signature(patch) == serve.patch_signature(changed)
+    for shown in ({"perform": [{"param": ["map", "opacity"]}]}, {"groups": [{"id": "g", "name": "G"}]}, {"name": "Show"},
+                  {"a field of a later version": 1},
+                  {"instances": [{**patch["instances"][0], "mapping": corners(0, "Right")}]},
+                  {"instances": [{**patch["instances"][0], "salvos": {"Wide": {"output1": 1}}}]}):
+        assert serve.patch_signature(patch) != serve.patch_signature({**patch, **shown}), shown
+
+
 def test_it_is_advertised_as_the_editor_is():
     a = advertise.advert_for(6667, computer="Box", addresses=["10.0.0.2"], service=serve.SERVICE,
                              name_port=9010, txt=serve.txt())

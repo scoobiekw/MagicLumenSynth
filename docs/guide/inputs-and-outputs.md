@@ -41,6 +41,28 @@ playing clip short. Turn on the Bus router's **Restart Same** to have that Take 
 start again; the other two still carry on. **Off air** doesn't apply to an audio file, or with
 **follow** on.
 
+### Choose a codec for your clips
+
+Use **HAP**, or **HAP Alpha** for a clip with transparency. The graphics card takes their frames as they are in the
+file, so they are the lightest to play, forwards, backwards and scrubbed, and several can play at once.
+
+| Codec | Processor time for one 1080p frame | Good for |
+|---|---|---|
+| **HAP**, **HAP Alpha**, **HAP Q** | About 1.6 ms, and a quarter of the upload to the card or less | Every clip, above all several at once. HAP Alpha has transparency |
+| **ProRes 4444** | About 65 ms | Editing. Play one at a time at most: a crossfade with five of them took 55 to 118 ms a frame at its worst, where 30 frames a second allows 33 |
+| **H.264**, **H.265** | Not measured | Small files that only play forwards |
+
+These are for HAP Alpha and ProRes 4444 on a Ryzen 7 5800X3D with an RTX 2080 Ti. On a graphics card that can't take HAP's
+frames as they are, the app decodes them itself, and a HAP Alpha frame costs 7 to 11 ms.
+
+To convert a folder of clips, run `tools/to_hap.ps1` from the source on Windows, with
+[ffmpeg](https://ffmpeg.org) installed. It makes HAP Alpha of the clips with transparency and HAP of the others, and
+leaves your originals alone:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\to_hap.ps1 "D:\Clips"
+```
+
 ### Move a PTZ camera
 
 The **PTZ** module drives a pan, tilt and zoom camera over the network with VISCA, a common camera-control protocol. If

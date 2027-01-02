@@ -35,7 +35,6 @@ import argparse
 import contextlib
 import copy
 import cProfile
-import ctypes
 import json
 import os
 import platform
@@ -58,6 +57,7 @@ from lumensynth import on_air  # noqa: E402
 from lumensynth import params as params_module  # noqa: E402
 from lumensynth import services as services_module  # noqa: E402
 from lumensynth.app import App  # noqa: E402
+from lumensynth.frame_timing import ThreadCpu  # noqa: E402
 from lumensynth.host import Host  # noqa: E402
 from lumensynth.key_host import KeyService  # noqa: E402
 from lumensynth.live import FPS  # noqa: E402
@@ -78,42 +78,6 @@ from lumensynth.viewers import is_viewer  # noqa: E402
 
 PASSES = ("paced", "stages", "gl", "gpu", "gpu-inst", "finish", "cprofile")
 WARM_UP = 1.0           # seconds of frames run and dropped before each pass measures
-
-
-# ---------------------------------------------------------------- the frame thread's CPU time
-class ThreadCpu:
-    """The calling thread's CPU time in seconds, from Windows' cycle counter (time.thread_time
-    there moves in 15.6 ms steps); elsewhere time.thread_time."""
-
-    def __init__(self):
-        self.per_second = None
-        if sys.platform == "win32":
-            k = ctypes.windll.kernel32
-            k.GetCurrentThread.restype = ctypes.c_void_p
-            k.QueryThreadCycleTime.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
-            self._k, self._cycles = k, ctypes.c_uint64()
-            t = self._tick()                            # spin: this thread's cycles per second of its own
-            a = self._read()                            # CPU time, from one step of its coarse clock to
-            end = t                                     # another, so time it was kept off the CPU isn't counted
-            while end - t < 0.25:
-                end = self._tick()
-            self.per_second = (self._read() - a) / (end - t)
-
-    @staticmethod
-    def _tick():
-        """Spin until time.thread_time steps; the new value."""
-        t = time.thread_time()
-        while True:
-            now = time.thread_time()
-            if now != t:
-                return now
-
-    def _read(self):
-        self._k.QueryThreadCycleTime(self._k.GetCurrentThread(), ctypes.byref(self._cycles))
-        return self._cycles.value
-
-    def now(self):
-        return self._read() / self.per_second if self.per_second else time.thread_time()
 
 
 # ---------------------------------------------------------------- timing by wrapping
