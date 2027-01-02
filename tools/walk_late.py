@@ -6,7 +6,7 @@ walk of --level (kept_params.LEVEL) and, with --compiled <folder>, the modules c
 It has no display in it: no Full Screen is opened, so a frame shown late or twice by the display isn't seen here."""
 import sys
 
-from walk_times import fs       # (it reads --compiled from the command line before anything imports lumensynth)
+from walk_times import fs  # (it reads --compiled from the command line before anything imports lumensynth)
 from walk_times import kept_params
 
 
