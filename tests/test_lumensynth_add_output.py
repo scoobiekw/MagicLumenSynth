@@ -347,6 +347,7 @@ def test_a_screen_gives_an_output_its_size_and_the_viewport_its_shape(app):  # n
         assert page.wait(SCREEN_SIZE, "the button") == "Use the screen's size (1920 × 1200)"
         assert size("map2") == (1280, 720) and viewport(app, "map2") == (None, [0, 0, 1280, 720])
         assert app.edit([{"op": "lock", "id": "map2", "locked": True}])["ok"]          # its padlock holds the viewport, so the size too
+        page.wait(f"!({SCREEN_SIZE})", "the padlock seen")      # or it could grey the button after the wait below, and the press do nothing
         page.js("projectorList.takeSize('map2', [1920, 1200])")
         assert size("map2") == (1280, 720) and viewport(app, "map2") == (None, [0, 0, 1280, 720])
         assert app.edit([{"op": "lock", "id": "map2", "locked": False}])["ok"]
