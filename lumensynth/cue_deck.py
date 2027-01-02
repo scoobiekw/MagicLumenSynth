@@ -1,4 +1,4 @@
-"""What the cue list (cues.py) works in the running patch: each cue's Media and the Bus router it
+"""What the cue lists (cues.py) work in the running patch: each cue's Media and the Bus router it
 plays on, through the parameters and Triggers they already have, as a hand would. The modules know
 nothing of it.
 

@@ -657,12 +657,22 @@
   body.mapping-full:has(#menubar .top.open) header { top: 0; }
   body.mapping-full #blackoutBadge:not([hidden]) { position: fixed; z-index: 30; right: 12px; bottom: 30px; }
   #now_playing .np-share { display: block; margin: 0 0 6px auto; }
-  /* The cue list (cues.py): Go large enough to find in the dark; the running cue lit, the next one marked */
+  /* The cue lists (cues.py): the Master list's Go large enough to find in the dark; the running cue lit, the next one marked */
   #cues { container-type: inline-size; }
   #cues .cue-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
-  #cues .cue-go { min-height: 48px; min-width: 6.5em; font-size: 20px; font-weight: 700; }
-  #cues .cue-go:not(:disabled) { border-color: var(--good); color: var(--good); }
-  #cues .cue-back { min-height: 48px; }
+  #cues .cue-list { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+  #cues .cue-head { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin-bottom: 6px; }
+  #cues .cue-head input[type=text] { flex: 1 1 8em; min-width: 5em; font-weight: 600; }
+  #cues .cue-fold { font-size: 18px; line-height: 1; padding: 2px 6px; }
+  #cues .cue-tools { display: flex; gap: 6px; }
+  #cues .cue-is { font-size: 12px; font-weight: 600; letter-spacing: .05em; color: var(--dim); }
+  #cues .folded .cue-body, #cues .folded .cue-tools { display: none; }
+  #cues .folded .cue-bar { margin-bottom: 0; }
+  #cues .cue-bar button:not(.small) { min-height: 34px; }
+  #cues .cue-go, #cues .cue-launch { font-weight: 700; }
+  #cues .cue-go:not(:disabled), #cues .cue-launch:not(:disabled) { border-color: var(--good); color: var(--good); }
+  #cues .master .cue-bar button:not(.small) { min-height: 48px; }
+  #cues .master .cue-go { min-width: 6.5em; font-size: 20px; }
   #cues .cue-now { flex: 1 1 12em; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
   #cues .cue-now .left { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #cues .cue-row { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; padding: 5px 4px 5px 8px; border-bottom: 1px solid var(--line); border-left: 5px solid transparent; }

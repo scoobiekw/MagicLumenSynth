@@ -128,7 +128,7 @@ in a bar, and buttons that move the tempo by 1 BPM.
 
 ## Play clips in order: the cue list
 
-The cue list plays Media one after another: an intro that runs straight into a loop, say, or a clip for each press of **Go**.
+A cue list plays Media one after another: an intro that runs straight into a loop, say, or a clip for each press of **Go**. A patch can have several, and each can be launched by itself.
 
 1. Add a **Media** for each clip and wire each to an input of one **Bus router**, its **Program** to your Output.
 2. Open **View > Cues** and press **Add cue** for each clip. Pick what happens at its end: **Next cue** starts the next one by itself, **Loop** goes round until Go, **Hold last frame** waits for Go.
@@ -138,11 +138,21 @@ The cue list plays Media one after another: an intro that runs straight into a l
 
 The next cue waits at its first frame, so the change comes with no gap. **Back** starts the cue before, **▶** any cue, and **Reset** makes the next Go start the first (what is on screen stays). If you cut Program to something else by hand, the list waits rather than take it back. If the next clip can't open, the one before holds its last frame, and the pane says why.
 
-The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go, Back and each cue can be learned to a MIDI button of its own, which stays with its cue when you move it, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset`, `/goto <n>` (the nth cue) and `/start <id>`.
+**Several lists.** The list on top is the **Master list**, with the large **Go**. **Add list** makes another below it, for a part of the show that you call when you need it, such as a logo's intro and its loop. Name it, and add its cues as you did the Master list's.
 
-**From the Bus router's buttons.** Cutting the Bus router's **Program** to an input that a cue plays starts that cue, and the list runs on from there. So the button of a Group such as Logo, in the app or on the web controller, launches its intro, and the loop follows. Pressing the button that is already lit starts its cue if none on that input is running, and leaves a running one alone. With the Bus router's **Restart Same** on, a **Take** with that input on both Program and Preview starts the running cue again. If several cues play the same input, it starts the first.
+- **Launch** starts a list at its first cue. Its own **Go**, **Back** and **Reset** work that list alone and never leave it: at its last cue, Go does nothing.
+- Lists run side by side. With one on Side A and one on Side B, an intro still runs into its loop while you change the clips on the other side.
+- Launching another list, or any cue in it, leaves the Master list where it was, so your next Go carries on with the show. Starting one of the Master list's own cues moves it there.
+- Each list shows the cue that is running, the time it has left and the next cue. The arrow beside a list's name folds it down to its buttons.
+- **↑** and **↓** reorder the lists below the Master list. Only **Make master** puts another list on top, and each list keeps its place when you do. **×** removes a list and its cues. Undo brings either back.
 
-**Go and Back on the web controller.** No layout has them until you add them. Open **Window > Layout editor**, go to the page you want them on and press **Library**. Under **The show**, open **Cue list** and click **Go** or **Back**, then drag it into place. Do this before the show: you can't edit while an Output is on a display ([The Layout Editor](web-controller.md#the-layout-editor)). There is no page that shows the list yet.
+The lists set each Media's **loop** and **off air** themselves. They are saved in the patch; which cue is running isn't, so a patch opens with none running. You can edit them while an Output is on a display.
+
+**From MIDI and OSC.** The Master list's Go and Back, and any cue, can be learned to a MIDI button of its own, which stays with its cue when you move it. Over OSC, `/lumensynth/cues/go`, `/back`, `/reset` and `/goto <n>` (the nth cue) work the Master list, and `/start <id>` starts any cue. Each list has addresses by its id, which a rename or a move doesn't change: `/lumensynth/cues/list/<id>/launch`, `/go`, `/back` and `/reset`. Hold the pointer over a list's name to see its own.
+
+**From the Bus router's buttons.** Cutting the Bus router's **Program** to an input that a cue of the Master list plays starts that cue, and the list runs on from there. So the button of a Group such as Logo, in the app or on the web controller, launches its intro, and the loop follows. Pressing the button that is already lit starts its cue if none on that input is running, and leaves a running one alone. With the Bus router's **Restart Same** on, a **Take** with that input on both Program and Preview starts the running cue again. If several cues play the same input, it starts the first.
+
+**Go and Back on the web controller.** No layout has them until you add them. Open **Window > Layout editor**, go to the page you want them on and press **Library**. Under **The show**, open **Cue list** and click **Go** or **Back**, then drag it into place. Do this before the show: you can't edit while an Output is on a display ([The Layout Editor](web-controller.md#the-layout-editor)). There is no page that shows the lists yet.
 
 ## Now playing: time remaining for the crew
 
