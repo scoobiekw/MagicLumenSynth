@@ -134,6 +134,8 @@ The cue list plays Media one after another: an intro that runs straight into a l
 2. Open **View > Cues** and press **Add cue** for each clip. Pick what happens at its end: **Next cue** starts the next one by itself, **Loop** goes round until Go, **Hold last frame** waits for Go.
 3. Press **Go**. The cue starts from its beginning, on Program at once.
 
+**Which Bus router a cue plays on.** A cue cuts one Bus router and no other. If its Media is wired to only one, through effects or not, there is nothing to set up. If it can reach several, such as Side A and Side B, pick one in the cue's row; the pick is saved with the cue. Until you do, the row says so: the clip plays, but nothing is cut. Through a **Matrix router**, the cue cuts to the input whose Matrix output carries the clip at that moment, and never changes the Matrix. If no output sends the clip to its Bus router, the row says that, and nothing is cut.
+
 The next cue waits at its first frame, so the change comes with no gap. **Back** starts the cue before, **▶** any cue, and **Reset** makes the next Go start the first (what is on screen stays). If you cut Program to something else by hand, the list waits rather than take it back. If the next clip can't open, the one before holds its last frame, and the pane says why.
 
 The list sets each Media's **loop** and **off air** itself. It is saved in the patch; which cue is running isn't, so a patch opens with none running. Go, Back and each cue can be learned to a MIDI button of its own, which stays with its cue when you move it, and answer OSC: `/lumensynth/cues/go`, `/back`, `/reset`, `/goto <n>` (the nth cue) and `/start <id>`.

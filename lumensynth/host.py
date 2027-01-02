@@ -4576,13 +4576,15 @@ class Host:
             self._changed()
 
     def cues(self):
-        """The cue list for the page (cues.py): {"cues": [{"id", "media", "end", "name"?, "problem" (why it
-        wouldn't play, or None)}], "current" and "next" (places, 1 the first; 0: none), "remaining"
-        (seconds left of the running one's clip, or None)}."""
+        """The cue list for the page (cues.py): {"cues": [{"id", "media", "router"?, "end", "name"?, "problem"
+        (why it wouldn't do what it says, or None)}], "routers" (cue_deck.Deck.choices; {} without cues),
+        "current" and "next" (places, 1 the first; 0: none), "remaining" (seconds left of the running
+        one's clip, or None)}."""
         with self.lock:
             cues, deck = cues_module.of(self.fields), self._deck()
             at, following = self.cue_list.place(cues), self.cue_list.next(cues)
-            return {"cues": [{**c, "problem": deck.problem(c["media"]) if cues_module.plays(c) else cues_module.UNKNOWN} for c in cues],
+            return {"cues": [{**c, "problem": deck.problem(c["media"], c.get("router")) if cues_module.plays(c) else cues_module.UNKNOWN} for c in cues],
+                    "routers": deck.choices() if cues else {},
                     "current": 0 if at is None else at + 1, "next": 0 if following is None else following + 1,
                     "remaining": None if at is None else deck.remaining(self.cue_list.playing)}
 
