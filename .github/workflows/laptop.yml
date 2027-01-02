@@ -1,0 +1,80 @@
+# Build a commit and try it on the show laptop, with nobody there: tools/laptop.py starts this by pushing the
+# commit to a branch of its own, waits, brings the results back and deletes the branch again.
+#
+#   laptop/all-...    build the exe, put it on the laptop, check that it starts, then the app plays itself
+#   laptop/exe-...    the same without the playing
+#   laptop/play-...   the app plays itself from this commit's code, no exe
+#   laptop/build-...  the exe alone: the laptop isn't used
+#
+# The laptop is a self-hosted runner with a label of its own, so the Tests workflow never lands on it, and it never
+# runs a pull request: only someone who can push to this repo starts this. tools/laptop_job.ps1 waits until nobody
+# is using the laptop. This repo is public, and so is what a job prints or uploads: the test's output goes into
+# the results, which only the holder of the key to tools/laptop_results.pem can read.
+name: Show laptop
+
+on:
+  push:
+    branches: ["laptop/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: show-laptop            # one at a time; the next one waits
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the exe
+    if: ${{ !startsWith(github.ref_name, 'laptop/play-') }}
+    runs-on: windows-latest     # GitHub's, so neither PC is busy with it
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        shell: cmd
+        run: |
+          set PYTHON=python
+          build_lumensynth.bat
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: dist/MagicLumenSynth.exe
+          retention-days: 3
+
+  laptop:
+    name: On the show laptop
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' && !startsWith(github.ref_name, 'laptop/build-') }}
+    runs-on: [self-hosted, Windows, show-laptop]
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        if: needs.build.result == 'success'
+        with:
+          name: exe
+          path: from-build
+
+      - name: Wait until nobody uses it, then try it
+        shell: powershell
+        run: |
+          $more = @()
+          if (Test-Path from-build\MagicLumenSynth.exe) { $more += @("-Exe", "from-build\MagicLumenSynth.exe") }
+          if (-not $env:GITHUB_REF_NAME.StartsWith("laptop/exe-")) { $more += "-Play" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\laptop_job.ps1 -Commit $env:GITHUB_SHA -Results results.bin @more
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: results.bin
+          retention-days: 1
+          if-no-files-found: ignore

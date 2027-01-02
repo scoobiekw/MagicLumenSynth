@@ -25,6 +25,7 @@ param(
     [string]$Work = (Join-Path $env:USERPROFILE "LumenSynth test files"),
     [int]$Only = 0,          # this step only
     [string]$Branch = "main",    # the branch whose code steps 4 to 7 download
+    [string]$Root = "",      # the code is already here, in this folder: download nothing (tools/laptop_job.ps1)
     [string]$Settings = "",  # step 6: another settings folder than your own (a trial that leaves yours alone)
     [string[]]$AppArgs = @(),    # step 6: more arguments for the app
     [switch]$NoAsk           # no questions: every step, with the defaults
@@ -65,6 +66,7 @@ function Invoke-Step($number, $name, $body) {
 }
 function Update-Code {
     # This branch's code, downloaded afresh into the test's own folder: the folder it is in.
+    if ($Root) { return (Resolve-Path $Root).Path }
     New-Item -ItemType Directory -Force $Work | Out-Null
     $code = Join-Path $Work "code"
     $file = Join-Path $Work "code.zip"
@@ -351,3 +353,4 @@ if ($dropbox -and (Test-Path $dropbox)) {
     Write-Host "Done. The results are in your Dropbox folder too: $dropbox" -ForegroundColor Green
 }
 Write-Host "Send this file: $result" -ForegroundColor Green
+if ($NoAsk -and $Problems) { exit 1 }    # nobody reads the message: say it to what started this
