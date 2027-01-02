@@ -1,5 +1,5 @@
 """NDI In's PTZ control (scoobiekw/MagicLumenSynth#338; ndi_ptz.py): the calls it makes on a
-stand-in for cyndilib's Receiver.ptz, from its moving without I/O (ndi_ptz.Control), through its
+stand-in for a receiver's PTZ (ndi_receive.Ptz), from its moving without I/O (ndi_ptz.Control), through its
 Worker (coalesced, rate-limited, Stop first), and through the headless Host with a stand-in NDI
 receiver.
 
@@ -366,7 +366,7 @@ def test_stop_halts_at_once_and_positions_keep_what_was_last_sent():
 # ---------------------------------------------------------------- the worker, on a stand-in
 
 class FakePtz:
-    """Stands in for cyndilib's Receiver.ptz: records each call; those in `refuse` answer False
+    """Stands in for a receiver's PTZ (ndi_receive.Ptz): records each call; those in `refuse` answer False
     (the SDK's "not supported"), the rest True."""
 
     def __init__(self, refuse=()):

@@ -523,7 +523,11 @@ The app logs to stderr and to `logs\lumensynth.log` in the settings folder (`lum
 2 MB, four older files kept), the only log the `--windowed` exe has: **Help > Show the log folder**
 opens it (in the browser it says where it is), and **Help > About** names it. When the frame thread
 hasn't finished a frame for 5 s (a freeze), the log gets every thread's stack, once, and a line when
-frames resume (`lumensynth/stall.py`).
+frames resume (`lumensynth/stall.py`). Each late frame, with what made it late, is a line in
+`logs\late-frames.log` (`lumensynth/frame_log.py`; 4 MB, four older files kept), and each run ends with a summary.
+Each Full Screen writes a line every 10 s to `logs\present.log` (`lumensynth/present_log.py`): how many
+refreshes of its display each frame stayed up, and how many frames were uneven, which is a hitch on the
+display that no late frame explains.
 
 ### Files
 
@@ -550,7 +554,7 @@ frames resume (`lumensynth/stall.py`).
 | `lumensynth/touchosc_wire.py` / `lumensynth/touchosc_serve.py` | That layout as TouchOSC's editor sends it (MessagePack), and the server that sends it to TouchOSC (File > Settings > TouchOSC > Serve to TouchOSC) |
 | `tools/resolume_live_check.py` | Checks the Resolume clock source against a real Resolume |
 | `happymagic/` / `build_happymagic.bat` | HappyMagic, a small Windows app on its own: drop videos or folders on it and it converts them to HAP. The build puts ffmpeg inside the exe; `tools/check_happymagic.py` tries a build as it is used |
-| `tools/to_hap.ps1` | Converts every video in a folder to HAP (HAP Alpha where it has transparency), the lightest format for a Media to play; needs only ffmpeg |
+| `tools/to_hap.ps1` | Converts every video in a folder to HAP (HAP Alpha where it has transparency), the lightest format for a Media to play (the card takes its frames as they are); needs only ffmpeg |
 | `tools/window_shot.ps1` | Screenshots one window by its own pixels |
 | `tools/touchosc_budget_variants.py` | Bigger copies of a TouchOSC layout, to measure how many nodes a tablet handles smoothly |
 | `tools/list_displays.py` | Pre-flight for projectors: the displays as the projector windows number them, with size, refresh and scaling, and what would get in the way of a blend |

@@ -39,6 +39,9 @@ import struct
 import threading
 import uuid
 
+from . import cues
+from . import mapping
+from . import ptz
 from . import saved_colours
 from . import tcp_port
 from . import touchosc_wire
@@ -172,16 +175,30 @@ class Connection:
 # ------------------------------------------------------------ what the layout shows
 VALUES = ("params", "glide", "depth", "range", "per_beat", "mods", "position")      # an instance's
 PLAYED = ("clock", "stage_white", "transport", saved_colours.FIELD)                 # the patch's
+# What the patch keeps that no layout shows, by reading what makes one (touchosc_export, layout_builder's Library):
+# the app window's panes, which a tab picked there changes, the cues themselves, the canvas's size, what the
+# Measurements do, the modules' text. An instance's: its seed, and a camera's profile, which the host keeps
+# beside its name; of a Mapping only its surfaces' names, not the corners a controller drags. A field not named
+# here counts, so one added later has the layout made again rather than left old.
+UNSHOWN = ("layout", cues.FIELD, cues.OLD_FIELD, "canvas", "measures_out", "measure_triggers", "shaders", "ffgl")
+UNSHOWN_OF_INSTANCE = ("seed", ptz.PROFILE_FIELD)
+
+
+def _surfaces(field):
+    """What a layout can show of a Mapping's field: its surfaces' ids and names."""
+    surfaces = field.get(mapping.SURFACES) if isinstance(field, dict) else None
+    return [(s.get("id"), s.get("name")) for s in surfaces or [] if isinstance(s, dict)]
 
 
 def patch_signature(patch):
-    """The patch (host.patch()) without what playing it changes (values, glides, the clock) or
-    the node graph's places: what the layout is made of, as text. The served layout is made
+    """The patch (host.patch()) without what playing it changes (values, glides, the clock), the
+    node graph's places or what no layout shows (UNSHOWN): what the layout is made of, as text. The served layout is made
     again when this changes, not as a fader moves (a layout takes 0.2 s or more). A Matrix's routes
     are values too: its Source panel's faders follow them by feedback. A Matrix's Use take is kept, as
     its Take is laid out only while it is on (GLOSSARY.md: Router page)."""
-    kept = {k: v for k, v in patch.items() if k not in PLAYED}
-    kept["instances"] = [{k: v for k, v in i.items() if k not in VALUES} for i in patch.get("instances", [])]
+    kept = {k: v for k, v in patch.items() if k not in PLAYED and k not in UNSHOWN}
+    kept["instances"] = [{k: _surfaces(v) if k == mapping.FIELD else v for k, v in i.items()
+                          if k not in VALUES and k not in UNSHOWN_OF_INSTANCE} for i in patch.get("instances", [])]
     kept["use_take"] = sorted(i["id"] for i in patch.get("instances", [])     # a Matrix's Take is laid out
                               if (i.get("params") or {}).get(USE_TAKE))      # only while it's on
     return json.dumps(kept, sort_keys=True, default=str)

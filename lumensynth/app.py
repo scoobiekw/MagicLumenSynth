@@ -459,6 +459,7 @@ from PIL import Image
 
 from . import address_note
 from . import audio_host
+from . import background
 from . import bundled
 from . import canvas_wizard as canvas_wizard_module
 from . import combine as combine_module
@@ -512,6 +513,7 @@ from .bus_router import BUSES
 from .bus_router import is_bus_router
 from .clock import MAX_BEATS_PER_BAR
 from .clock import SOURCE_NAMES as CLOCK_NAMES
+from .collector import Collector
 from .compositor import is_compositor
 from .controller_feed import ControllerFeed
 from .countdown import LABELS as COUNTDOWN_LABELS
@@ -520,6 +522,8 @@ from .dmx import DmxIn
 from .dmx import group_name as dmx_group
 from .feedback import FEEDBACK_PORT
 from .feedback import OscFeedback
+from .frame_log import NAME as FRAME_LOG
+from .frame_log import FrameLog
 from .gamepad import GamepadInput
 from .gpu_apps import GpuApps
 from .graph import STAGE_WHITE
@@ -814,6 +818,11 @@ class _Server(ThreadingHTTPServer):
 # the host's listeners itself (Host.revision), and the rest only ask (some every half second).
 ASKING_POSTS = frozenset({"/api/control", "/api/shader_thumbs", "/api/full_screen/check", "/api/graph/copy",
                           "/api/map_pointer"})
+PAGE_JOB = "building the page's state"                  # the jobs (background.py), as the frame log names them
+LAYOUT_JOB, LAYOUT_MOST = "making the controllers' layout", 1.0     # (seconds it gives way for at most: nothing
+                        # else is sent to the web controllers meanwhile)
+SIGNATURE_JOB = "looking whether the controllers' layout changed"
+SIGNATURE_EVERY = 10.0   # seconds between looks at the whole patch for it, with nothing said to have changed
 DMX_MEASURES = "dmx/"    # DMX channels' Measurements (dmx.measure_name): not in /api/state's list
 
 
@@ -927,6 +936,7 @@ class App:
         self.selection = {"instance": None, "n": 0}     # the box last selected in a node graph (select)
         self.posts = 0                          # counts the pages' posts other than control messages (page_state.py)
         self._kept, self._deltas = page_state.Kept(), page_state.Deltas()   # the page's poll (poll_state)
+        self._layout_shows = (None, 0.0, None)  # (what it was read under, when, what the layout shows) (served_touchosc_signature)
         self.screens = list                    # () -> [(width, height)] of the screens (window.screens)
         self.viewer_feed = ViewerFeed(self.fps, cap=kept["viewers"])     # Viewer panes' pictures (viewer_feed.py)
         self.controller_feed = ControllerFeed(self.fps)    # the web controller's Viewer pop-out (controller_feed.py)
@@ -1001,7 +1011,7 @@ class App:
             log.error(self.host_error)
             self._ready.set()
             return
-        previews = readback = controller_readback = None
+        previews = readback = controller_readback = frame_log = collector = None
         try:
             host.clock.held = self.hold_clock
             self.host = host
@@ -1056,15 +1066,20 @@ class App:
             def each_frame(n):
                 self.frame = n
                 self.watchdog.beat()
+                host.mark("running the page's requests")
                 self._run_jobs()
+                host.mark("drawing the shaders' pictures")
                 self.shader_thumbs.step(host)   # none while an Output is on air
+                host.mark("sending values to the controllers")
                 if self.feedback is not None:
                     self.feedback.tick()        # modulated values move every frame
                 if self.oscquery is not None:
                     self.oscquery.tick()
+                host.mark("reading the Viewers back")
                 self._viewers(host, readback, n)
                 self.controller_feed.request(controller_readback, host, n)
                 if preview_frame(n):
+                    host.mark("reading the previews back")
                     previews.request(host.graph, self._preview_sizes(host), n)
                 self.cost.end()
                 if host.graph is not cost_seen[0]:      # a patch loaded, or this one at a new canvas
@@ -1074,16 +1089,27 @@ class App:
                         self._remember_cost(size, ids)  # the same patch: keep what it cost there
                     elif now_ids != ids:
                         self.cost_at = {}               # another patch: what the last one cost is no guide
+                    if now_ids != ids or tuple(host.size) != size:
+                        self.auto_rate.forget()         # nor is the frame rate it was too much for
                     cost_seen[:] = [host.graph, tuple(host.size), now_ids]
                     self.cost.reset()
 
+            collector = Collector(on_air=lambda: bool(host.shown_outputs())     # (a Spout or Syphon one may be shown)
+                                  or any(o.get("sending") for o in host.sends.status.values()))
+            collector.tidy()                    # no frame has run yet, so it costs none
+            frame_log = FrameLog(os.path.join(logfile.folder(self.folder), FRAME_LOG), host)
+            frame_log.start(f"MagicLumenSynth {APP_VERSION}, {host.renderer}")
             run_live(host, fps=self._rate, stop=self.stopped, clock=self.now, each_frame=each_frame,
-                     meter=self.meter, before_frame=before_frame)
+                     meter=self.meter, before_frame=before_frame, frame_log=frame_log, collector=collector)
         except Exception:
             log.exception("the frames stopped")
             raise
         finally:
             self.watchdog.stop()
+            if frame_log is not None:
+                frame_log.close()
+            if collector is not None:
+                collector.close()
             self._ready.set()
             self._stop_inputs()
             if previews is not None:
@@ -1118,7 +1144,8 @@ class App:
                           offered=lambda: self.allow_editing.on, on_air=self.editing_refused,
                           edited=self.allow_editing.edited)
         layout = builder.layout = ServedLayout(self.served_touchosc_layout, self.served_touchosc_signature,
-                                               arrange=builder.arrange, generated=lambda sig: sig and sig[:-1])
+                                               arrange=builder.arrange, generated=lambda sig: sig and sig[:-1],
+                                               work=lambda: background.job(host, LAYOUT_JOB, LAYOUT_MOST))
         self.touchosc_server = TouchOscServer(layout)
         self._use_osc_names()
         self.serve_touchosc(settings.read_touchosc(self.folder)["serve"])
@@ -1341,7 +1368,10 @@ class App:
         if rate == AUTO:
             if not self._auto:                  # just switched to Automatic: start from the top
                 self.auto_rate.reset()
-            rate = self.auto_rate.rate(self.now(), self.meter.render_ms(), doc["headroom"])
+            render_ms = self.meter.render_ms()
+            rate = self.auto_rate.rate(self.now(), render_ms, doc["headroom"])
+            if rate != self.fps and render_ms is not None:
+                log.info("Automatic: %s fps, was %s (a frame's work took %.1f ms)", rate, self.fps, render_ms)
         self._auto = self.setting() == AUTO
         if rate != self.fps:
             self.fps = self.viewer_feed.fps = self.controller_feed.fps = rate
@@ -1601,7 +1631,7 @@ class App:
             return {"host_error": self.host_error, "instances": [], "frame": self.frame,
                     "interface": dict(self.interface), "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches)}
         selection = dict(self.selection)        # read before the boxes, so the one it names is among them
-        kept.begin((weakref.ref(host), host.revision, weakref.ref(graph)), (self.posts, store.writes()))
+        kept.begin((weakref.ref(host), host.structure, weakref.ref(graph)), (self.posts, store.writes()))
         try:
             return self._state(host, kept, selection)
         except ValueError:
@@ -1616,18 +1646,21 @@ class App:
         page `token` (page_state.Deltas.since; everything for a token that isn't this app's, or
         none). The page's poll: an unchanged one costs a fraction of a millisecond
         (scoobiekw/MagicLumenSynth#508)."""
-        with self._deltas.lock:                 # one poll at a time: the main window's, a pane window's
-            self._deltas.update(self.state(self._kept))
+        with self._deltas.lock, background.job(self.host, PAGE_JOB):    # one poll at a time: the main
+            self._deltas.update(self.state(self._kept))                 # window's, a pane window's
             return self._deltas.since(since)
 
     def _state(self, host, kept, selection):
         """state()'s work with a host. Slow parts (kept.slow, kept.listed) are what tells the
         host's listeners, or a page's post, when it changes; everything else is read now."""
         status, patch = host.status(), kept.slow("patch", host.patch)
+        unsaved = kept.latched("unsaved", host.saves, host.revision,
+                               lambda: host.unsaved(patch if kept.open else None))      # (kept: its values are old)
         outputs = self.outputs(host)
         instances = []
         shorts = short_labels.labels(short_labels.of_patch(patch), patch.get("groups") or [], patch.get("name"))
         for raw in patch["instances"]:
+            background.give_way()                           # to a frame that runs or is about to
             inst = host.graph.instances.get(raw["id"])      # None if a patch loaded since patch()
             m = inst.manifest if inst is not None else host.module_of(raw)
             is_output = inst is not None and inst.send is not None
@@ -1685,6 +1718,7 @@ class App:
                               **({"layers": self._layers(host, raw["id"])} if inst and is_compositor(inst) else {}),
                               **({"combine": host.combine(raw["id"])} if inst and combine_module.is_combine(inst) else {})})
         usb = self.usb_midi
+        background.give_way()
         return {"host_error": None, "renderer": status["renderer"], "gpu_warning": status["gpu_warning"],
                 "session_error": self.session.error if self.session else None,
                 "canvas": patch["canvas"], "stage_white": patch["stage_white"], "clock": status["clock"],
@@ -1699,7 +1733,7 @@ class App:
                 "patches": kept.listed("patches", self.patches.names), "patch_name": self.patch_name,
                 "patch_file": os.path.basename(self.patch_file) if self.patch_file else None,
                 "fonts": kept.listed("fonts", fonts_module.SYSTEM.names),
-                "unsaved": kept.slow("unsaved", lambda: host.unsaved(patch)),
+                "unsaved": unsaved,
                 "viewers": self.viewer_state(host), "last_preview": host.last_preview_instance(),
                 "layout": kept.slow("layout", host.layout), "interface": dict(self.interface),
                 "mouse": keys.current.mouse(), "input_switches": dict(self.input_switches), "selection": selection,
@@ -1737,7 +1771,7 @@ class App:
             memory = memory or p is HISTORY_PRECISION
             if p.id in v.targets and p.type != "trigger" and (not p.follows or p.id in v.overrides):
                 values.append(v.targets[p.id])              # what Host.patch gives, as it is now
-            elif p.id in raw["params"]:
+            elif p.id in raw["params"] and not p.follows:   # (`raw` may be from before it followed the host again)
                 values.append(raw["params"][p.id])
             elif p.id in v.targets and p.type == "trigger":
                 values.append(v.targets[p.id])              # what Values.now gives a Trigger
@@ -2594,19 +2628,32 @@ class App:
     def served_touchosc_signature(self):
         """What the served layout shows, cheaply (touchosc_serve.patch_signature): it is made
         again when this changes. Its last part is the patch's Layout document, which arranges the
-        layout but isn't what it is generated from. None without a patch."""
+        layout but isn't what it is generated from. None without a patch.
+        Asked twice a second by each server with a controller connected, so the patch is copied and read
+        only when it may show something else: the host told of more than values (Host.structure), the
+        graph is another, a document (the palette's) was written, or SIGNATURE_EVERY passed, in case one
+        changed with none of those."""
         host = self.host
-        if host is None or host.graph is None:
+        graph = host.graph if host is not None else None
+        if graph is None:
             return None
-        try:
-            patch = host.patch()
-        except RuntimeError:                # the patch went (closed) since
-            return None
-        section = patch.pop(controller_layout.FIELD, None)      # host.patch()'s own copy
+        under, now = (weakref.ref(graph), host.structure, store.writes()), time.monotonic()     # before the patch is read
+        was, at, shows = self._layout_shows
+        if was != under or now - at >= SIGNATURE_EVERY:
+            with background.job(host, SIGNATURE_JOB):
+                try:
+                    patch = host.patch()
+                except RuntimeError:            # the patch went (closed) since
+                    return None
+                background.give_way()
+                section = patch.pop(controller_layout.FIELD, None)      # host.patch()'s own copy
+                shows = (patch_signature(patch), json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
+                         json.dumps(section, sort_keys=True, default=str))
+            self._layout_shows = under, now, shows
+        patch, palette, section = shows
         # a module read again (a plugin rescanned) has a manifest of its own, the patch the same
-        manifests = tuple((i.id, id(i.manifest)) for i in list(host.graph.instances.values()))
-        return (patch_signature(patch), manifests, self.patch_name, json.dumps(settings.read_touchosc(self.folder)["palette"], sort_keys=True),
-                json.dumps(section, sort_keys=True, default=str))
+        manifests = tuple((i.id, id(i.manifest)) for i in list(graph.instances.values()))
+        return patch, manifests, self.patch_name, palette, section
 
     def serve_touchosc(self, setting):
         """Serve the layout to TouchOSC, or stop, as `setting` ({"on", "port"}: settings.

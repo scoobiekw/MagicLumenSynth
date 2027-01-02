@@ -122,12 +122,15 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
+from . import background
 from . import page_source
+from . import routers
 from . import tcp_port
 from . import touchosc_export
 from . import touchosc_wire
 from .advertise import lan_addresses
 from .advertise import route_to
+from .background import give_way
 from .control_feedback import Noted
 from .control_feedback import Pace
 from .control_feedback import changed
@@ -161,6 +164,8 @@ PORT = 9110                     # after OSCQuery's 9109 (settings.DEFAULT_PORTS[
 PROTOCOL = 2                    # 2: the TouchOSC layout's tree (#685); 1 drew the Perform view alone
 MAX_CLIENTS = 4                 # a main and a backup, with room to spare
 FEEDBACK_HZ = 30
+PUSHING = "sending the web controllers their layout"    # the job (background.py), as the frame log names it
+RESOLVED = 100                  # addresses looked up between two chances for a frame to have the host's lock
 LAYOUT_EVERY = 0.5              # s between looks at whether the layout changed (touchosc_serve.POLL's), and who may edit it
 MAX_BATCH = 256                 # control messages in one WebSocket frame from a page
 MOST_WAITING = 256              # its WebSocket frames waiting for the host's next frame, before it is read no further
@@ -254,6 +259,7 @@ def packed(nodes):
     scripts, index = [], {}
 
     def pack(n):
+        give_way()                      # to a frame, as the layout's other steps do (background.py)
         props = []
         for kind, key, v in n[2]:
             if key == SCRIPT and v:
@@ -436,6 +442,7 @@ class WebController:
         self.followed = None            # the layout version subs and params are of
         self.subs = {}                  # lower-case address -> spelling: what the layout listens on
         self.params = set()             # {(instance id, parameter id)} of those
+        self.routing = frozenset()      # the Routers' and Matrices' instance ids (Host.controls_of says more of a route)
         self.thumb_ids = frozenset()    # the instances whose thumbnails its buttons show (THUMB)
         self._jpegs = {}                # instance id -> (version, JPEG bytes)
         self._jpeg_lock = threading.Lock()
@@ -591,7 +598,11 @@ class WebController:
                 subs.setdefault(a.lower(), a)
             params = set()
             with self.host.lock:
-                for a in subs:
+                graph = self.host.graph
+                self.routing = frozenset(i.id for i in graph.instances.values() if routers.of(i) is not None) if graph else frozenset()
+                for n, a in enumerate(subs):
+                    if n % RESOLVED == RESOLVED - 1:    # thousands: a frame needn't wait for them all
+                        self.host.breathe()
                     found = self.host.resolve(a)
                     if found is not None:
                         params.add((found[0].id, found[1].id))
@@ -949,7 +960,7 @@ class WebController:
         """Every value the layout listens on, "full"; with `only` (lower-case ids), those under
         them (/lumensynth/<id>/...) alone."""
         with self.feed_lock:
-            values = self._listed(self.host.controls(breathe=True))
+            values = self._listed(listing(self.host, every=True))
             if only is not None:
                 values = {a: v for a, v in values.items() if _owner(a) in only}
             subs = self.subs
@@ -970,7 +981,8 @@ class WebController:
             return
         with self.feed_lock:
             params, edited = self.noted.take()
-            values = list(self._listed(listing(self.host, params & self.params, every or edited, moving=True)).items())
+            params = {k for k in params if k in self.params or k[0] in self.routing}     # (a route says more than its value)
+            values = list(self._listed(listing(self.host, params, every or edited, moving=True)).items())
             subs = self.subs
             for c in clients:
                 with c.lock:
@@ -1048,7 +1060,8 @@ class WebController:
                     self.layout.refresh()
                 if self._layout_due.is_set():
                     self._layout_due.clear()
-                    self.push_layout()
+                    with background.job(self.host, PUSHING):
+                        self.push_layout()
                 self.feedback_once(self.pace.tick())
                 self.thumbs_once()
             except Exception:           # the patch went mid-look, say: never the thread

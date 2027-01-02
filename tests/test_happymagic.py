@@ -210,14 +210,18 @@ def test_stop_ends_a_clip_under_way_and_drops_its_part(tmp_path):
 
 
 # ------------------------------------------------------------ the window
+# What Tk says when another program (a virus scanner) holds one of its own files for a moment: a plain one, its index
+# of commands (tclIndex), and the first it reads (init.tcl, tk.tcl). Each was seen with that file held.
+FILE_HELD = ("couldn't read file", 'invalid command name "tcl_findLibrary"', "Can't find a usable")
+
+
 def tk_root(tries=5):
-    """A Tk root. On a busy Windows PC, Tcl now and then can't read one of its own files ("couldn't read file
-    ...sizegrip.tcl"), which is there a moment later."""
+    """A Tk root. On a busy Windows PC, Tcl now and then can't read one of its own files, which is there a moment later."""
     for left in reversed(range(tries)):
         try:
             return tk.Tk()
         except tk.TclError as e:
-            if not left or "couldn't read file" not in str(e):
+            if not left or not any(said in str(e) for said in FILE_HELD):
                 raise
             time.sleep(0.2)
 
